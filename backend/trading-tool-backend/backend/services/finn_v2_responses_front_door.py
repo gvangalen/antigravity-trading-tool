@@ -4131,6 +4131,20 @@ class FinnResponsesFrontDoor:
             for asset, quote in re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I)
             if asset.upper() in mentioned_assets
         }
+        if (is_read_only_turn and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+                and _saved_smart_dca_coach_question(message)
+                and len(mentioned_pairs) != 1):
+            # A recent confirmed setup must never fall through to a free
+            # model answer just because the pair was written differently.
+            # Only the canonical, single-pair form can bind the owner read.
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text=smart_dca_source_unavailable_text(),
+                    response_id=f"smart-dca-pair-unverified-{self.run_id}",
+                    tool_trace=(), answer_kind="smart_dca_source_unavailable",
+                    response_id_reusable=False,
+                ), None, previous_response, locale=locale,
+            )
         recent_smart_dca_target = (
             _recent_smart_dca_review_target(
                 conversation_context, message=message, user_id=self.user_id,
