@@ -81,8 +81,10 @@ def render_asset_only_smart_dca_hypothetical_answer(
     )
     if quoted_name:
         requested_name = next((part for part in quoted_name.groups() if part is not None), "").strip()
+        selection_end = quoted_name.end()
     elif re.search(r"\bmijn\s+opgeslagen\s+(?:setup\s+)?[‘'\"“]", message, re.I):
         requested_name = ""
+        selection_end = 0
     else:
         short_quoted = re.search(
             r"\blees\s+mijn\s+(?:‘([^’]+)’|“([^”]+)”|'([^']+)'|\"([^\"]+)\")\s*[.?!]",
@@ -90,8 +92,10 @@ def render_asset_only_smart_dca_hypothetical_answer(
         )
         if short_quoted:
             requested_name = next((part for part in short_quoted.groups() if part is not None), "").strip()
+            selection_end = short_quoted.end()
         elif re.search(r"\blees\s+mijn\s+[‘'\"“]", message, re.I):
             requested_name = ""
+            selection_end = 0
         else:
             requested_name_match = re.search(
                 r"\bmijn\s+opgeslagen\s+(?:setup\s+)?([^.!?\n]+)\s+terug(?=[.!?\n]|$)",
@@ -99,10 +103,19 @@ def render_asset_only_smart_dca_hypothetical_answer(
             ) or re.search(r"\blees\s+mijn\s+(.+?)[.?!]", message, re.I)
             requested_name = (requested_name_match.group(1).strip(" \"'‘’“”")
                               if requested_name_match else "")
+            selection_end = requested_name_match.end() if requested_name_match else 0
+    remainder = message[selection_end:].lstrip(" .!?\t\n")
+    allowed_followup = bool(re.fullmatch(
+        r"(?:Wat is het geplande bedrag bij (?:een\s+)?(?:complete\s+)?"
+        r"benchmarkscore(?:\s+van)?|Wat gebeurt bij benchmarkscore)\s+"
+        r"\d+(?:[.,]\d+)?(?:,\s+en is er nu al een bot of aankoop actief)?\?",
+        remainder, re.I,
+    ))
     if (type(setup.get("setup_id")) is not int or setup["setup_id"] <= 0
             or strategy.get("setup_id") != setup["setup_id"]
             or not isinstance(name, str) or not name.strip()
             or requested_name.casefold() != name.strip().casefold()
+            or not allowed_followup
             or str(setup.get("setup_type") or "").lower() != "dca"
             or strategy.get("dca_amount_mode") != "score_bands"
             or strategy.get("score_source") != "benchmark_score"):
