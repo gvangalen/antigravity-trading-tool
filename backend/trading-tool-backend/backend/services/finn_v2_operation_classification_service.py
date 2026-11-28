@@ -667,7 +667,7 @@ class FinnV2OperationClassificationService:
         def target_negated(target: str) -> bool:
             return bool(re.search(
                 rf"\b(?:geen|niet|zonder|no|not|without|ohne|kein(?:e|en|er|es)?)\s+"
-                rf"(?:(?:een|de|het|die|dit|mijn|nieuwe?|bestaande|opgeslagen|oude|andere|new|neu(?:e|en|er|es)?|paper|smart|dca)\s+){{0,3}}"
+                rf"(?:(?:een|de|het|die|dit|mijn|nieuwe?|bestaande|opgeslagen|oude|andere|new|neu(?:e|en|er|es)?|paper|smart|dca)[\s-]+){{0,3}}"
                 rf"(?:[a-z0-9]+/[a-z0-9]+\s+)?\b(?:{target})\b"
                 rf"|\b(?:{target})\b\s+"
                 rf"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b",
@@ -783,6 +783,24 @@ class FinnV2OperationClassificationService:
             text,
         ):
             return "create_strategy"
+        # The direct object of "maak een ..." outranks references in later
+        # restrictions, such as "laat mijn bot ongemoeid" in the same clause.
+        direct_object = re.match(
+            r"^\s*(?:maak|create|erstelle)\s+"
+            r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
+            r"(?:(?:nieuwe?|new|neu(?:e|en|er|es)?|[a-z0-9]+/[a-z0-9]+|"
+            r"smart|dca|swing|trade|paper|handmatig(?:e)?|wekelijkse?|vaste?)\s+){0,6}"
+            r"(?:(?:[\w]+-)?(?P<setup>setup)|(?P<strategy>strategie|strategy)|"
+            r"(?P<bot>bot(?:configuratie)?))\b",
+            text,
+        )
+        if direct_object:
+            if direct_object.group("setup"):
+                return "create_setup"
+            if direct_object.group("strategy"):
+                return "create_strategy"
+            if direct_object.group("bot"):
+                return "create_bot"
         create_target_patterns = (
             ("create_bot", r"(?:bot(?:configuratie)?|automation)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
             ("create_strategy", r"(?:strategie|strategy)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
