@@ -636,7 +636,12 @@ class FinnV2OperationClassificationService:
         match = re.match(verb + article + object_pattern, text)
         if match is None:
             match = re.match(
-                verb + r"(?:voor|bij)\s+[^.!?;]{0,80}\b" + article + object_pattern,
+                # Stop at the first article after "voor/bij". Otherwise the
+                # regex can skip "een setup" and treat an excluded later
+                # "een bot" as the object of "Maak".
+                verb + r"(?:voor|bij)\s+"
+                r"(?:(?!\b(?:een|a|an|ein(?:e|en|er|es)?)\b)[^.!?;]){0,80}"
+                + article + object_pattern,
                 text,
             )
         if match is None:

@@ -689,6 +689,9 @@ def test_create_target_negations_do_not_override_positive_object():
         "Maak een setup voor BTC/USDT zonder mijn bestaande bot.",
         "Maak een setup voor BTC/USDT zonder Paper-bot.",
         "Maak voor BTC/USDT een setup zonder Paper-bot.",
+        "Maak voor BTC/USDT een setup zonder een bot.",
+        "Maak voor BTC/USDT een setup zonder een Paper bot.",
+        "Maak voor BTC/USDT een setup en maak een bot niet aan.",
     ):
         assert _explicit_create_operation_request(excluded_bot) == "create_setup"
         assert CLASSIFIER.classify(message=excluded_bot).operation_id == "create_setup"
