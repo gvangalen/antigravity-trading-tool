@@ -57,8 +57,12 @@ def render_asset_only_smart_dca_hypothetical_answer(
     """Calculate one hypothetical legacy curve without reusing model prose."""
     if not re.search(r"\bsmart[\s-]?dca\b", message, re.I):
         return None
+    quoted_segments = re.findall(
+        r"‘[^’]+’|“[^”]+”|'[^']+'|\"[^\"]+\"", message,
+    )
     if (len(re.findall(r"\blees\s+mijn\b", message, re.I)) != 1
-            or re.search(r"\bcorrectie\b", message, re.I)):
+            or len(quoted_segments) > 1
+            or re.search(r"\b(?:correctie|ik\s+bedoel)\b", message, re.I)):
         return None
     rows = [item for call in tool_trace if isinstance(call, dict)
             for item in (call.get("result") or {}).get("results") or []
