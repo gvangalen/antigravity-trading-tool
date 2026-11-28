@@ -699,6 +699,7 @@ class FinnV2OperationClassificationService:
                 rf"{target}\b(?:(?![;.!?]|\b(?:maak|create|erstelle|wijzig|"
                 rf"verander|update)\b|(?:\b(?:en|maar)\s+|,\s*)pas\s+"
                 rf"(?:de|het|mijn|een|geen)\s+"
+                rf"(?:(?:bestaande|opgeslagen|oude|andere)\s+){{0,2}}"
                 rf"(?:bot|strategie|strategy|setup)\b).){{0,120}}?"
                 rf"\b(?:niet\s+aan|not\s+create|nicht)\b"
                 rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
