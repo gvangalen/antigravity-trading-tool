@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: opgeslagen Smart DCA-coaching na bevestiging (28 november 2026)
 
-Phase: `PRODUCT_MERGED_QA_PENDING`. Productbranch
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
 `codex/finn-smart-dca-followup-20261128`, producthead
 `598f511af03affb65d1bce9f65e7ef6cdbdea376` in
 [PR #1443](https://github.com/gvangalen/antigravity-trading-tool/pull/1443),
@@ -37,9 +37,15 @@ toonde bevestigde opslag/replay en een afgerond read-only staffelantwoord bij
 score 36,7. Onafhankelijke QA- en Security-codebeoordelingen vonden op de
 producthead geen blocker. De
 [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46194960099)
-had vijf geslaagde jobs. Ingelogde live acceptatie van deze reparatie volgt
-pas na laatste main-CI, Auto Deploy en exacte publieke SHA-pariteit, ook na
-deze statusrevisie.
+had vijf geslaagde jobs. De
+[product-main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46195822579)
+had vijf geslaagde jobs en
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46196508860)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` gaven HTTP 200 en exact de product-merge-SHA
+`46825d950b93650b03f1f2c61f19f367807dabed`. Deze statusrevisie maakt
+zelf een nieuwe commit; ingelogde live acceptatie volgt pas na de laatste
+main-CI, Auto Deploy en publieke SHA-pariteit van die definitieve revisie.
 
 ## FINN 3.0: Smart DCA-opdracht in de chat (28 november 2026)
 
