@@ -623,6 +623,22 @@ class FinnV2OperationClassificationService:
         return None
 
     @staticmethod
+    def _direct_create_object(text: str) -> str | None:
+        match = re.match(
+            r"^\s*(?:maak|create|erstelle)\s+"
+            r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
+            r"(?:(?:nieuwe?|new|neu(?:e|en|er|es)?|[a-z0-9]+/[a-z0-9]+|"
+            r"smart|dca|swing|trade|paper|handmatig(?:e)?|wekelijkse?|vaste?)\s+){0,6}"
+            r"(?:(?:[\w]+-)?(?P<setup>setup)|(?P<strategy>strategie|strategy)|"
+            r"(?P<bot>bot(?:configuratie)?))\b",
+            text,
+        )
+        if match is None:
+            return None
+        return ("create_setup" if match.group("setup") else
+                "create_strategy" if match.group("strategy") else "create_bot")
+
+    @staticmethod
     def _explicit_denied_creation_request(message: str) -> bool:
         text = str(message or "").casefold()
         if re.match(r"^\s*(?:please\s+)?(?:do\s+not|don['’]t)\s+create\b", text):
@@ -634,6 +650,23 @@ class FinnV2OperationClassificationService:
             r"|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)|\"[^\"]*\"",
             lambda match: " " * len(match.group()), text,
         )
+        parts = re.split(
+            r";|\.(?=\s)|,\s*(?:maar\s+)?(?=maak\b)|\b(?:maar|en)\s+(?=maak\b)",
+            scan_text, maxsplit=1,
+        )
+        first_object = FinnV2OperationClassificationService._direct_create_object(parts[0])
+        if first_object and len(parts) == 2:
+            target = {
+                "create_setup": r"(?:[\w]+-)?setup",
+                "create_strategy": r"(?:strategie|strategy)",
+                "create_bot": r"bot(?:configuratie)?",
+            }[first_object]
+            if re.search(
+                rf"\b(?:maak|create|erstelle)\s+(?:die|de|het|dit|that|the)\s+"
+                rf"{target}\s+(?:niet\s+aan|not\s+create|nicht)\b",
+                parts[1],
+            ):
+                return True
         first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", scan_text)
         if first_verb is None:
             return False
@@ -785,22 +818,9 @@ class FinnV2OperationClassificationService:
             return "create_strategy"
         # The direct object of "maak een ..." outranks references in later
         # restrictions, such as "laat mijn bot ongemoeid" in the same clause.
-        direct_object = re.match(
-            r"^\s*(?:maak|create|erstelle)\s+"
-            r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
-            r"(?:(?:nieuwe?|new|neu(?:e|en|er|es)?|[a-z0-9]+/[a-z0-9]+|"
-            r"smart|dca|swing|trade|paper|handmatig(?:e)?|wekelijkse?|vaste?)\s+){0,6}"
-            r"(?:(?:[\w]+-)?(?P<setup>setup)|(?P<strategy>strategie|strategy)|"
-            r"(?P<bot>bot(?:configuratie)?))\b",
-            text,
-        )
+        direct_object = FinnV2OperationClassificationService._direct_create_object(text)
         if direct_object:
-            if direct_object.group("setup"):
-                return "create_setup"
-            if direct_object.group("strategy"):
-                return "create_strategy"
-            if direct_object.group("bot"):
-                return "create_bot"
+            return direct_object
         create_target_patterns = (
             ("create_bot", r"(?:bot(?:configuratie)?|automation)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
             ("create_strategy", r"(?:strategie|strategy)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
