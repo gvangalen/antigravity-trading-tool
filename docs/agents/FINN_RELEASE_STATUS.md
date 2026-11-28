@@ -6,11 +6,12 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: Smart DCA-vervolg en Paper-botbesluit (28 november 2026)
 
-Phase: `PR_CANDIDATE_CI_PENDING`. Productbranch
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
 `codex/finn-next-step-coaching-20261128`, productcodehead
 `c5b67c74e0d57600e01a42bd05aaa353de48151c` in
 [PR #1439](https://github.com/gvangalen/antigravity-trading-tool/pull/1439).
-Deze kandidaat is nog niet gemerged, gedeployed of onafhankelijk live
+De product-PR is gemerged in `0feb0cd92acbf0c4d4d472952f043b04529be4dc`.
+De productcode staat live, maar is nog niet onafhankelijk als runtimeflow
 geaccepteerd.
 
 Na een bevestigde benchmarkgestuurde Smart DCA biedt webchat een gerichte
@@ -29,11 +30,16 @@ gerichte laatste regressies **23 passed**. De volledige backend-suite op
 deze productcode gaf **5.775 passed, 7 skipped** en 47 waarschuwingen.
 Frontend op deze broncode: typecheck, 119 commandtests, 45 i18n-tests,
 10 voorsteltests, i18n-lint, productiebuild en high-severity audit groen.
-PR-CI loopt nog. De lokale worker-actiematrix
+De [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46178977982)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46179789804)
+hadden elk vijf groene jobs. [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46180462322)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` toonden daarna exact de merge-SHA met HTTP 200. De lokale worker-actiematrix
 en echte providerselector zijn voor deze read-only antwoord-/presentatiewijziging
 zonder contract- of selectorwijziging niet van toepassing. Onafhankelijke
-ingelogde runtime-QA volgt uitsluitend na groene CI, Auto Deploy en exacte
-publieke SHA-pariteit.
+ingelogde runtime-QA volgt pas nadat ook deze statusrevisie groene CI,
+Auto Deploy en exacte publieke SHA-pariteit heeft; de statuswijziging maakt
+namelijk zelf een nieuwe commit.
 
 ## FINN-feed: natuurlijke analysevraag en afgeschermde volledige Paper-proef (28 november 2026)
 
