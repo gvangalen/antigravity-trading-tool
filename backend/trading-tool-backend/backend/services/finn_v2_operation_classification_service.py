@@ -658,6 +658,17 @@ class FinnV2OperationClassificationService:
             text,
         ):
             return "create_setup"
+        # The pair between "nieuwe" and "Smart DCA-setup" is part of the
+        # requested setup, not a strategy reference. Decide the direct object
+        # before a later negative instruction such as "maak geen bot".
+        if re.match(
+            r"^\s*(?:maak|create|erstelle)\s+"
+            r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
+            r"(?:nieuwe?|new|neu(?:e|en|er|es)?)\s+"
+            r"(?:[a-z0-9]+/[a-z0-9]+\s+)?smart\s+dca[-\s]*setup\b",
+            text,
+        ):
+            return "create_setup"
         # A newly requested setup is the parent of the strategy in one plan
         # draft. Route the whole request through create_setup, which owns both
         # objects; create_strategy only attaches to an already saved setup.
@@ -721,8 +732,8 @@ class FinnV2OperationClassificationService:
         ):
             return "create_strategy"
         create_target_patterns = (
-            ("create_bot", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
-            ("create_strategy", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
+            ("create_bot", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b(?!\s+(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b).{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
+            ("create_strategy", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b(?!\s+(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b).{0,48}\b(?:strategie|strategy)\b"),
             ("create_setup", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\bsetup\b"),
         )
         for operation_id, pattern in create_target_patterns:

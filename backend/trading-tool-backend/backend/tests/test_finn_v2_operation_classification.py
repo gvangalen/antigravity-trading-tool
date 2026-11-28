@@ -650,6 +650,25 @@ def test_smart_dca_score_band_question_stays_in_setup_draft():
     assert _explicit_create_operation_request(message.replace("Ik wil voor", "Ik wil weten hoe ik voor")) is None
 
 
+def test_live_smart_dca_setup_request_does_not_create_the_negated_bot():
+    from backend.services.finn_v2_responses_front_door import (
+        _explicit_create_operation_request, _explicit_fresh_create_operation_request,
+    )
+
+    message = (
+        "Maak een nieuwe BTC/USDT Smart DCA-setup met de naam QA BTC Smart DCA 28nov 2051 "
+        "op timeframe 1D. Basisbedrag €200, maximaal één aankoop per week. Gebruik de "
+        "volledige gewogen benchmark van Markt, Macro en Technisch. Score onder 26: 150%; "
+        "van 26 tot onder 76: 100%; vanaf 76: 50%. Toon eerst de conceptkaart; "
+        "maak geen bot en plaats geen order."
+    )
+    assert CLASSIFIER.classify(message=message).operation_id == "create_setup"
+    assert _explicit_create_operation_request(message) == "create_setup"
+    assert _explicit_fresh_create_operation_request(message) == "create_setup"
+    assert _explicit_create_operation_request("Maak geen bot en plaats geen order.") is None
+    assert CLASSIFIER.classify(message="Maak een bot voor mijn bestaande strategie.").operation_id == "create_bot"
+
+
 def test_declassified_action_contract_acceptance_handoff_is_complete_and_immutable():
     """Keep every Build-authorized regression record available to public tests."""
     fixture = Path(__file__).parent / "fixtures" / "finn_v2_declassified_34746230528_regression.json"
