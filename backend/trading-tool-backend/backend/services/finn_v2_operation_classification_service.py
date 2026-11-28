@@ -652,7 +652,7 @@ class FinnV2OperationClassificationService:
             match = re.match(
                 verb + r"(?:voor|bij)\s+" + article
                 + r"(?:bestaande|opgeslagen|existing|saved)\s+"
-                + r"(?:strategie|strategy|(?:[\w]+-)?setup)\b"
+                + r"(?:[\w]+-)?(?:strategie|strategy|setup)\b"
                 + r"(?:(?!\b(?:een|a|an|ein(?:e|en|er|es)?|"
                 r"zonder|geen|niet|without|ohne)\b)[^.!?;]){0,80}"
                 + article + object_pattern,
@@ -687,9 +687,10 @@ class FinnV2OperationClassificationService:
                 "create_bot": r"bot(?:configuratie)?",
             }[first_object]
             if re.search(
-                rf"\b(?:maak|create|erstelle)\s+(?:die|de|het|dit|that|the)\s+"
-                rf"{target}\s+(?:(?:toch|voorlopig|nu|nog|eerst|liever)\s+){{0,3}}"
-                rf"(?:niet\s+aan|not\s+create|nicht)\b"
+                rf"\b(?:maak|create|erstelle)\s+"
+                rf"(?:die|de|het|dit|diezelfde|dezelfde|that|the)\s+"
+                rf"{target}\b(?:(?![.!?;]|\b(?:maak|create|erstelle)\b).){{0,80}}?"
+                rf"\b(?:niet\s+aan|not\s+create|nicht)\b"
                 rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
                 parts[1],
             ):
