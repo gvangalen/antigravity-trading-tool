@@ -4,6 +4,50 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN-feed: natuurlijke analysevraag en afgeschermde volledige Paper-proef (28 november 2026)
+
+Phase: `LOCAL_VALIDATED_PR_PENDING`. Productbranch
+`codex/feed-full-qa-profile-20261128`, productcodehead
+`d6883695b7bd294b53a13bc37c55ef785dd73012`. De voorgaande publieke
+backend en frontend rapporteerden op 28 november SHA
+`22c7b54823cd1d493835acb59855e8e4904e4cf0`; deze kandidaat is nog
+niet gedeployd of onafhankelijk live geaccepteerd.
+
+De eerdere afgeschermde live feed-QA op die publieke SHA gaf een deelverdict:
+[auth preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46153605727),
+[Paper-positierisico met één virtuele koop](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46153753783)
+en [trade-reviewleesroutes](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46154054069)
+slaagden. De [analysekaartbespreking](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46153929091)
+faalde, doordat
+de geselecteerde kaart alleen één letterlijke knopzin accepteerde. Een
+natuurlijke vraag over dezelfde SOL-analyse werd daardoor als doelconflict
+behandeld. De nieuwe route accepteert expliciete vervolgvragen over hetzelfde
+asset en handelspaar, verwerpt afwijkende valuta en leest de actuele score
+en setupinventaris opnieuw voor dezelfde eigenaar. De QA-antwoordcontrole
+staat een beknopte analyse zonder zichtbare bronmomentdatum toe, maar wijst
+een foutief genoemde datum nog af.
+
+De beschermde Paper-risicoproef controleert nu na een geverifieerde
+portefeuillemomentopname ook de lage kaspositie. De bestaande gesloten
+Paper-chatproef gebruikt precies één virtuele koop en verkoop; zij controleert
+nu bovendien de direct gepubliceerde tradeanalysekaart en berekent voor de
+inactieve, gemarkeerde QA-gebruiker een afgesloten week. Ze controleert de
+weekreflectiekaart, eigenaarstoegang en deduplicatie. Dit toetst de directe
+servicepublicatie; de echte wekelijkse scheduler en haar starttijd blijven
+apart live ongetest. Er worden geen Live-orders of gewone gebruikersrecords
+geschreven.
+
+Gemeten lokale Build-gates: volledige backend-suite **5765 passed, 7 skipped**
+(47 waarschuwingen, log SHA-256
+`41d231d16087178be08e3eada4bab5d2a0ea13cd7b05053d634d1528ffdb458c`);
+gerichte geselecteerde-analysetests **23 passed**; gesloten-Paper-runnerchecks
+**19 passed**; `git diff --check` schoon. Security en Architecture vonden
+geen releaseblokkerend probleem in deze batch. Frontendcode,
+actiecontracten, orderuitvoering en providerselector zijn niet gewijzigd;
+worker-actiematrix en providerselectorproeven zijn voor deze batch niet van
+toepassing. Kandidaten-CI, Auto Deploy, publieke SHA-pariteit en definitieve
+onafhankelijke live QA volgen pas na deze lokale fase.
+
 ## FINN 3.0: setupscore als concrete vervolgstap (28 november 2026)
 
 Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
