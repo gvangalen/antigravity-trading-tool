@@ -213,6 +213,15 @@ def test_saved_hypothetical_does_not_silently_drop_second_score_or_bot_status(mo
         trace, message=bot_question, pair="BTC/USDT", locale="nl",
         user_time_zone="Europe/Amsterdam",
     ) is None
+    after_safety_instruction = (
+        "Lees mijn opgeslagen BTC/USDT Smart DCA-setup ‘Test Smart BTC’ terug. "
+        "Welke staffel geldt bij benchmarkscore 36,7? Geen voorstel of order. "
+        "Draait mijn bot al?"
+    )
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=after_safety_instruction, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
 
 
 def test_saved_curve_uses_exact_band_eur_and_user_zone():

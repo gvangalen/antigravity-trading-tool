@@ -294,10 +294,11 @@ def _saved_curve_hypothetical_answer(
         r"\bbij\s+(?:een\s+)?benchmarkscore\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
         question_without_name, re.I,
     ))
-    substantive_question = re.split(
-        r"\b(?:geen\s+voorstel|maak\s+geen|start\s+geen|activeer\s+geen|zonder\s+bot)\b",
-        question_without_name, maxsplit=1, flags=re.I,
-    )[0]
+    substantive_question = re.sub(
+        r"\b(?:geen\s+voorstel(?:\s*,?\s*(?:bot|order))*(?:\s+of\s+(?:bot|order))?|"
+        r"(?:maak|start|activeer)\s+geen\s+(?:(?:paper|live)[ -])?bot|zonder\s+bot)\b",
+        " ", question_without_name, flags=re.I,
+    )
     asks_bot_status = re.search(r"\bbot(?:s|status)?\b", substantive_question, re.I)
     coordinated_second_score = re.search(
         r"\b(?:benchmarkscore|score)\s+(?:van\s+)?\d{1,3}(?:[.,]\d+)?"
