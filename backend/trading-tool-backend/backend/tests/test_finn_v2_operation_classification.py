@@ -689,6 +689,13 @@ def test_create_target_negations_do_not_override_positive_object():
     )
     assert _explicit_create_operation_request(later_denial) == "create_setup"
     assert CLASSIFIER.classify(message=later_denial).operation_id == "create_setup"
+    positive_with_other_denial = (
+        ("Maak een bot voor mijn bestaande strategie en pas de strategie niet aan.", "create_bot"),
+        ("Maak een nieuwe BTC/USDT Smart DCA-setup en pas de bot niet aan.", "create_setup"),
+    )
+    for message, expected in positive_with_other_denial:
+        assert _explicit_create_operation_request(message) == expected
+        assert CLASSIFIER.classify(message=message).operation_id == expected
     for denied in (
         "Maak alsjeblieft geen bot.",
         "Maak een nieuwe BTC/USDT Smart DCA-setup niet aan.",

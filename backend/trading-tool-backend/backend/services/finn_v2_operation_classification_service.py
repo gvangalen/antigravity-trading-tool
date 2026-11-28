@@ -632,7 +632,7 @@ class FinnV2OperationClassificationService:
             return False
         remainder = text[first_verb.end():]
         boundary = re.search(
-            r"\b(?:maar|but|aber|maak|create|erstelle)\b|[.!?;]",
+            r"\b(?:maar|but|aber|maak|create|erstelle|pas|wijzig|verander|update)\b|[.!?;]",
             remainder,
         )
         first_clause = remainder[:boundary.start()] if boundary else remainder
@@ -661,7 +661,7 @@ class FinnV2OperationClassificationService:
                 rf"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"
                 rf"(?:(?:een|nieuwe?|new|neu(?:e|en|er|es)?|paper|smart|dca)\s+){{0,3}}"
                 rf"(?:[a-z0-9]+/[a-z0-9]+\s+)?\b(?:{target})\b"
-                rf"|\b(?:{target})\b[^.!?;]{{0,16}}"
+                rf"|\b(?:{target})\b\s+"
                 rf"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b",
                 text,
             ))
