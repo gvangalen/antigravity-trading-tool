@@ -710,6 +710,7 @@ def test_create_target_negations_do_not_override_positive_object():
     positive_with_other_denial = (
         ("Maak een bot voor mijn bestaande strategie en pas de strategie niet aan.", "create_bot"),
         ("Maak een nieuwe BTC/USDT Smart DCA-setup en pas de bot niet aan.", "create_setup"),
+        ("Maak een setup. Maak die setup met €200, maar pas de bot niet aan.", "create_setup"),
     )
     for message, expected in positive_with_other_denial:
         assert _explicit_create_operation_request(message) == expected
@@ -732,6 +733,8 @@ def test_create_target_negations_do_not_override_positive_object():
         "Erstelle einen Bot namens „Update“ nicht.",
         "Maak een bot met naam Update niet aan.",
         "Maak een bot. Maak die bot niet aan.",
+        "Maak een bot. Maak hem niet aan.",
+        "Maak een setup voor BTC/USDT. Maak die niet aan.",
         "Maak een bot, maar maak die bot niet aan.",
         "Maak een bot. Maak die bot toch niet aan.",
         "Maak een bot. Maak toch geen bot.",

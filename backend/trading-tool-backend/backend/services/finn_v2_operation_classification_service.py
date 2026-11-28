@@ -681,6 +681,13 @@ class FinnV2OperationClassificationService:
         )
         first_object = FinnV2OperationClassificationService._direct_create_object(parts[0])
         if first_object and len(parts) == 2:
+            if re.search(
+                r"\bmaak\s+(?:hem|haar|die|dat|het)\s+"
+                r"(?:(?:toch|voorlopig|nu|nog|eerst|liever)\s+){0,3}"
+                r"niet\s+aan\b",
+                parts[1],
+            ):
+                return True
             target = {
                 "create_setup": r"(?:[\w]+-)?setup",
                 "create_strategy": r"(?:strategie|strategy)",
@@ -689,7 +696,8 @@ class FinnV2OperationClassificationService:
             if re.search(
                 rf"\b(?:maak|create|erstelle)\s+"
                 rf"(?:die|de|het|dit|diezelfde|dezelfde|that|the)\s+"
-                rf"{target}\b(?:(?![.!?;]|\b(?:maak|create|erstelle)\b).){{0,80}}?"
+                rf"{target}\b(?:(?![,;.!?]|\b(?:maak|create|erstelle|pas|wijzig|"
+                rf"verander|update|bot|strategie|strategy|setup)\b).){{0,80}}?"
                 rf"\b(?:niet\s+aan|not\s+create|nicht)\b"
                 rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
                 parts[1],
