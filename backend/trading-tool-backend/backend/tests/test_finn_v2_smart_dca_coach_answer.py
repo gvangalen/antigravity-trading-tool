@@ -56,11 +56,29 @@ def test_saved_curve_uses_exact_band_eur_and_user_zone():
     assert "2026-11-23 23:00 CET" in answer
     assert "geen bot gekoppeld" in answer
     assert "geen kooporder" in answer
+    assert "Wil je dat ik voor BTC/USDT een Paper-botvoorstel" in answer
+    assert "oversold RSI" not in answer
     assert "100 USDT" not in answer
     la = render_saved_smart_dca_coach_answer(
         _trace(), message="Beoordeel mijn opgeslagen Smart DCA-plan Test Smart BTC voor BTC/USDT", pair="BTC/USDT", locale="nl-NL", user_time_zone="America/Los_Angeles",
     )
     assert "2026-11-23 14:00 PST" in la
+
+
+def test_confirmed_smart_dca_followup_reaches_named_read_route():
+    from backend.services.finn_v2_responses_front_door import _saved_smart_dca_coach_question
+    prompt = ("Lees mijn opgeslagen Smart DCA ‘Test Smart BTC’ voor BTC/USDT en de "
+              "laatste beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit "
+              "mijn opgeslagen staffel met scorebanden, en waarom? Noem het bronmoment "
+              "kort. Plaats geen order en wijzig niets.")
+    assert _saved_smart_dca_coach_question(prompt)
+    assert saved_smart_dca_identity_matched(_trace(), message=prompt, pair="BTC/USDT")
+    answer = render_saved_smart_dca_coach_answer(
+        _trace(), message=prompt, pair="BTC/USDT", locale="nl-NL",
+        user_time_zone="Europe/Amsterdam",
+    )
+    assert "€100" in answer
+    assert "Paper-botvoorstel" in answer
 
 
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):

@@ -1,7 +1,7 @@
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
 const pairName = (value) => /^[A-Z0-9][A-Z0-9._/-]{0,30}$/.test(value || '');
 
-export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale = 'nl') {
+export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale = 'nl', savedEntity = {}) {
   if (!['create_setup', 'create_strategy'].includes(operationId) ||
       !positiveId(nextStep?.setup_id) || !pairName(nextStep?.pair)) return null;
   const language = String(locale).split('-')[0];
@@ -18,6 +18,18 @@ export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale
   }
   if (nextStep.step === 'paper' && positiveId(nextStep.strategy_id)) {
     const strategyId = nextStep.strategy_id;
+    if (language === 'nl' && operationId === 'create_setup' && savedEntity?.setup_type === 'dca' &&
+        savedEntity?.dca_trigger_mode === 'benchmark' &&
+        savedEntity?.id === setupId && savedEntity?.name === nextStep.setup_name) {
+      const setupName = savedEntity.name;
+      return {
+        question: `Je Smart DCA voor ${pair} is opgeslagen. Wil je zien welk Paper-bedrag de laatste score volgens jouw koopstaffel oplevert?`,
+        choices: [{
+          label: 'Bekijk mijn koopstaffel',
+          reply: `Lees mijn opgeslagen Smart DCA ‘${setupName}’ voor ${pair} en de laatste beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit mijn opgeslagen staffel met scorebanden, en waarom? Noem het bronmoment kort. Plaats geen order en wijzig niets.`,
+        }],
+      };
+    }
     const copy = {
       nl: [`De strategie voor ${pair} is opgeslagen. Wil je nu een Paper-bot voor deze strategie voorbereiden?`, 'Paper-bot voorbereiden', `Bereid een Paper-botvoorstel voor mijn opgeslagen ${pair}-strategie met ID ${strategyId} voor setup ID ${setupId} voor. Vraag naar ontbrekende risico- en budgetkeuzes en leg de bot apart ter bevestiging voor. Activeer niets en plaats geen order.`],
       en: [`The ${pair} strategy is saved. Would you like to prepare a Paper bot for it?`, 'Prepare Paper bot', `Prepare a Paper bot proposal for my saved ${pair} strategy with ID ${strategyId} for setup ID ${setupId}. Ask for missing risk and budget choices and present the bot separately for confirmation. Do not activate or place an order.`],

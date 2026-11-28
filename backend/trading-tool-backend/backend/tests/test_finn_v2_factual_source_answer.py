@@ -401,17 +401,19 @@ def test_clicked_paper_wait_card_uses_selected_decision_not_later_history():
     message = ("Bespreek dit opgeslagen Paper-botbesluit voor BTC: Je BTC-bot wacht · Paper. "
                "Controleer de beslissing en eventuele uitvoering in de botgeschiedenis.")
     result = asyncio.run(front.run(message=message, instructions="", conversation_context={},
-        verified_asset="BTC", locale="nl", feed_evidence=[{"source": "owner_scoped_feed",
+        verified_asset="BTC", locale="nl", workspace_hints={"time_zone": "America/New_York"},
+        feed_evidence=[{"source": "owner_scoped_feed",
             "facts": {"event_type": "bot_decision", "historical_notification": True,
                       "selection_origin": "current_run", "symbol": "BTC",
                       "historical_source_observed_at": "2026-11-16T06:00:18+00:00",
                       "historical_event_facts": {"action": "hold"}}}]))
     assert len(calls) == 1 and calls[0].read_tools == ("read_review_history",)
-    assert "2026-11-16 07:00:18 CET" in result.response.text
+    assert "2026-11-16 01:00:18 EST (America/New_York)" in result.response.text
     assert "10:45" not in result.response.text
     assert "geen gevulde Paper-order" in result.response.text
     checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
-        message=message, result=result.response, locale="nl"))
+        message=message, result=result.response, locale="nl",
+        user_time_zone="America/New_York"))
     assert checked.status == "completed", (checked.reason, checked.rejection_details)
 
 
@@ -448,7 +450,7 @@ def test_clicked_paper_sale_uses_selected_historical_decision_without_model_cloc
                       "historical_source_observed_at": "2026-11-10T14:45:00+00:00"}}]))
     assert len(calls) == 1 and calls[0].read_tools == ("read_review_history",)
     assert "Opgeslagen stop geraakt" in result.response.text
-    assert "Reflectievraag:" in result.response.text
+    assert "Wil je dat ik voor AAPL je resterende Paper-positie" in result.response.text
     checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
         message=message, result=result.response, locale="nl"))
     assert checked.status == "completed", (checked.reason, checked.rejection_details)
@@ -504,11 +506,12 @@ def test_legacy_houd_vast_action_is_a_selected_wait_card():
         "status": "completed", "data": {"selected_feed_decision": {
             "symbol": "AAPL", "action": "houd_vast",
             "decision_at": "2026-11-16T06:00:18+00:00", "paper_executed": False,
-            "reasons": ["Score buiten de opgeslagen koopzone"]}}}]}, symbol="AAPL")
+        "reasons": ["Score buiten de opgeslagen koopzone"]}}}]}, symbol="AAPL",
+        user_time_zone="Europe/Amsterdam")
     assert "wachten (hold)" in text
     assert "2026-11-16 07:00:18 CET" in text
     assert "Score buiten de opgeslagen koopzone" in text
-    assert "Controleer vóór een volgende beoordeling" in text
+    assert "Wil je dat ik voor AAPL de laatste beschikbare score" in text
 
 
 def test_selected_paper_card_does_not_repeat_identical_saved_reasons():
@@ -533,7 +536,21 @@ def test_clicked_filled_paper_exit_offers_reflection_without_claiming_flat_posit
         expected_source_at="2026-11-10T14:45:00+00:00")
     assert "Opgeslagen stop geraakt" in text
     assert "niet dat de hele positie is gesloten" in text
-    assert "Reflectievraag:" in text
+    assert "Wil je dat ik voor AAPL je resterende Paper-positie" in text
+
+
+def test_clicked_paper_decision_uses_user_time_zone_and_one_review_question():
+    from backend.services.finn_v2_factual_source_answer import render_selected_paper_feed_decision
+    text = render_selected_paper_feed_decision({"results": [{"scope": "read_review_history",
+        "status": "completed", "data": {"selected_feed_decision": {
+            "pair": "BTC/USDT", "action": "hold",
+            "decision_at": "2026-11-16T06:00:18+00:00", "paper_executed": False,
+            "reasons": ["Score buiten de opgeslagen koopzone"]}}}]}, symbol="BTC",
+        user_time_zone="America/New_York")
+    assert "2026-11-16 01:00:18 EST (America/New_York)" in text
+    assert "Europe/Amsterdam" not in text
+    assert text.count("Wil je") == 1
+    assert "BTC/USDT" in text
 
 
 def test_latest_btc_paper_decision_uses_the_persisted_row():

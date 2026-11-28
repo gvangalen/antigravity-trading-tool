@@ -250,18 +250,23 @@ def render_saved_smart_dca_coach_answer(
                     f"€{_display(requested_amount, money=True)}"
                 )
             hypothetical_text = "Bij de gevraagde benchmarkscores geldt " + "; ".join(examples) + ". "
+    oversold_note = (
+        "Een lage benchmarkscore is niet hetzelfde als een oversold RSI. Als je bij "
+        "oversold extra wilt inzetten, kunnen we daarvoor apart een scoregrens en maximum bepalen. "
+        if re.search(r"\boversold\b", message, re.I) else ""
+    )
+    next_question = (
+        f" Wil je dat ik voor {pair.upper()} een Paper-botvoorstel bij deze staffel voorbereid?"
+        if "geen bot gekoppeld" in bot_text else
+        f" Wil je dat ik de laatste Paper-botbeslissing voor {pair.upper()} naast deze regels leg?"
+    )
     return (
-        f"Je opgeslagen Smart DCA-plan {setup_name} voor {pair.upper()} gebruikt een "
-        f"basisbedrag van €{_display(base, money=True)}. De laatst geverifieerde "
-        f"benchmarkscore is {_display(current)}/100 (scorerapport {score_day}; oudste "
-        f"indicatorbron {source}). Die valt in de scoreband {range_text} "
-        f"(ondergrens inbegrepen, bovengrens uitgesloten). De opgeslagen curve zet "
-        f"daar {_display(percent)}% van het basisbedrag tegenover: hypothetisch "
-        f"€{_display(amount, money=True)} per toegestane aankoop. "
-        f"{hypothetical_text}"
-        f"{curve_direction}Een lage benchmarkscore bewijst op zichzelf geen oversold RSI. Als je bij "
-        "oversold meer dan het basisbedrag wilt inzetten, bepaal dan zelf eerst de "
-        "scoregrens, het maximum en je risicobudget; ik kan daarna een wijzigingsvoorstel "
-        "voor Paper voorbereiden. Dit bedrag is geen kooporder of gegarandeerde uitvoering: "
-        f"de opgeslagen timing en overige veiligheidscontroles gelden ook. {bot_text}"
+        f"Voor je Smart DCA {setup_name} op {pair.upper()} is de laatste benchmarkscore "
+        f"{_display(current)}/100 (rapport {score_day}; bron {source}). "
+        f"Dat valt in jouw scoreband {range_text}: {_display(percent)}% van je "
+        f"basisbedrag van €{_display(base, money=True)}. Het berekende Paper-bedrag "
+        f"is €{_display(amount, money=True)} voor een toegestane aankoop. "
+        f"{hypothetical_text}{curve_direction}{oversold_note}"
+        f"De koopfrequentie en risicogrenzen van je plan blijven gelden; dit is geen kooporder. "
+        f"{bot_text}{next_question}"
     )

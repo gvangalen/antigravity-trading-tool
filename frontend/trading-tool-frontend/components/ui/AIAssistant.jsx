@@ -1980,7 +1980,7 @@ function AIAssistantContent({
           quote_currency: suppliedInputs.quote_currency || execution.action_result?.quote_currency,
         }, locale);
         const journeyNextStep = execution.task_continuation ? null
-          : journeyNextStepAfterConfirmedWrite(operationId, execution.journey_next_step, locale);
+          : journeyNextStepAfterConfirmedWrite(operationId, execution.journey_next_step, locale, canonicalEntity);
         if (replacementFollowup) pendingWatchlistReplacementRef.current = null;
         setMessages((prev) => {
           const updated = prev.map((message) => {

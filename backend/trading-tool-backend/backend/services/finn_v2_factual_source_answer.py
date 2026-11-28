@@ -1036,6 +1036,7 @@ def render_multi_asset_report_bot_comparison(
 
 def render_selected_paper_feed_decision(
     result: dict[str, Any], *, symbol: str, expected_source_at: str | None = None,
+    user_time_zone: str | None = None,
 ) -> str:
     """Answer a clicked Paper card only from its owner-verified decision row."""
     data, reason = _read(result, "read_review_history")
@@ -1047,7 +1048,7 @@ def render_selected_paper_feed_decision(
         return (f"Ik kan het geselecteerde historische Paper-botbesluit voor {symbol} "
                 "niet aan een opgeslagen beslissing koppelen. Ik gebruik geen later botbesluit als vervanging.")
     action = str(selected.get("action") or "").lower()
-    at = _moment(selected.get("decision_at"))
+    at, zone_name = _moment_in_zone(selected.get("decision_at"), user_time_zone or "UTC")
     if expected_source_at:
         try:
             expected = datetime.fromisoformat(str(expected_source_at).replace("Z", "+00:00"))
@@ -1083,23 +1084,22 @@ def render_selected_paper_feed_decision(
         saved_reasons.append(cleaned)
         if len(saved_reasons) == 2:
             break
-    reason_text = (" Opgeslagen beoordelingsreden: " + "; ".join(saved_reasons) + "."
-                   if saved_reasons else " De opgeslagen beslissing bevat geen controleerbare reden.")
+    reason_text = (" Reden: " + "; ".join(saved_reasons) + "."
+                   if saved_reasons else " Er is geen reden bij dit besluit opgeslagen.")
     if action == "sell" and selected.get("paper_executed") is True:
         next_step = (" De gevulde order alleen bewijst niet dat de hele positie is gesloten; "
                      "controleer de resterende hoeveelheid in je Paper-portefeuille. "
-                     "Reflectievraag: kwam deze verkoop overeen met je vooraf opgeslagen uitstapregel?")
+                     f"Wil je dat ik voor {label} je resterende Paper-positie en opgeslagen uitstapregel vergelijk?")
     elif action in {"hold", "houd_vast"}:
-        next_step = (" Controleer vóór een volgende beoordeling de actuele score en de "
-                     "opgeslagen botvoorwaarden; dit historische besluit is geen nieuwe handelsinstructie.")
+        next_step = (f" Wil je dat ik voor {label} de laatste beschikbare score "
+                     "naast je opgeslagen botvoorwaarden leg en uitleg waarom de bot wachtte?")
     else:
-        next_step = " Controleer de huidige Paper-positie en de opgeslagen botvoorwaarden vóór een volgende actie."
-    revision_note = (" De huidige botrij is later bijgewerkt; dit antwoord gebruikt de "
-                     "opgeslagen momentopname van de aangeklikte kaart."
+        next_step = (f" Wil je dat ik voor {label} de huidige Paper-positie "
+                     "en je opgeslagen risicogrens vergelijk?")
+    revision_note = (" De botinstellingen zijn daarna veranderd; dit gaat over het besluit op de kaart."
                      if selected.get("source_row_changed") is True else "")
-    return (f"Het geselecteerde historische Paper-botbesluit voor {label} was "
-            f"{action_text} op {at} (Europe/Amsterdam). {execution} "
-            f"Een latere botcontrole verandert dit opgeslagen besluit niet."
+    return (f"Je Paper-bot voor {label} besloot op {at} ({zone_name}) te "
+            f"{action_text}. {execution}"
             f"{reason_text}{next_step}{revision_note}")
 
 

@@ -2631,7 +2631,8 @@ class FinnResponsesFrontDoor:
                 FinnResponsesResult(
                     text=render_selected_paper_feed_decision(
                         read_result, symbol=symbol,
-                        expected_source_at=selected_paper_feed.get("historical_source_observed_at")),
+                        expected_source_at=selected_paper_feed.get("historical_source_observed_at"),
+                        user_time_zone=workspace_hints.get("time_zone")),
                     response_id=f"selected-paper-feed-{self.run_id}",
                     tool_trace=({"name": call.name, "status": read_result.get("status", "unavailable"),
                                  "arguments": call.inputs, "result": read_result},),

@@ -22,6 +22,22 @@ test('confirmed strategy offers only a separate Paper proposal', () => {
   assert.equal(journeyNextStepAfterConfirmedWrite('create_setup', { step: 'paper', setup_id: 42, pair: 'BTC/EUR' }), null);
 });
 
+test('confirmed score driven DCA first offers a grounded review for its saved pair', () => {
+  const guidance = journeyNextStepAfterConfirmedWrite('create_setup', {
+    step: 'paper', setup_id: 42, strategy_id: 91, setup_name: 'Mijn BTC DCA', pair: 'BTC/USDT',
+  }, 'nl', { id: 42, name: 'Mijn BTC DCA', setup_type: 'dca', dca_trigger_mode: 'benchmark' });
+  assert.match(guidance.question, /Smart DCA voor BTC\/USDT.*koopstaffel/);
+  assert.match(guidance.choices[0].reply, /Mijn BTC DCA.*BTC\/USDT/);
+  assert.match(guidance.choices[0].reply, /Plaats geen order en wijzig niets/);
+  assert.doesNotMatch(guidance.question, /Paper-bot/);
+  assert.equal(affirmativeJourneyReply('ja', [{ role: 'assistant', journeyGuidance: true,
+    watchlistGuidance: guidance }]), guidance.choices[0].reply);
+  const wrongEntity = { id: 43, name: 'Mijn BTC DCA', setup_type: 'dca', dca_trigger_mode: 'benchmark' };
+  assert.match(journeyNextStepAfterConfirmedWrite('create_setup', {
+    step: 'paper', setup_id: 42, strategy_id: 91, setup_name: 'Mijn BTC DCA', pair: 'BTC/USDT',
+  }, 'nl', wrongEntity).question, /Paper-bot/);
+});
+
 test('a combined task continuation does not display a competing question', () => {
   const source = readFileSync(new URL('../components/ui/AIAssistant.jsx', import.meta.url), 'utf8');
   assert.match(source, /execution\.task_continuation \? null\s*: journeyNextStepAfterConfirmedWrite/);
