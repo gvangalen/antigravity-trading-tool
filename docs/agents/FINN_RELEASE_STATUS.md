@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: Smart DCA-vervolg en Paper-botbesluit (28 november 2026)
 
-Phase: `PR_CANDIDATE_LOCAL_VALIDATION`. Productbranch
+Phase: `PR_CANDIDATE_CI_PENDING`. Productbranch
 `codex/finn-next-step-coaching-20261128`, productcodehead
 `c5b67c74e0d57600e01a42bd05aaa353de48151c` in
 [PR #1439](https://github.com/gvangalen/antigravity-trading-tool/pull/1439).
@@ -25,10 +25,11 @@ Live-handel of feedtriggers gewijzigd.
 
 Onafhankelijke codebeoordeling op de productcodehead: QA en Security **geen
 blocker**. Gerichte backend/tool-/eigenaarsmatrix: **1.186 passed**;
-gerichte laatste regressies **23 passed**.
+gerichte laatste regressies **23 passed**. De volledige backend-suite op
+deze productcode gaf **5.775 passed, 7 skipped** en 47 waarschuwingen.
 Frontend op deze broncode: typecheck, 119 commandtests, 45 i18n-tests,
 10 voorsteltests, i18n-lint, productiebuild en high-severity audit groen.
-De volledige backend-suite en PR-CI lopen nog. De lokale worker-actiematrix
+PR-CI loopt nog. De lokale worker-actiematrix
 en echte providerselector zijn voor deze read-only antwoord-/presentatiewijziging
 zonder contract- of selectorwijziging niet van toepassing. Onafhankelijke
 ingelogde runtime-QA volgt uitsluitend na groene CI, Auto Deploy en exacte
