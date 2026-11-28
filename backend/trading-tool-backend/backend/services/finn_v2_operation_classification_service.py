@@ -627,10 +627,16 @@ class FinnV2OperationClassificationService:
         text = str(message or "").casefold()
         if re.match(r"^\s*(?:please\s+)?(?:do\s+not|don['’]t)\s+create\b", text):
             return True
-        first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", text)
+        # Names inside quotes are data: a semicolon, period or word such as
+        # "Update" inside a name must not terminate the user's first action.
+        scan_text = re.sub(
+            r"‘[^’]*’|“[^”]*”|(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"",
+            lambda match: " " * len(match.group()), text,
+        )
+        first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", scan_text)
         if first_verb is None:
             return False
-        remainder = text[first_verb.end():]
+        remainder = scan_text[first_verb.end():]
         boundary = re.search(
             r"\b(?:maar|but|aber|maak|create|erstelle|wijzig|verander|update)\b"
             r"|\bpas\s+(?:de|het|mijn|een)\b|[!?;]|\.(?=\s|$)",
