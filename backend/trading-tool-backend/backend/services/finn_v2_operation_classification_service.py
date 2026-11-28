@@ -697,7 +697,9 @@ class FinnV2OperationClassificationService:
                 rf"\b(?:maak|create|erstelle)\s+"
                 rf"(?:die|de|het|dit|diezelfde|dezelfde|that|the)\s+"
                 rf"{target}\b(?:(?![;.!?]|\b(?:maak|create|erstelle|wijzig|"
-                rf"verander|update)\b|(?:\b(?:en|maar)\s+|,\s*)pas\b).){{0,120}}?"
+                rf"verander|update)\b|(?:\b(?:en|maar)\s+|,\s*)pas\s+"
+                rf"(?:de|het|mijn|een|geen)\s+"
+                rf"(?:bot|strategie|strategy|setup)\b).){{0,120}}?"
                 rf"\b(?:niet\s+aan|not\s+create|nicht)\b"
                 rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
                 parts[1],
