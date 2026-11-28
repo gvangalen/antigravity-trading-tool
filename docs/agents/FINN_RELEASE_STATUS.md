@@ -4,6 +4,41 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: Smart DCA-opdracht in de chat (28 november 2026)
+
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
+`codex/finn-smart-dca-create-routing-20261128`, producthead
+`22ec8334f75300166b4ccd3485aab1cea242495b` in
+[PR #1441](https://github.com/gvangalen/antigravity-trading-tool/pull/1441),
+gemerged als `f79126dee66ca1ebbdbc243e8751e33f0d5188ed`.
+
+De onafhankelijke browserproef op de vorige live versie `39128a5` wees een
+concrete Smart DCA-fout aan: de opdracht voor een nieuwe BTC/USDT-setup met
+scorestaffels en de beperking `maak geen bot` werd als botaanmaak gelezen.
+FINN vroeg daardoor naar een bestaande strategie en bood geen setupvoorstel.
+Deze reparatie kiest het direct gevraagde aanmaakobject en behandelt een
+uitgesloten bot of een latere intrekking van hetzelfde object afzonderlijk.
+De bestaande voorstel-, bevestigings- en uitvoeringsgrenzen zijn behouden.
+
+Gemeten Build-gates op de producthead: volledige backend-suite **5.777
+passed, 7 skipped**, 47 waarschuwingen; classificatie-regressies **200
+passed**; lokale worker-actiematrix voor `create_setup` **1/1 passed**
+(gesaniteerd artifact SHA-256
+`8aba59fc8a9c89ac9f2f8878ef402efeb1f0801de9e5c944b7c8a4bc902a054a`);
+de exacte Smart DCA-vraag slaagde via de geïsoleerde lokale worker en echte
+provider met voorstel, afzonderlijke bevestiging, opslag en idempotente
+herhaling, zonder bot/order. QA en Security vonden op de exacte producthead
+geen codeblocker. De [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46187613838)
+had vijf geslaagde jobs. Onafhankelijke ingelogde live acceptatie is nog niet
+uitgevoerd; een lokale providerproef is daarvoor geen vervanging.
+De [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46188413887)
+had ook vijf geslaagde jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46189149820)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` gaven HTTP 200 en meldden exact de merge-SHA
+`f79126dee66ca1ebbdbc243e8751e33f0d5188ed`. Deze statusrevisie maakt
+zelf een nieuwe commit; QA begint pas nadat ook die laatste main-CI,
+Auto Deploy en publieke SHA-pariteit zijn gecontroleerd.
+
 ## FINN 3.0: Smart DCA-vervolg en Paper-botbesluit (28 november 2026)
 
 Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
