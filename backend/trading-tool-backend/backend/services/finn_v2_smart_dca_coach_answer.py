@@ -67,12 +67,22 @@ def render_asset_only_smart_dca_hypothetical_answer(
         return None
     setup, strategy = setups[0], strategies[0]
     name = setup.get("name")
-    requested_name_match = re.search(
-        r"\bmijn\s+opgeslagen\s+(?:setup\s+)?(.+?)\s+terug\b",
+    quoted_name = re.search(
+        r"\bmijn\s+opgeslagen\s+(?:setup\s+)?"
+        r"(?:‘([^’]+)’|“([^”]+)”|'([^']+)'|\"([^\"]+)\")\s+terug\b",
         message, re.I,
     )
-    requested_name = (requested_name_match.group(1).strip(" \"'‘’“”")
-                      if requested_name_match else "")
+    if quoted_name:
+        requested_name = next((part for part in quoted_name.groups() if part is not None), "").strip()
+    elif re.search(r"\bmijn\s+opgeslagen\s+(?:setup\s+)?[‘'\"“]", message, re.I):
+        requested_name = ""
+    else:
+        requested_name_match = re.search(
+            r"\bmijn\s+opgeslagen\s+(?:setup\s+)?([^.!?\n]+)\s+terug(?=[.!?\n]|$)",
+            message, re.I,
+        ) or re.search(r"\blees\s+mijn\s+(.+?)[.?!]", message, re.I)
+        requested_name = (requested_name_match.group(1).strip(" \"'‘’“”")
+                          if requested_name_match else "")
     if (type(setup.get("setup_id")) is not int or setup["setup_id"] <= 0
             or strategy.get("setup_id") != setup["setup_id"]
             or not isinstance(name, str) or not name.strip()
