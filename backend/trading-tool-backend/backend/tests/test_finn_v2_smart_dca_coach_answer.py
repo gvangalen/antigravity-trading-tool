@@ -468,6 +468,20 @@ def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(m
         message="Lees mijn opgeslagen ETH Smart DCA 1 terug Extra terug. "
                 "Wat is het geplande bedrag bij benchmarkscore 72?",
     ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1. Extra’. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert "€117" in render_asset_only_smart_dca_hypothetical_answer(
+        trace,
+        message="Lees mijn ‘ETH Smart DCA Herhaal 0410’. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    )
     assert "hypothetical benchmark score" in render_asset_only_smart_dca_hypothetical_answer(
         trace, message=question, locale="en",
     )
