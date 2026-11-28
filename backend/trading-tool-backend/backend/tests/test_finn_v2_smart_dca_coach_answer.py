@@ -123,6 +123,43 @@ def test_saved_plan_hypothetical_works_without_live_score_or_bot_read(monkeypatc
     ) is None
 
 
+def test_saved_hypothetical_rejects_partial_names_and_conflicting_strategy_asset():
+    trace = deepcopy(_trace())
+    rows = trace[0]["result"]["results"]
+    rows[0]["data"]["dca_trigger_mode"] = "benchmark"
+    trace[0]["result"]["results"] = rows[:2]
+    question = ("Lees mijn opgeslagen BTC/USDT Smart DCA-setup ‘Test Smart BTC Extra’ "
+                "terug. Welke scorestaffel geldt bij benchmarkscore 72? Geen voorstel of order.")
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=question, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
+    question = question.replace("Test Smart BTC Extra", "Test Smart BTC")
+    rows[1]["data"]["symbol"] = "ETH"
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=question, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
+
+
+def test_saved_hypothetical_score_comes_only_from_question_not_setup_name():
+    trace = deepcopy(_trace())
+    rows = trace[0]["result"]["results"]
+    rows[0]["data"].update(name="Test Smart BTC bij benchmarkscore 26",
+                           dca_trigger_mode="benchmark", dca_day=None)
+    trace[0]["result"]["results"] = rows[:2]
+    question = ("Lees mijn opgeslagen BTC/USDT Smart DCA-setup ‘Test Smart BTC bij benchmarkscore 26’ "
+                "terug. Welke scorestaffel geldt bij benchmarkscore 72? Geen voorstel of order.")
+    answer = render_saved_smart_dca_coach_answer(
+        trace, message=question, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    )
+    assert answer is not None
+    assert "benchmarkscore van 72" in answer
+    assert "60,5–<75,5: 25% van €200 = €50" in answer
+    assert "benchmarkscore van 26" not in answer
+
+
 def test_saved_curve_uses_exact_band_eur_and_user_zone():
     answer = render_saved_smart_dca_coach_answer(
         _trace(), message="Beoordeel mijn opgeslagen Smart DCA-plan Test Smart BTC voor BTC/USDT", pair="BTC/USDT", locale="nl-NL", user_time_zone="Europe/Amsterdam",

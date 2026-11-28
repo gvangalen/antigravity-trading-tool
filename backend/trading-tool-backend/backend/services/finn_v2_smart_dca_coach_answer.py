@@ -202,14 +202,29 @@ def saved_smart_dca_identity_matched(
     setup, strategy = setups[0], strategies[0]
     setup_name = str(setup.get("name") or "").strip()
     strategy_name = str(strategy.get("name") or "").strip()
+    symbol, quote = pair.upper().split("/", 1) if pair.count("/") == 1 else ("", "")
+    quoted_names = re.findall(r"[‘“'\"]([^’”'\"]+)[’”'\"]", message)
+    name_visible = (
+        any(name.strip().casefold() == setup_name.casefold() for name in quoted_names)
+        if quoted_names else bool(re.search(
+            rf"(?<!\w){re.escape(setup_name)}(?=\s*(?:voor\b|op\b|en\b|met\b|welke\b|wat\b|terug\b|[.,!?;:]|$))",
+            message, re.I,
+        ))
+    )
     if (not setup_name or not isinstance(setup.get("setup_id"), int)
             or setup.get("setup_id") != strategy.get("setup_id")
             or str(setup.get("pair") or "").upper() != pair.upper()
             or str(strategy.get("pair") or "").upper() != pair.upper()
+            or not symbol or not quote
+            or (setup.get("symbol") and str(setup["symbol"]).upper() != symbol)
+            or (setup.get("quote_currency") and str(setup["quote_currency"]).upper() != quote)
+            or (strategy.get("symbol") and str(strategy["symbol"]).upper() != symbol)
+            or (strategy.get("quote_currency") and str(strategy["quote_currency"]).upper() != quote)
+            or (strategy.get("market_id") is not None
+                and strategy["market_id"] != setup.get("market_id"))
             or (selected_setup_name is not None and setup_name.casefold() != selected_setup_name.strip().casefold())
-            or (selected_setup_name is None and not re.search(
-                rf"(?<!\w){re.escape(setup_name)}(?!\w)", message, re.I,
-            ))):
+            or (selected_setup_name is None and not name_visible)
+            or (quoted_names and not name_visible)):
         return False
     if (re.search(rf"\b(?:niet|not)\b.{{0,40}}(?<!\w){re.escape(setup_name)}(?!\w)", message, re.I)
             or re.search(r"\b(?:ander|andere|other)\s+(?:plan|setup|strategie|strategy)\b", message, re.I)):
@@ -245,9 +260,6 @@ def _saved_curve_hypothetical_answer(
     requested = _saved_curve_hypothetical_request(message)
     if requested is None:
         return None
-    hypothetical = _decimal(requested.group(1).replace(",", "."))
-    if hypothetical is None or not 0 <= hypothetical <= 100:
-        return None
     if not saved_smart_dca_identity_matched(
         tool_trace, message=message, pair=pair, selected_setup_name=selected_setup_name,
     ):
@@ -269,6 +281,18 @@ def _saved_curve_hypothetical_answer(
         return None
     setup = rows["read_active_setup"]["data"]
     strategy = rows["read_linked_strategy"]["data"]
+    question_without_name = re.sub(
+        re.escape(str(setup.get("name") or "")), " ", message, count=1, flags=re.I,
+    )
+    scores_outside_name = list(re.finditer(
+        r"\bbij\s+(?:een\s+)?benchmarkscore\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
+        question_without_name, re.I,
+    ))
+    if len(scores_outside_name) != 1:
+        return None
+    hypothetical = _decimal(scores_outside_name[0].group(1).replace(",", "."))
+    if hypothetical is None or not 0 <= hypothetical <= 100:
+        return None
     setup_id, strategy_id = setup.get("setup_id"), strategy.get("strategy_id")
     base = _decimal(strategy.get("base_amount"))
     if (type(setup_id) is not int or setup_id <= 0 or type(strategy_id) is not int
