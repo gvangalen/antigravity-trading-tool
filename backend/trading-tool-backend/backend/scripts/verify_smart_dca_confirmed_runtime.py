@@ -166,6 +166,46 @@ def main() -> None:
     named_fields = dict(dict(named_payload.get("change") or {}).get("setup_fields") or {})
     assert named_fields["name"] == "BTC Smart DCA Default Local"
     assert named_fields["timeframe"] == "1D"
+    # The browser-discovered regression differs from the preceding case in
+    # one crucial phrase: "maak geen bot" must not become create_bot.
+    live_name = f"QA BTC Smart DCA {uuid.uuid4().hex[:8]}"
+    live_question = (
+        f"Maak een nieuwe BTC/USDT Smart DCA-setup met de naam {live_name} "
+        "op timeframe 1D. Basisbedrag €200, maximaal één aankoop per week. "
+        "Gebruik de volledige gewogen benchmark van Markt, Macro en Technisch. "
+        "Score onder 26: 150%; van 26 tot onder 76: 100%; vanaf 76: 50%. "
+        "Toon eerst de conceptkaart; maak geen bot en plaats geen order."
+    )
+    live = run_gate(
+        base_url=base_url, bearer_token=token, timeout_seconds=100,
+        message=live_question,
+    )
+    live_record = _runtime_record(live["run_id"])
+    assert live["status"] == "completed" and live["final_operation_id"] == "create_setup"
+    assert live_record["proposal"]
+    with sync_engine.connect() as connection:
+        live_payload = connection.execute(text(
+            "SELECT payload_json FROM finn_v2_proposals WHERE id = :id"
+        ), {"id": live_record["proposal"]["id"]}).scalar_one()
+    live_fields = dict(dict(live_payload.get("change") or {}).get("setup_fields") or {})
+    assert live_fields["name"] == live_name
+    assert live_fields["symbol"] == "BTC" and live_fields["quote_currency"] == "USDT"
+    assert live_fields["dca_trigger_mode"] == "benchmark"
+    assert tuple(live_fields[key] for key in (
+        "low_threshold", "high_threshold", "low_score_percent",
+        "mid_score_percent", "high_score_percent",
+    )) == (26, 76, 150, 100, 50)
+    live_result = _proposal_lifecycle(base_url, token, other_token, live_record["proposal"])
+    assert live_result["confirmed"] and live_result["execution_result"] == "succeeded"
+    assert live_result["idempotency_result"] == "already_executed"
+    with sync_engine.connect() as connection:
+        saved_live = connection.execute(text(
+            "SELECT id FROM setups WHERE user_id=:user_id AND name=:name"
+        ), {"user_id": owner["id"], "name": live_name}).scalars().all()
+        bot_count = connection.execute(text(
+            "SELECT count(*) FROM bot_configs WHERE user_id=:user_id"
+        ), {"user_id": owner["id"]}).scalar_one()
+    assert len(saved_live) == 1 and bot_count == 0
     fixed = run_gate(
         base_url=base_url, bearer_token=token, timeout_seconds=100,
         message=("Maak een gewone vaste DCA-setup voor BTC/USDT met naam "
