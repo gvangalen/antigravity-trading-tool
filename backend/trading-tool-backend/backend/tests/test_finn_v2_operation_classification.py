@@ -695,12 +695,22 @@ def test_create_target_negations_do_not_override_positive_object():
         "Maak een bot niet aan.",
         "Maak voor mijn opgeslagen setup een tweede strategie niet aan.",
         "Maak een bot voor mijn bestaande strategie op deze markt niet aan.",
+        "Do not create a bot.",
     ):
         assert _explicit_create_operation_request(denied) is None
         assert _explicit_fresh_create_operation_request(denied) is None
         assert CLASSIFIER.classify(message=denied).operation_id not in {
             "create_setup", "create_bot", "create_strategy",
         }
+    pending_bot = {"active_guided_operation": {
+        "operation_id": "create_bot", "missing_required_inputs": ["name"],
+        "next_missing_input": "name", "collected_inputs": {"strategy_id": 17},
+    }}
+    denied_pending = CLASSIFIER.classify(
+        message="Maak een bot met naam Testbot niet aan.",
+        conversation_context=pending_bot,
+    )
+    assert denied_pending.operation_id == "clarify_request"
 
 
 def test_declassified_action_contract_acceptance_handoff_is_complete_and_immutable():

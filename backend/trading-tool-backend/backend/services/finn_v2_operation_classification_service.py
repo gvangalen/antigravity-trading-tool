@@ -78,6 +78,12 @@ class FinnV2OperationClassificationService:
         facts = self.preprocessor.preprocess(
             message=message, workspace_hints=workspace_hints, client_context=client_context
         )
+        if self._explicit_denied_creation_request(message):
+            contract = self.registry.require_supported("clarify_request")
+            return self._result(
+                contract.operation_id, facts, "high", "registry_constraint", (contract,),
+                conversation_context=conversation_context,
+            )
         guided_contract = self._guided_continuation_contract(facts=facts, context=conversation_context or {})
         if guided_contract is not None:
             return self._result(
@@ -123,15 +129,6 @@ class FinnV2OperationClassificationService:
             )
         if self._is_score_explanation(message, facts):
             contract = self.registry.require_supported("explain_score")
-            return self._result(
-                contract.operation_id, facts, "high", "registry_constraint", (contract,),
-                conversation_context=conversation_context,
-            )
-        # Resolve a prohibited first creation before the broad selector can
-        # turn its mentioned object into an action. Later clauses can still
-        # exclude a different object from a positive first request.
-        if self._explicit_denied_creation_request(message):
-            contract = self.registry.require_supported("clarify_request")
             return self._result(
                 contract.operation_id, facts, "high", "registry_constraint", (contract,),
                 conversation_context=conversation_context,
@@ -628,6 +625,8 @@ class FinnV2OperationClassificationService:
     @staticmethod
     def _explicit_denied_creation_request(message: str) -> bool:
         text = str(message or "").casefold()
+        if re.match(r"^\s*(?:(?:please\s+)?do\s+not|don't)\s+create\b", text):
+            return True
         first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", text)
         if first_verb is None:
             return False
