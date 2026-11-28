@@ -336,23 +336,31 @@ def test_rephrased_recent_smart_dca_cannot_return_unread_model_amount(monkeypatc
 
 
 def test_named_smart_dca_without_pair_or_read_cannot_return_model_amount(monkeypatch):
-    question = ("Lees mijn opgeslagen ETH Smart DCA terug. Welk Paper-bedrag "
-                "volgt uit de kooppercentages?")
-    loop_run = AsyncMock(return_value=FinnResponsesResult(
-        text="Je geplande Paper-bedrag is €999.", response_id="model",
-        tool_trace=(), answer_kind="free_text", model_led_coach=True,
-    ))
-    monkeypatch.setattr(
-        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
-    )
-    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
-                                   run_id="smart-dca-no-pair-read", model_led_coach=True)
-    result = asyncio.run(front.run(
-        message=question, instructions="", conversation_context={},
-        verified_asset="ETH", workspace_hints={"time_zone": "Europe/Amsterdam"},
-    ))
-    assert result.response.answer_kind == "smart_dca_source_unavailable"
-    assert "999" not in result.response.text
+    for question, tool_trace in (
+        ("Lees mijn opgeslagen ETH Smart DCA terug. Welk Paper-bedrag volgt "
+         "uit de kooppercentages?", ()),
+        ("Wat is het Paper-bedrag van mijn opgeslagen Smart DCA? Wijzig niets.",
+         ({"name": "get_current_asset_scores", "result": {"results": [{
+             "scope": "read_asset_scores", "status": "completed", "data": {
+                 "symbol": "BTC", "benchmark_score": 42,
+             },
+         }]}},)),
+    ):
+        loop_run = AsyncMock(return_value=FinnResponsesResult(
+            text="Je geplande Paper-bedrag is €999.", response_id="model",
+            tool_trace=tool_trace, answer_kind="free_text", model_led_coach=True,
+        ))
+        monkeypatch.setattr(
+            "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+        )
+        front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                       run_id="smart-dca-no-pair-read", model_led_coach=True)
+        result = asyncio.run(front.run(
+            message=question, instructions="", conversation_context={},
+            verified_asset="ETH", workspace_hints={"time_zone": "Europe/Amsterdam"},
+        ))
+        assert result.response.answer_kind == "smart_dca_source_unavailable"
+        assert "999" not in result.response.text
 
 
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):
