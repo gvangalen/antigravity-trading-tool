@@ -1502,6 +1502,56 @@ def test_closed_paper_review_profile_requires_authorization_and_preserves_eviden
     assert "passed=False" in source
 
 
+def test_closed_paper_chat_checks_feed_after_one_virtual_buy_and_sell(monkeypatch):
+    from contextlib import nullcontext
+    from backend.scripts import probe_protected_closed_paper_review as probe
+
+    steps = []
+    class Cursor:
+        rowcount = 1
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def execute(self, *_args):
+            pass
+    class Connection:
+        def cursor(self):
+            return Cursor()
+        def commit(self):
+            pass
+        def close(self):
+            pass
+
+    async def review(_user_id):
+        return {"result": "PASS"}, 11
+    async def chat(_user_id, _review_id):
+        steps.append("chat")
+        return {"result": "PASS"}
+    async def feed(_user_id, _review_id, _namespace):
+        steps.append("feed")
+        return {"trade_review_ready": True, "weekly_reflection": True}
+
+    monkeypatch.setenv("FINN_QA_ALLOW_CLOSED_PAPER_REVIEW_FIXTURE", "1")
+    monkeypatch.setattr(probe.fixture, "_require_protected_run", lambda _namespace: 7)
+    monkeypatch.setattr(probe.fixture, "_seed", lambda *_args: (8, 9, 10))
+    monkeypatch.setattr(probe.fixture, "_connection", Connection)
+    monkeypatch.setattr(probe, "_controlled_fixture_paper_quote", nullcontext)
+    monkeypatch.setattr(probe.fixture, "_execute", lambda *_args: steps.append("buy"))
+    monkeypatch.setattr(probe, "_close_paper_position", lambda *_args: steps.append("sell"))
+    monkeypatch.setattr(probe, "_process_review_for_fixture", lambda *_args: steps.append("analysis"))
+    monkeypatch.setattr(probe, "_read_review", review)
+    monkeypatch.setattr(probe, "_fixture_review_rollout", lambda *_args: nullcontext())
+    monkeypatch.setattr(probe, "_read_review_in_chat", chat)
+    monkeypatch.setattr(probe, "_assert_fixture_orders_unchanged", lambda *_args: steps.append("orders"))
+    monkeypatch.setattr(probe, "_verify_closed_review_feed", feed)
+    monkeypatch.setattr(probe.fixture, "_finish", lambda *_args, **kwargs: steps.append("disabled"))
+
+    result = probe.run("qa-fixture", include_chat=True)
+    assert steps == ["buy", "sell", "analysis", "chat", "orders", "feed", "disabled"]
+    assert result["feed"] == {"trade_review_ready": True, "weekly_reflection": True}
+
+
 def test_closed_paper_review_chat_profile_keeps_fixture_gates_and_sanitizes_result(monkeypatch):
     from backend.scripts import probe_protected_closed_paper_review as probe
     from backend.scripts.run_finn_production_qa import run_protected_closed_paper_probe

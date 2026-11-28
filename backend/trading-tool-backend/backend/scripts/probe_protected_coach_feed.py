@@ -23,6 +23,7 @@ SAFE_FAILURES = frozenset({
     "coach_feed_source_unavailable", "coach_feed_source_not_moving",
     "coach_feed_score_missing", "coach_feed_plan_card_missing",
     "coach_feed_improvement_card_missing", "coach_feed_risk_card_missing",
+    "coach_feed_cash_card_missing",
     "coach_feed_owner_scope_failed", "coach_feed_detail_failed",
     "coach_feed_discuss_failed", "coach_feed_unexpected_order", "coach_feed_cleanup_failed",
     "coach_feed_quarantine_failed", "coach_feed_runtime_failed",
@@ -111,6 +112,7 @@ async def _feed(user_id: int, expected: str, *, subject: str | None = None) -> d
                 "plan_review": "coach_feed_plan_card_missing",
                 "improvement_suggestion": "coach_feed_improvement_card_missing",
                 "position_risk": "coach_feed_risk_card_missing",
+                "portfolio_cash_low": "coach_feed_cash_card_missing",
             }[expected])
         row = selected[0]
         detail = await feed.detail(user_id=user_id, item_id=str(row["id"]))
@@ -144,6 +146,7 @@ async def _await_feed(user_id: int, expected: str, *, subject: str | None = None
             if str(error) != {
                 "improvement_suggestion": "coach_feed_improvement_card_missing",
                 "position_risk": "coach_feed_risk_card_missing",
+                "portfolio_cash_low": "coach_feed_cash_card_missing",
             }.get(expected) or timed_out:
                 raise
             await asyncio.sleep(2)
@@ -393,6 +396,9 @@ def _risk_case(namespace: str, bound: int, *, trace: dict, run_async) -> dict:
         trace["stage"] = "paper_execution"
         trace["paper_execution_attempted"] = True
         paper._execute_and_replay(user_id, bot_id, decision_id, source["eur_price"])
+        from backend.services.portfolio_snapshot_service import snapshot_all_for_user
+        trace["stage"] = "portfolio_snapshot"
+        snapshot_all_for_user(user_id, bucket="1h")
         # The actual virtual Paper fill provides valuation and cash evidence.
         # Lower only the synthetic bot's saved exposure threshold afterwards.
         trace["stage"] = "risk_limit"
@@ -402,6 +408,14 @@ def _risk_case(namespace: str, bound: int, *, trace: dict, run_async) -> dict:
                 cursor.execute("""UPDATE bot_configs SET max_asset_exposure_pct=10,
                     is_active=FALSE WHERE id=%s AND user_id=%s AND is_live=FALSE""",
                     (bot_id, user_id))
+                if cursor.rowcount != 1:
+                    raise RuntimeError("coach_feed_owner_scope_failed")
+                cursor.execute("""UPDATE users SET ai_preferences =
+                    COALESCE(ai_preferences, '{}'::jsonb) ||
+                    '{"paper_cash_alert_below_pct":80}'::jsonb
+                    WHERE id=%s AND is_active=FALSE
+                      AND ai_preferences->>'qa_namespace'=%s""",
+                    (user_id, namespace))
                 if cursor.rowcount != 1:
                     raise RuntimeError("coach_feed_owner_scope_failed")
             connection.commit()
@@ -414,6 +428,12 @@ def _risk_case(namespace: str, bound: int, *, trace: dict, run_async) -> dict:
         card = run_async(_await_feed(user_id, "position_risk", subject="bot"))
         if card["evidence"].get("status") != "above_saved_limit":
             raise RuntimeError("coach_feed_risk_card_missing")
+        cash_card = run_async(_await_feed(user_id, "portfolio_cash_low", subject="portfolio"))
+        cash_facts = cash_card["evidence"]
+        if (cash_facts.get("environment") != "paper"
+                or not 0 <= float(cash_facts.get("cash_pct", -1)) < 80
+                or not cash_facts.get("valuation_as_of")):
+            raise RuntimeError("coach_feed_cash_card_missing")
         trace["stage"] = "discuss"
         diagnostic = {}
         trace["risk_discuss_diagnostic"] = diagnostic
@@ -428,7 +448,7 @@ def _risk_case(namespace: str, bound: int, *, trace: dict, run_async) -> dict:
         if _counts(user_id) != (1, 1, 0, 0):
             raise RuntimeError("coach_feed_unexpected_order")
         passed = True
-        return {"position_risk": "passed", "paper_only": True,
+        return {"position_risk": "passed", "paper_cash_low": "passed", "paper_only": True,
                 "risk_worker_dispatch_tested": True,
                 "valuation_source_timestamp_present": bool(card["evidence"].get("valuation_as_of")),
                 "risk_discuss": discussed}

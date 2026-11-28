@@ -88,6 +88,57 @@ logger = logging.getLogger(__name__)
 _QUOTE_QUESTION = re.compile(r"\b(?:koers|koersen|prijs|prijzen|quote|price|prices|kurs|kurse)\b", re.IGNORECASE)
 
 
+def _selected_analysis_target_matches(message: str, *, asset: str, pair: str) -> bool:
+    """Accept a named follow-up only when it still targets the selected market."""
+    if mentioned_catalog_symbols(message) != {asset}:
+        return False
+    explicit_pair = requested_catalog_trading_pair(message)
+    if explicit_pair and "/".join(explicit_pair) != pair:
+        return False
+    selected_quote = pair.partition("/")[2]
+    quote_aliases = {"EURO": "EUR", "EUROS": "EUR", "TETHER": "USDT",
+                     "DOLLAR": "USD", "DOLLARS": "USD", "POND": "GBP",
+                     "PONDEN": "GBP", "POUND": "GBP", "POUNDS": "GBP",
+                     "YEN": "JPY", "KRONEN": "NOK"}
+    currency_words = re.findall(
+        r"\b(?:EUR|EUROS?|USD|DOLLARS?|USDT|TETHER|USDC|GBP|PONDEN|"
+        r"PONDS?|POUNDS?|JPY|YEN|KRONEN)\b", message, re.I,
+    )
+    if any(quote_aliases.get(word.upper(), word.upper()) != selected_quote
+           for word in currency_words):
+        return False
+    # A denomination in natural language must match the selected pair. An
+    # unknown denomination is ambiguous, so do not borrow this card's score.
+    spoken_quotes = re.findall(
+        r"\b(?:in|tegen|against)\s+(?:(?:de|het|the|een|a|an)\s+)?([A-Za-z]{3,20})\b",
+        message, re.I,
+    )
+    neutral_words = {
+        "een", "mijn", "jouw", "onze", "this", "that", "the", "deze", "dit",
+        "zijn", "haar", "jullie", "detail", "grafiek", "chart", "rapport",
+        "report", "plan", "setup", "context", "portefeuille", "portfolio",
+        "markt", "market", "scorezone", "analyse", "analysis", "benchmark",
+        "historie", "geschiedenis", "week", "dag", "gesprek", "cijfers",
+        "data", "bron", "bronnen", "vergelijking", "trend",
+    }
+    if any(quote_aliases.get(spoken.upper(), spoken.upper()) != selected_quote
+           for spoken in spoken_quotes if spoken.casefold() not in neutral_words):
+        return False
+    if ("€" in message and selected_quote != "EUR"
+            or any(symbol in message for symbol in ("$", "£"))):
+        return False
+    if unsupported_catalog_pair_mention(message):
+        return False
+    # Also catch a spelled-out slash pair that the supported-pair parser does
+    # not recognize. Never substitute the selected card's score for it.
+    for base, quote in re.findall(r"\b([A-Z][A-Z0-9._-]*)\s*/\s*([A-Z][A-Z0-9._-]*)\b",
+                                  message, re.I):
+        if f"{base.upper()}/{quote.upper()}" != pair:
+            return False
+    return bool(re.search(r"\b(?:analyse|analysis|analyseer|analyseren|benchmark|score|setup)\b",
+                          message, re.I))
+
+
 def _read_only_impulse_plan_asset(message: str) -> str | None:
     """The narrow coach read is for single-market stocks or ETFs only."""
     assets = mentioned_catalog_symbols(message)
@@ -2193,18 +2244,10 @@ class FinnResponsesFrontDoor:
             quote = pair.partition("/")[2] if pair.startswith(f"{asset}/") else ""
             market_id = historical.get("market_id")
             language = locale.lower().split("-")[0]
-            expected_question = {
-                "en": (f"I want to explore a setup for {pair}. What are my options, which would you "
-                       "recommend and what do you need me to choose? Do not change anything."),
-                "de": (f"Ich möchte ein Setup für {pair} erkunden. Welche Möglichkeiten gibt es, "
-                       "welche empfiehlst du und was muss ich wählen? Ändere nichts."),
-            }.get(language, (f"Ik wil een setup voor {pair} verkennen. Welke mogelijkheden zijn er, "
-                             "welke raad je aan en wat moet ik kiezen? Maak niets aan."))
             if (workspace_hints.get("feed_draft_edited") is True
-                    or re.sub(r"\s+", " ", message.strip()) != expected_question):
-                # Only the actual feed CTA may consume the selected card as
-                # the target. An altered prompt may name any other currency or
-                # asset, including spellings that a finite parser will miss.
+                    or not _selected_analysis_target_matches(message, asset=asset, pair=pair)):
+                # A natural same-market follow-up may use the selected card.
+                # An edited draft or a different or uncertain target cannot.
                 clarification = {
                     "en": f"This update is about {pair}. Do you want to discuss that analysis or another asset or pair? I have changed nothing.",
                     "de": f"Diese Meldung betrifft {pair}. Möchtest du diese Analyse oder einen anderen Wert beziehungsweise ein anderes Handelspaar besprechen? Ich habe nichts geändert.",
