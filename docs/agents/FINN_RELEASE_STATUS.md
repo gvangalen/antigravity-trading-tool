@@ -6,9 +6,10 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
-Phase: `CODE_READY_QA_PENDING`. Productbranch
+Phase: `QA_SCOPED_ACCEPTED`. Productbranch
 `codex/smart-dca-edit-schedule-20261128`, broncodehead `922e77b168ca36054e63b121167a763e0f955e21`
-in [PR #1445](https://github.com/gvangalen/antigravity-trading-tool/pull/1445).
+in [PR #1445](https://github.com/gvangalen/antigravity-trading-tool/pull/1445),
+gemerged als `a450c62d0f0fb9cd3728b9752b7fbec28791999a`.
 
 Onafhankelijke ingelogde QA accepteerde de Smart DCA-chatflow op live SHA
 `36a6ca29e0f6af7c0c51ba92d2fad89dfa8febb0`: opgeslagen koopstaffel,
@@ -23,8 +24,17 @@ scoregestuurde koopregel uit en stuurt bij bewerken geen vaste koopdag mee.
 Gewone kalender-DCA behoudt zijn weekdag. De server valideert en bewaart de
 triggerwijze; actiecontracten en bot-/orderuitvoering veranderen niet.
 Lokale frontendcontroles: 21 setup-tests, 119 commandtests, 45 i18n-tests,
-typecheck, i18n-lint, productiebuild en high-severity audit groen. Definitieve
-CI/deploy-identiteit en gerichte live formuliercontrole volgen na merge.
+typecheck, i18n-lint, productiebuild en high-severity audit groen. De
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46199247790)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46199993298)
+hadden elk vijf groene jobs. De laatste
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46200687958)
+slaagde; main, backend en frontend meldden exact de merge-SHA met HTTP 200.
+Onafhankelijke ingelogde QA gaf **ACCEPTED** voor de formuliercorrectie op
+die SHA: de gemarkeerde BTC/USDT Smart DCA toont `Wekelijks` en de tekst
+‘Er is geen vaste koopdag’, zonder weekdag- of maanddagveld. Een kalender-DCA
+toont wel maandag. Beide formulieren zijn zonder opslaan gesloten; exacte
+staffels en PATCH-payload zijn in deze read-only UI-proef niet opnieuw getest.
 
 ## FINN 3.0: opgeslagen Smart DCA-coaching na bevestiging (28 november 2026)
 
