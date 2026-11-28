@@ -227,7 +227,9 @@ def saved_smart_dca_identity_matched(
             or (quoted_names and not name_visible)):
         return False
     if (re.search(rf"\b(?:niet|not)\b.{{0,40}}(?<!\w){re.escape(setup_name)}(?!\w)", message, re.I)
-            or re.search(r"\b(?:ander|andere|other)\s+(?:plan|setup|strategie|strategy)\b", message, re.I)):
+            or re.search(r"\b(?:ander|andere|other)\s+(?:plan|setup|strategie|strategy)\b", message, re.I)
+            or re.search(r"\b(?:gebruik\s+uitsluitend|ik\s+bedoel|bedoel|kies|neem)\s+"
+                         r"(?:de\s+)?(?:setup|plan)\b", message, re.I)):
         return False
     explicit_strategy = re.search(
         r"\bstrategie\s+(?:genaamd\s+|met\s+de\s+naam\s+)?"
@@ -292,12 +294,11 @@ def _saved_curve_hypothetical_answer(
         r"\bbij\s+(?:een\s+)?benchmarkscore\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
         question_without_name, re.I,
     ))
-    asks_bot_status = re.search(
-        r"\b(?:botstatus|status\s+van\s+(?:mijn\s+|de\s+)?bot|"
-        r"bot\s+(?:is\s+)?(?:gekoppeld|actief)|"
-        r"is\s+er\s+(?:al\s+)?(?:een\s+)?bot)\b",
-        question_without_name, re.I,
-    )
+    substantive_question = re.split(
+        r"\b(?:geen\s+voorstel|maak\s+geen|start\s+geen|activeer\s+geen|zonder\s+bot)\b",
+        question_without_name, maxsplit=1, flags=re.I,
+    )[0]
+    asks_bot_status = re.search(r"\bbot(?:s|status)?\b", substantive_question, re.I)
     coordinated_second_score = re.search(
         r"\b(?:benchmarkscore|score)\s+(?:van\s+)?\d{1,3}(?:[.,]\d+)?"
         r"\s*(?:en|of|/|,\s+)\s*(?:bij\s+)?(?:benchmarkscore\s+|score\s+)?\d{1,3}(?:[.,]\d+)?\b",

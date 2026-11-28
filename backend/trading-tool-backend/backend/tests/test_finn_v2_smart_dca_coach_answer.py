@@ -143,6 +143,13 @@ def test_saved_hypothetical_rejects_partial_names_and_conflicting_strategy_asset
         trace, message=conflicting_selection, pair="BTC/USDT", locale="nl",
         user_time_zone="Europe/Amsterdam",
     ) is None
+    unquoted_correction = conflicting_selection.replace(
+        "‘Test Smart BTC Extra’", "Test Smart BTC Extra",
+    )
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=unquoted_correction, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
     question = question.replace("Test Smart BTC Extra", "Test Smart BTC")
     rows[1]["data"]["symbol"] = "ETH"
     assert render_saved_smart_dca_coach_answer(
@@ -199,6 +206,13 @@ def test_saved_hypothetical_does_not_silently_drop_second_score_or_bot_status(mo
     ))
     assert result.response.answer_kind == "smart_dca_source_unavailable"
     assert "€150" not in result.response.text
+    bot_question = question.replace(
+        "en bij score 80? Wat is de status van mijn bot?", "? Draait mijn bot al?",
+    )
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=bot_question, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
 
 
 def test_saved_curve_uses_exact_band_eur_and_user_zone():
