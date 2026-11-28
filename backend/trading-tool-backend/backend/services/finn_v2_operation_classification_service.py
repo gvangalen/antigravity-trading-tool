@@ -645,6 +645,20 @@ class FinnV2OperationClassificationService:
                 text,
             )
         if match is None:
+            # An explicitly existing parent may itself start with an article:
+            # "Maak voor een bestaande strategie een bot" creates the bot,
+            # while the parent is only context. Stop at the next article and
+            # never cross a negation such as "zonder een bot".
+            match = re.match(
+                verb + r"(?:voor|bij)\s+" + article
+                + r"(?:bestaande|opgeslagen|existing|saved)\s+"
+                + r"(?:strategie|strategy|(?:[\w]+-)?setup)\b"
+                + r"(?:(?!\b(?:een|a|an|ein(?:e|en|er|es)?|"
+                r"zonder|geen|niet|without|ohne)\b)[^.!?;]){0,80}"
+                + article + object_pattern,
+                text,
+            )
+        if match is None:
             return None
         return ("create_setup" if match.group("setup") else
                 "create_strategy" if match.group("strategy") else "create_bot")
@@ -674,7 +688,8 @@ class FinnV2OperationClassificationService:
             }[first_object]
             if re.search(
                 rf"\b(?:maak|create|erstelle)\s+(?:die|de|het|dit|that|the)\s+"
-                rf"{target}\s+(?:toch\s+)?(?:niet\s+aan|not\s+create|nicht)\b"
+                rf"{target}\s+(?:(?:toch|voorlopig|nu|nog|eerst|liever)\s+){{0,3}}"
+                rf"(?:niet\s+aan|not\s+create|nicht)\b"
                 rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
                 parts[1],
             ):

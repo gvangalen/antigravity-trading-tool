@@ -735,8 +735,10 @@ def test_create_target_negations_do_not_override_positive_object():
         "Maak een bot, maar maak die bot niet aan.",
         "Maak een bot. Maak die bot toch niet aan.",
         "Maak een bot. Maak toch geen bot.",
+        "Maak voor een bestaande strategie een bot. Maak die bot niet aan.",
         "Maak een setup voor BTC/USDT. Maak die setup niet aan.",
         "Maak voor BTC/USDT een setup. Maak die setup niet aan.",
+        "Maak voor BTC/USDT een setup. Maak die setup voorlopig niet aan.",
     ):
         assert _explicit_create_operation_request(denied) is None
         assert _explicit_fresh_create_operation_request(denied) is None
