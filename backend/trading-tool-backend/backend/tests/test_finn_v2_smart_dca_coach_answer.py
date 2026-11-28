@@ -111,7 +111,7 @@ def test_confirmed_smart_dca_followup_reaches_named_read_route():
 
 def test_recent_smart_dca_read_uses_confirmed_identity_not_asset_like_setup_name(monkeypatch):
     trace = deepcopy(_trace())
-    trace[0]["arguments"] = {"setup_id": 13, "asset": "BTC", "quote_currency": "USDT"}
+    trace[0]["result"]["_verified_recent_setup"] = {"setup_id": 13, "pair": "BTC/USDT"}
     trace[0]["result"]["results"][0]["data"]["name"] = "Vergelijking ETH/EUR"
     question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
                 "beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit mijn "
@@ -148,7 +148,7 @@ def test_recent_smart_dca_read_uses_confirmed_identity_not_asset_like_setup_name
     tampered = deepcopy(result.response)
     from dataclasses import replace
     wrong_trace = deepcopy(trace)
-    wrong_trace[0]["arguments"]["setup_id"] = 14
+    wrong_trace[0]["result"]["_verified_recent_setup"]["setup_id"] = 14
     tampered = replace(tampered, tool_trace=tuple(wrong_trace))
     rejected = asyncio.run(FinnResponsesAnswerVerifier().verify(
         message=question, result=tampered, locale="nl",
@@ -199,6 +199,32 @@ def test_recent_smart_dca_tool_call_binds_confirmed_setup_id(monkeypatch):
     assert len(seen) == 1
     assert seen[0].inputs == {"setup_id": 13, "asset": "BTC", "quote_currency": "USDT"}
     assert answer.response.answer_kind == "smart_dca_recent_factual_source"
+    assert answer.response.tool_trace[0]["result"]["_verified_recent_setup"] == {
+        "setup_id": 13, "pair": "BTC/USDT",
+    }
+    checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=answer.response, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert checked.status == "completed"
+
+
+def test_recent_smart_dca_without_confirmed_lineage_stops_before_model(monkeypatch):
+    loop_run = AsyncMock()
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT. "
+                "Welk bedrag volgt uit mijn opgeslagen staffel?")
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-unbound", model_led_coach=True)
+    result = asyncio.run(front.run(
+        message=question, instructions="", conversation_context={},
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    loop_run.assert_not_awaited()
+    assert result.response.answer_kind == "smart_dca_identity_unverified"
+    assert "setupnaam" in result.response.text
 
 
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):

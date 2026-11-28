@@ -4139,6 +4139,18 @@ class FinnResponsesFrontDoor:
         )
         if recent_smart_dca_target:
             smart_dca_selected_name = recent_smart_dca_target[1]
+        elif (is_read_only_turn and len(mentioned_pairs) == 1
+              and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+              and _saved_smart_dca_coach_question(message)):
+            pair_text = "/".join(next(iter(mentioned_pairs)))
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text=smart_dca_identity_question(pair_text),
+                    response_id=f"smart-dca-identity-{self.run_id}", tool_trace=(),
+                    answer_kind="smart_dca_identity_unverified",
+                    verification_message=message, response_id_reusable=False,
+                ), None, previous_response, locale=locale,
+            )
         # A conversion reference is not the requested instrument. Preserve
         # the named asset's own dated quote even if the FX pair is not in the
         # tradable asset catalog; the conversion may remain unavailable.
@@ -5613,6 +5625,15 @@ class FinnResponsesFrontDoor:
                     }
                 else:
                     read_result = await self.reads(call)
+                if (recent_smart_dca_target and call.name == "get_active_plan_and_strategy"
+                        and call.operation_id is None
+                        and call.inputs.get("setup_id") == recent_smart_dca_target[0]
+                        and call.inputs.get("asset") == next(iter(mentioned_pairs))[0]
+                        and call.inputs.get("quote_currency") == next(iter(mentioned_pairs))[1]):
+                    read_result = {**read_result, "_verified_recent_setup": {
+                        "setup_id": recent_smart_dca_target[0],
+                        "pair": "/".join(next(iter(mentioned_pairs))),
+                    }}
                 if (is_read_only_turn and mixed_bot_position
                         and call.name == "get_portfolio_and_exposure"
                         and call.operation_id is None and not pending_operation):

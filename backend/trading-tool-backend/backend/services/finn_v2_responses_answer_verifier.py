@@ -3310,7 +3310,7 @@ class FinnResponsesAnswerVerifier:
             pair = requested_catalog_trading_pair(message)
             calls = result.tool_trace
             call = calls[0] if len(calls) == 1 and isinstance(calls[0], dict) else {}
-            arguments = dict(call.get("arguments") or {})
+            bound_selector = dict((call.get("result") or {}).get("_verified_recent_setup") or {})
             setup_rows = [item.get("data") for item in (call.get("result") or {}).get("results") or []
                           if isinstance(item, dict) and item.get("scope") == "read_active_setup"
                           and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
@@ -3321,11 +3321,10 @@ class FinnResponsesAnswerVerifier:
                 and re.search(r"\bsmart[\s-]?dca\b", message, re.I)
                 and re.search(r"\bstaffel\w*\b", message, re.I)
                 and re.search(r"\bzojuist opgeslagen\b", message, re.I)
-                and type(arguments.get("setup_id")) is int
-                and arguments["setup_id"] > 0
-                and arguments.get("setup_id") == setup.get("setup_id")
-                and arguments.get("asset") == (pair[0] if pair else None)
-                and arguments.get("quote_currency") == (pair[1] if pair else None)
+                and type(bound_selector.get("setup_id")) is int
+                and bound_selector["setup_id"] > 0
+                and bound_selector.get("setup_id") == setup.get("setup_id")
+                and bound_selector.get("pair") == selected_pair
                 and str(setup.get("pair") or "").upper() == selected_pair
                 and isinstance(setup.get("name"), str) and setup["name"].strip()
             )
