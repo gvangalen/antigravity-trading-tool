@@ -630,7 +630,8 @@ class FinnV2OperationClassificationService:
         # Names inside quotes are data: a semicolon, period or word such as
         # "Update" inside a name must not terminate the user's first action.
         scan_text = re.sub(
-            r"‘[^’]*’|“[^”]*”|(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"",
+            r"‘(?:[^’]|(?<=\w)’(?=\w))*’|“[^”]*”|„[^“]*“"
+            r"|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)|\"[^\"]*\"",
             lambda match: " " * len(match.group()), text,
         )
         first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", scan_text)

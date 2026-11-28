@@ -711,6 +711,8 @@ def test_create_target_negations_do_not_override_positive_object():
         "Erstelle diesen Bot nicht.",
         "Maak een bot met naam ‘Update’ niet aan.",
         "Maak een bot met de naam ‘Plan B; proef’ niet aan.",
+        "Maak een bot met de naam ‘Trader’s Update’ niet aan.",
+        "Erstelle einen Bot namens „Update“ nicht.",
     ):
         assert _explicit_create_operation_request(denied) is None
         assert _explicit_fresh_create_operation_request(denied) is None
