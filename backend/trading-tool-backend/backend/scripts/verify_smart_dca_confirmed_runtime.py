@@ -78,6 +78,12 @@ def main() -> None:
     assert result["execution_result"] == "succeeded", result
     assert result["idempotency_replay_status"] == 200
     assert result["idempotency_result"] == "already_executed"
+    next_step = result["execution_journey_next_step"]
+    assert next_step and next_step["step"] == "paper"
+    assert next_step["setup_type"] == "dca"
+    assert next_step["dca_trigger_mode"] == "benchmark"
+    assert next_step["pair"] == "BTC/USDT" and next_step["setup_name"] == name
+    assert result["idempotency_journey_next_step"] == next_step
     with sync_engine.connect() as connection:
         saved = connection.execute(text(
             "SELECT id, dca_trigger_mode, dca_day, dca_frequency FROM setups "

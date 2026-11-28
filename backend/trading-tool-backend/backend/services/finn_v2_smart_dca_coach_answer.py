@@ -202,17 +202,35 @@ def saved_smart_dca_identity_matched(
     setup, strategy = setups[0], strategies[0]
     setup_name = str(setup.get("name") or "").strip()
     strategy_name = str(strategy.get("name") or "").strip()
+    symbol, quote = pair.upper().split("/", 1) if pair.count("/") == 1 else ("", "")
+    quoted_names = re.findall(r"[‘“'\"]([^’”'\"]+)[’”'\"]", message)
+    name_visible = (
+        all(name.strip().casefold() == setup_name.casefold() for name in quoted_names)
+        if quoted_names else bool(re.search(
+            rf"(?<!\w){re.escape(setup_name)}(?=\s*(?:voor\b|op\b|en\b|met\b|welke\b|wat\b|terug\b|[.,!?;:]|$))",
+            message, re.I,
+        ))
+    )
     if (not setup_name or not isinstance(setup.get("setup_id"), int)
             or setup.get("setup_id") != strategy.get("setup_id")
             or str(setup.get("pair") or "").upper() != pair.upper()
             or str(strategy.get("pair") or "").upper() != pair.upper()
+            or not symbol or not quote
+            or (setup.get("symbol") and str(setup["symbol"]).upper() != symbol)
+            or (setup.get("quote_currency") and str(setup["quote_currency"]).upper() != quote)
+            or (strategy.get("symbol") and str(strategy["symbol"]).upper() != symbol)
+            or (strategy.get("quote_currency") and str(strategy["quote_currency"]).upper() != quote)
+            or (strategy.get("market_id") is not None
+                and strategy["market_id"] != setup.get("market_id"))
             or (selected_setup_name is not None and setup_name.casefold() != selected_setup_name.strip().casefold())
-            or (selected_setup_name is None and not re.search(
-                rf"(?<!\w){re.escape(setup_name)}(?!\w)", message, re.I,
-            ))):
+            or (selected_setup_name is None and not name_visible)
+            or (quoted_names and not name_visible)):
         return False
     if (re.search(rf"\b(?:niet|not)\b.{{0,40}}(?<!\w){re.escape(setup_name)}(?!\w)", message, re.I)
-            or re.search(r"\b(?:ander|andere|other)\s+(?:plan|setup|strategie|strategy)\b", message, re.I)):
+            or re.search(r"\b(?:ander|andere|other)\s+(?:plan|setup|strategie|strategy)\b", message, re.I)
+            or re.search(r"\b(?:gebruik(?:\s+(?:uitsluitend|alleen))?|ik\s+bedoel|"
+                         r"bedoel|kies|neem|selecteer|pak)\s+"
+                         r"(?:de\s+)?(?:setup|plan)\b", message, re.I)):
         return False
     explicit_strategy = re.search(
         r"\bstrategie\s+(?:genaamd\s+|met\s+de\s+naam\s+)?"
@@ -224,6 +242,155 @@ def saved_smart_dca_identity_matched(
                 and not re.search(rf"(?<!\w){re.escape(strategy_name)}(?!\w)", explicit_strategy.group(1), re.I))
 
 
+def _saved_curve_hypothetical_request(message: str) -> re.Match[str] | None:
+    requested = re.search(
+        r"\bbij\s+(?:een\s+)?benchmarkscore\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
+        message, re.I,
+    )
+    if (not requested or re.search(r"\b(?:huidige|actuele|laatste)\s+benchmarkscore\b", message, re.I)
+            or not re.search(r"\b(?:opgeslagen|bestaande)\b", message, re.I)
+            or re.match(r"\s*(?:en|/|,\s*)\s*\d", message[requested.end():], re.I)
+            or re.search(r"\bbot\s+(?:is\s+)?gekoppeld\b", message, re.I)):
+        return None
+    return requested
+
+
+def _bounded_saved_hypothetical_request(message: str, pair: str) -> re.Match[str] | None:
+    """Accept one complete named-plan question; do not ignore later corrections."""
+    if pair.count("/") != 1:
+        return None
+    return re.fullmatch(
+        r"\s*Lees\s+(?:alleen\s+)?mijn\s+opgeslagen\s+"
+        + re.escape(pair) +
+        r"\s+Smart[\s-]?DCA-(?:setup|plan)\s*[‘“'\"](?P<name>[^’”'\"]+)[’”'\"]\s*"
+        r"(?:(?:en\s+gekoppelde\s+strategie|terug)\.\s*)?"
+        r"(?:Welke\s+scorestaffels,\s*basisbedrag\s+en\s+hypothetische\s+"
+        r"Paper-bedragen\s+zijn\s+opgeslagen\?\s*)?"
+        r"Welke\s+(?:band|scorestaffel)\s+geldt\s+bij\s+benchmarkscore\s+"
+        r"(?P<score>\d{1,3}(?:[.,]\d+)?)\?\s*"
+        r"(?:Is\s+er\s+een\s+vaste\s+koopdag\s+opgeslagen\?\s*)?"
+        r"(?:(?:Geen\s+voorstel,\s*bot\s+of\s+order;\s*wijzig\s+niets|"
+        r"Geen\s+voorstel\s+of\s+order)\.\s*)?",
+        message, re.I,
+    )
+
+
+def _saved_curve_hypothetical_answer(
+    tool_trace: tuple[dict[str, Any], ...], *, message: str, pair: str,
+    selected_setup_name: str | None,
+) -> str | None:
+    """Read a saved plan without treating a hypothetical score as a live score."""
+    requested = _saved_curve_hypothetical_request(message)
+    if requested is None:
+        return None
+    named_target = _bounded_saved_hypothetical_request(message, pair)
+    if named_target is None:
+        return None
+    if not saved_smart_dca_identity_matched(
+        tool_trace, message=message, pair=pair, selected_setup_name=selected_setup_name,
+    ):
+        return None
+    rows: dict[str, dict[str, Any]] = {}
+    for call in tool_trace:
+        if not isinstance(call, dict) or call.get("name") != "get_active_plan_and_strategy":
+            continue
+        for item in (call.get("result") or {}).get("results") or []:
+            if not isinstance(item, dict) or item.get("scope") not in {"read_active_setup", "read_linked_strategy"}:
+                continue
+            scope = item["scope"]
+            if scope in rows and rows[scope] != item:
+                return None
+            rows[scope] = item
+    if (set(rows) != {"read_active_setup", "read_linked_strategy"}
+            or any(row.get("status") != "completed" or not isinstance(row.get("data"), dict)
+                   for row in rows.values())):
+        return None
+    setup = rows["read_active_setup"]["data"]
+    strategy = rows["read_linked_strategy"]["data"]
+    if named_target.group("name").strip().casefold() != str(setup.get("name") or "").strip().casefold():
+        return None
+    question_without_name = re.sub(
+        re.escape(str(setup.get("name") or "")), " ", message, count=1, flags=re.I,
+    )
+    all_requested_scores = list(re.finditer(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
+        question_without_name, re.I,
+    ))
+    scores_outside_name = list(re.finditer(
+        r"\bbij\s+(?:een\s+)?benchmarkscore\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
+        question_without_name, re.I,
+    ))
+    substantive_question = re.sub(
+        r"\b(?:geen\s+voorstel(?:\s*,?\s*(?:bot|order))*(?:\s+of\s+(?:bot|order))?|"
+        r"(?:maak|start|activeer)\s+geen\s+(?:(?:paper|live)[ -])?bot|zonder\s+bot)\b",
+        " ", question_without_name, flags=re.I,
+    )
+    asks_bot_status = re.search(r"\bbot(?:s|status)?\b", substantive_question, re.I)
+    coordinated_second_score = re.search(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?\d{1,3}(?:[.,]\d+)?"
+        r"\s*(?:en|of|/|,\s+)\s*(?:bij\s+)?(?:benchmarkscore\s+|score\s+)?\d{1,3}(?:[.,]\d+)?\b",
+        question_without_name, re.I,
+    )
+    if (len(scores_outside_name) != 1 or len(all_requested_scores) != 1
+            or all_requested_scores[0].group(1) != scores_outside_name[0].group(1)
+            or coordinated_second_score or asks_bot_status):
+        return None
+    hypothetical = _decimal(scores_outside_name[0].group(1).replace(",", "."))
+    if hypothetical is None or not 0 <= hypothetical <= 100:
+        return None
+    setup_id, strategy_id = setup.get("setup_id"), strategy.get("strategy_id")
+    base = _decimal(strategy.get("base_amount"))
+    if (type(setup_id) is not int or setup_id <= 0 or type(strategy_id) is not int
+            or strategy_id <= 0 or strategy.get("setup_id") != setup_id
+            or str(setup.get("setup_type") or "").lower() != "dca"
+            or setup.get("dca_trigger_mode") != "benchmark"
+            or strategy.get("dca_amount_mode") != "score_bands"
+            or strategy.get("score_source") != "benchmark_score"
+            or str(strategy.get("currency") or "").upper() != "EUR"
+            or base is None or base <= 0):
+        return None
+    bands = strategy.get("dca_score_bands")
+    if not isinstance(bands, list) or not bands:
+        return None
+    previous_upper: Decimal | None = None
+    matches: list[str] = []
+    descriptions: list[str] = []
+    for index, band in enumerate(bands):
+        if not isinstance(band, dict) or band.get("amount_status") != "hypothetical_before_exposure_not_purchase":
+            return None
+        lower = _decimal(band.get("from_score_inclusive"))
+        upper = _decimal(band.get("to_score_exclusive")) if band.get("to_score_exclusive") is not None else None
+        percent = _decimal(band.get("percent_of_base"))
+        amount = _decimal(band.get("planned_amount"))
+        if (lower is None or percent is None or amount is None or lower < 0 or percent < 0
+                or amount < 0 or (index == 0 and lower != 0)
+                or (index > 0 and lower != previous_upper)
+                or (upper is not None and upper <= lower)
+                or (upper is None and index != len(bands) - 1)
+                or abs(amount - base * percent / 100) > Decimal("0.01")):
+            return None
+        previous_upper = upper
+        range_text = f"{_display(lower)}–<{_display(upper)}" if upper is not None else f"vanaf {_display(lower)}"
+        description = f"{range_text}: {_display(percent)}% van €{_display(base, money=True)} = €{_display(amount, money=True)}"
+        descriptions.append(description)
+        if hypothetical >= lower and (upper is None or hypothetical < upper):
+            matches.append(description)
+    if len(matches) != 1:
+        return None
+    day = setup.get("dca_day")
+    if day is not None and type(day) not in (str, int):
+        return None
+    day_text = ("Er is geen vaste koopdag opgeslagen; je plan gebruikt de score om het bedrag "
+                "te bepalen." if day is None else
+                f"Als vaste koopdag is {setup.get('dca_day_name') or day} opgeslagen.")
+    return (
+        f"Je Smart DCA {setup['name']} voor {pair.upper()} heeft een basisbedrag van "
+        f"€{_display(base, money=True)}. De opgeslagen staffel is: {'; '.join(descriptions)}. "
+        f"Bij een hypothetische benchmarkscore van {_display(hypothetical)} valt de score in "
+        f"{matches[0]}. {day_text} Dit is een berekening van je plan; er is geen aankoop gedaan."
+    )
+
+
 def render_saved_smart_dca_coach_answer(
     tool_trace: tuple[dict[str, Any], ...], *, message: str, pair: str, locale: str,
     user_time_zone: str | None, selected_setup_name: str | None = None,
@@ -231,6 +398,11 @@ def render_saved_smart_dca_coach_answer(
     """Return facts only when the selected setup, strategy, score and bot scope agree."""
     if not locale.lower().startswith("nl") or not pair:
         return None
+    if _saved_curve_hypothetical_request(message):
+        return _saved_curve_hypothetical_answer(
+            tool_trace, message=message, pair=pair,
+            selected_setup_name=selected_setup_name,
+        )
     rows: dict[str, dict[str, Any]] = {}
     for call in tool_trace:
         if not isinstance(call, dict) or call.get("name") != "get_active_plan_and_strategy":
@@ -365,11 +537,11 @@ def render_saved_smart_dca_coach_answer(
     score_question = re.search(
         r"\b(?:bij|voor)\s+(?:een\s+)?(?:hypothetische\s+)?"
         r"(?:benchmark(?:t)?scores?|scores?)\s+(?:van\s+)?"
-        r"(\d{1,3})(?:\s*(?:en|/|,)\s*(?:van\s+)?(\d{1,3}))?\b",
+        r"(\d{1,3}(?:[.,]\d+)?)(?:\s*(?:en|/|,\s+)\s*(?:van\s+)?(\d{1,3}(?:[.,]\d+)?))?\b",
         message, re.I,
     )
     if score_question:
-        requested_scores = [Decimal(value) for value in score_question.groups() if value is not None]
+        requested_scores = [Decimal(value.replace(",", ".")) for value in score_question.groups() if value is not None]
         if all(Decimal("0") <= requested <= Decimal("100") for requested in requested_scores):
             examples: list[str] = []
             for requested in dict.fromkeys(requested_scores):
