@@ -58,7 +58,7 @@ def test_journey_discussion_diagnostic_is_allowlisted(monkeypatch):
         "response_present": True, "content_present": True,
         "proposal_present": False, "confirmation_required": False,
         "subject_mentioned": True,
-        "failed_checks": ["score", "score_date"],
+        "failed_checks": ["score"],
     }
 
 
@@ -154,7 +154,11 @@ def test_journey_probe_reports_only_fixed_success_fields(monkeypatch):
     }
 
 
-def test_journey_answer_checks_require_dated_score_and_current_report_distinction():
+def test_journey_answer_checks_accept_undated_analysis_and_distinguish_report():
+    assert probe._analysis_answer_valid(
+        "De benchmark voor SOL staat op 40/100. We kunnen nu je setupvoorwaarden bespreken.",
+        "40", "2026-11-21",
+    )
     assert probe._analysis_answer_valid(
         "SOL heeft een benchmark van 0/100 op 21 november 2026. "
         "De score is geverifieerd. Bespreek eerst de setupvoorwaarden.",

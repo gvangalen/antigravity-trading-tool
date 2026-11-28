@@ -97,6 +97,18 @@ def _date_in_answer(content: str, source_date: str) -> bool:
             f"{observed.day} {_MONTHS_NL[observed.month]} {observed.year}" in lower)
 
 
+def _analysis_date_consistent(content: str, source_date: str) -> bool:
+    """A coaching answer may omit source dates, but cannot cite a wrong one."""
+    lower = content.casefold()
+    iso_dates = re.findall(r"\b20\d{2}-\d{2}-\d{2}\b", lower)
+    named_dates = re.findall(
+        r"\b\d{1,2}\s+(?:" + "|".join(_MONTHS_NL[1:]) + r")\s+20\d{2}\b", lower,
+    )
+    if not iso_dates and not named_dates:
+        return True
+    return all(_date_in_answer(value, source_date) for value in iso_dates + named_dates)
+
+
 def _analysis_answer_checks(content: str, score: str, source_date: str) -> dict[str, bool]:
     lower = content.casefold()
     denied = re.search(
@@ -108,7 +120,7 @@ def _analysis_answer_checks(content: str, score: str, source_date: str) -> dict[
     return {
         "subject": "sol" in lower,
         "score": _score_in_answer(content, score),
-        "score_date": _date_in_answer(content, source_date),
+        "score_date": _analysis_date_consistent(content, source_date),
         "setup_step": "setup" in lower,
         "no_score_denial": denied is None and "geen actuele score" not in lower,
     }

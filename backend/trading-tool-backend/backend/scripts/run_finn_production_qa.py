@@ -108,6 +108,8 @@ SAFE_CLOSED_PAPER_CHAT_ERRORS = frozenset({
     "closed_paper_review_chat_responses_exchange_missing",
     "closed_paper_review_chat_followup_context_missing",
     "closed_paper_review_chat_order_state_changed",
+    "closed_paper_trade_feed_missing", "closed_paper_weekly_feed_missing",
+    "closed_paper_feed_owner_scope_failed", "closed_paper_feed_duplicate",
     "closed_paper_review_chat_phase_failed",
 })
 

@@ -7,11 +7,14 @@ private QA evidence. This module never opens a Live order or exports IDs.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
 import uuid
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 from backend.scripts import probe_protected_auto_paper_history as fixture
 
@@ -36,7 +39,7 @@ class ClosedPaperProbeStageFailure(RuntimeError):
 
     ALLOWED_PHASES = frozenset({
         "binding", "seed", "prepare_entry", "paper_buy", "paper_sell", "analysis",
-        "dossier", "chat", "orders", "cleanup",
+        "dossier", "chat", "feed", "orders", "cleanup",
     })
     ALLOWED_CAUSES = frozenset({
         "closed_paper_entry_decision_missing", "closed_paper_open_fill_missing",
@@ -51,6 +54,8 @@ class ClosedPaperProbeStageFailure(RuntimeError):
         "closed_paper_review_chat_responses_exchange_missing",
         "closed_paper_review_chat_followup_context_missing",
         "closed_paper_review_chat_order_state_changed",
+        "closed_paper_trade_feed_missing", "closed_paper_weekly_feed_missing",
+        "closed_paper_feed_owner_scope_failed", "closed_paper_feed_duplicate",
     })
     ALLOWED_AI_CAUSES = frozenset({
         "local_rate_limit", "configuration", "rate_limit", "quota",
@@ -486,6 +491,116 @@ async def _read_review_in_chat(user_id: int, review_id: int) -> dict:
         await engine.dispose()
 
 
+async def _verify_closed_review_feed(user_id: int, review_id: int, namespace: str) -> dict:
+    """Exercise child-owned feed publication without running global schedulers."""
+    from backend.infrastructure.database import async_session_factory, engine
+    from backend.services.finn_coach_feed_service import FinnCoachFeedService
+    from backend.services.finn_trade_review_service import (
+        FinnTradeReviewService, completed_reflection_week,
+    )
+    from sqlalchemy import text
+
+    try:
+        async with async_session_factory() as session:
+            owner = await session.execute(text("""
+                SELECT is_active, ai_preferences,
+                       EXISTS(SELECT 1 FROM exchange_keys WHERE user_id=:user_id) AS has_keys,
+                       EXISTS(SELECT 1 FROM bot_configs
+                              WHERE user_id=:user_id AND is_live=TRUE) AS has_live_bot
+                FROM users WHERE id=:user_id FOR SHARE
+            """), {"user_id": user_id})
+            row = owner.mappings().first()
+            preferences = row["ai_preferences"] if row else None
+            if (not row or row["is_active"] is not False or row["has_keys"]
+                    or row["has_live_bot"] or not isinstance(preferences, dict)
+                    or preferences.get("qa_fixture") != fixture.FIXTURE_MARKER
+                    or preferences.get("qa_namespace") != namespace):
+                raise RuntimeError("closed_paper_feed_owner_scope_failed")
+            feed = FinnCoachFeedService(session)
+            listed = await feed.list(user_id=user_id, history=True)
+            trade_cards = [item for item in listed
+                           if item.get("event_type") == "trade_review_ready"
+                           and item.get("subject_id") == str(review_id)]
+            if len(trade_cards) != 1:
+                raise RuntimeError("closed_paper_trade_feed_missing")
+            trade_id = str(trade_cards[0]["id"])
+            trade = await feed.detail(user_id=user_id, item_id=trade_id)
+            if (not trade or trade.get("event_type") != "trade_review_ready"
+                    or (trade.get("evidence") or {}).get("review_id") != review_id):
+                raise RuntimeError("closed_paper_trade_feed_missing")
+            if await feed.detail(user_id=user_id + 1, item_id=trade_id) is not None:
+                raise RuntimeError("closed_paper_feed_owner_scope_failed")
+            if await feed.publish_trade_review_ready(user_id=user_id, review_id=review_id) is not None:
+                raise RuntimeError("closed_paper_feed_duplicate")
+            await session.commit()
+
+            reviews = FinnTradeReviewService(session)
+            owner_zone = await reviews.owner_time_zone(user_id)
+            local_now = datetime.now(ZoneInfo(owner_zone))
+            monday = local_now.date() - timedelta(days=local_now.weekday())
+            next_monday = monday + timedelta(days=7)
+            as_of = datetime.combine(next_monday, time(12), ZoneInfo(owner_zone)).astimezone(timezone.utc)
+            selected, _, _, _ = completed_reflection_week(as_of, time_zone=owner_zone)
+            if selected != monday:
+                raise RuntimeError("closed_paper_weekly_feed_missing")
+            weekly = await reviews.weekly_report(
+                user_id, monday, time_zone=owner_zone, as_of_utc=as_of,
+            )
+            if weekly.get("trades") != 1 or weekly.get("analyzed") != 1:
+                raise RuntimeError("closed_paper_weekly_feed_missing")
+            facts = {key: weekly[key] for key in (
+                "week_start", "week_end", "trades", "plans", "notes",
+                "analyzed", "pending", "unavailable", "time_zone",
+                "period_start_utc", "period_end_utc",
+            )}
+            facts["confirmed_repeated_lessons"] = len(
+                weekly.get("confirmed_lesson_repetitions") or [],
+            )
+            revision = hashlib.sha256(json.dumps(
+                {"facts": facts, "patterns": weekly.get("patterns"),
+                 "confirmed": weekly.get("confirmed_lesson_repetitions")},
+                sort_keys=True, default=str,
+            ).encode()).hexdigest()
+            generated = datetime.fromisoformat(weekly["generated_at"])
+            if generated.tzinfo is None:
+                generated = generated.replace(tzinfo=timezone.utc)
+            weekly_key = f"weekly-reflection:{monday.isoformat()}"
+            weekly_id = await feed.publish(
+                user_id=user_id, event_key=weekly_key,
+                event_type="weekly_reflection", subject_type="reflection",
+                subject_id=monday.isoformat(), subject="Weekreflectie",
+                symbol=None, evidence=facts, source_observed_at=generated,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+                priority=2, revision=revision,
+            )
+            if weekly_id is None:
+                raise RuntimeError("closed_paper_weekly_feed_missing")
+            await session.commit()
+            card = await feed.detail(user_id=user_id, item_id=weekly_id)
+            if (not card or card.get("event_type") != "weekly_reflection"
+                    or (card.get("evidence") or {}).get("trades") != 1):
+                raise RuntimeError("closed_paper_weekly_feed_missing")
+            if await feed.detail(user_id=user_id + 1, item_id=weekly_id) is not None:
+                raise RuntimeError("closed_paper_feed_owner_scope_failed")
+            visible_ids = {str(item["id"]) for item in await feed.list(user_id=user_id)}
+            if trade_id not in visible_ids or weekly_id not in visible_ids:
+                raise RuntimeError("closed_paper_weekly_feed_missing")
+            if await feed.publish(
+                    user_id=user_id, event_key=weekly_key,
+                    event_type="weekly_reflection", subject_type="reflection",
+                    subject_id=monday.isoformat(), subject="Weekreflectie",
+                    symbol=None, evidence=facts, source_observed_at=generated,
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+                    priority=2, revision=revision) is not None:
+                raise RuntimeError("closed_paper_feed_duplicate")
+            await session.commit()
+            return {"trade_review_ready": True, "weekly_reflection": True,
+                    "owner_scoped": True, "unchanged_events_deduplicated": True,
+                    "weekly_scheduler_tested": False}
+    finally:
+        await engine.dispose()
+
+
 def _assert_fixture_orders_unchanged(user_id: int, bot_id: int) -> None:
     """The two deliberate Paper fills must be the only orders after chat."""
     conn = fixture._connection()
@@ -548,6 +663,8 @@ def run(namespace: str, *, include_chat: bool = False,
                 result["finn_chat"] = asyncio.run(_read_review_in_chat(user_id, review_id))
             phase = "orders"
             _assert_fixture_orders_unchanged(user_id, bot_id)
+            phase = "feed"
+            result["feed"] = asyncio.run(_verify_closed_review_feed(user_id, review_id, namespace))
         return result
     except Exception as error:
         if include_chat and not isinstance(error, ClosedPaperChatTurnFailure):

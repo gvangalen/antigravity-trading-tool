@@ -35,6 +35,7 @@ from backend.services.finn_v2_responses_front_door import (
     _read_only_impulse_plan_asset,
     _explicit_watchlist_removal_symbol,
     _selected_paper_next_step,
+    _selected_analysis_target_matches,
     _complete_selected_strategy_advice,
     _unspecified_setup_overview,
 )
@@ -4321,6 +4322,7 @@ def test_selected_paper_next_step_does_not_borrow_other_btc_bot():
 
 @pytest.mark.parametrize("pair,market_id,existing,score_available,locale", [
     ("MSTR", None, False, True, "nl"), ("BTC/USDT", 34, False, True, "nl"),
+    ("SOL", None, False, True, "nl"),
     ("MSTR", None, True, True, "nl"), ("MSTR", None, False, False, "nl"),
     ("MSTR", None, False, True, "en"), ("MSTR", None, False, True, "de"),
 ])
@@ -4370,6 +4372,9 @@ def test_selected_analysis_card_offers_setup_choices_without_source_dump(
         "en": f"I want to explore a setup for {pair}. What are my options, which would you recommend and what do you need me to choose? Do not change anything.",
         "de": f"Ich möchte ein Setup für {pair} erkunden. Welche Möglichkeiten gibt es, welche empfiehlst du und was muss ich wählen? Ändere nichts.",
     }.get(locale, f"Ik wil een setup voor {pair} verkennen. Welke mogelijkheden zijn er, welke raad je aan en wat moet ik kiezen? Maak niets aan.")
+    if pair == "SOL":
+        message = ("Bespreek deze analyse voor SOL. Lees de actuele score en bronnen opnieuw "
+                   "en adviseer één volgende setupstap. Maak niets aan.")
     result = asyncio.run(front.run(
         message=message,
         instructions="", conversation_context={}, verified_asset=asset, feed_evidence=feed,
@@ -4432,6 +4437,39 @@ def test_selected_analysis_card_offers_setup_choices_without_source_dump(
             result=replace(result.response, tool_trace=tuple(wrong_date)), locale=locale,
         ))
         assert rejected.status == "unavailable"
+
+
+def test_selected_analysis_accepts_natural_same_market_followup_without_other_market():
+    question = ("Bespreek deze analyse voor SOL. Lees de actuele score en bronnen "
+                "opnieuw en adviseer één volgende setupstap. Maak niets aan.")
+    assert _selected_analysis_target_matches(question, asset="SOL", pair="SOL")
+    assert not _selected_analysis_target_matches(
+        "Bespreek deze analyse voor SOL en ETH.", asset="SOL", pair="SOL",
+    )
+    assert not _selected_analysis_target_matches(
+        "Welke setup past bij BTC in euro?", asset="BTC", pair="BTC/USDT",
+    )
+    assert not _selected_analysis_target_matches(
+        "Analyseer BTC in dollars", asset="BTC", pair="BTC/EUR",
+    )
+    assert not _selected_analysis_target_matches(
+        "Analyseer BTC in de euro", asset="BTC", pair="BTC/USDT",
+    )
+    assert not _selected_analysis_target_matches(
+        "Welke setup past bij BTC voor euro?", asset="BTC", pair="BTC/USDT",
+    )
+    assert not _selected_analysis_target_matches(
+        "Analyseer BTC met EUR", asset="BTC", pair="BTC/USDT",
+    )
+    assert _selected_analysis_target_matches(
+        "Bespreek deze analyse voor BTC in €", asset="BTC", pair="BTC/EUR",
+    )
+    assert _selected_analysis_target_matches(
+        "Bespreek de BTC analyse in detail", asset="BTC", pair="BTC/USDT",
+    )
+    assert _selected_analysis_target_matches(
+        "Wat betekent de BTC score in de grafiek?", asset="BTC", pair="BTC/USDT",
+    )
 
 
 def test_selected_analysis_card_does_not_borrow_setup_from_other_pair():
