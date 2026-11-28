@@ -669,6 +669,22 @@ def test_live_smart_dca_setup_request_does_not_create_the_negated_bot():
     assert CLASSIFIER.classify(message="Maak een bot voor mijn bestaande strategie.").operation_id == "create_bot"
 
 
+def test_create_target_negations_do_not_override_positive_object():
+    from backend.services.finn_v2_responses_front_door import _explicit_create_operation_request
+
+    positive_setup = "Maak een setup voor BTC/USDT, geen bot."
+    assert _explicit_create_operation_request(positive_setup) == "create_setup"
+    assert CLASSIFIER.classify(message=positive_setup).operation_id == "create_setup"
+    for denied in (
+        "Maak alsjeblieft geen bot.",
+        "Maak een nieuwe BTC/USDT Smart DCA-setup niet aan.",
+    ):
+        assert _explicit_create_operation_request(denied) is None
+        assert CLASSIFIER.classify(message=denied).operation_id not in {
+            "create_setup", "create_bot", "create_strategy",
+        }
+
+
 def test_declassified_action_contract_acceptance_handoff_is_complete_and_immutable():
     """Keep every Build-authorized regression record available to public tests."""
     fixture = Path(__file__).parent / "fixtures" / "finn_v2_declassified_34746230528_regression.json"

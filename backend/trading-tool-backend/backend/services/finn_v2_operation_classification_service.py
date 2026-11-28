@@ -127,6 +127,22 @@ class FinnV2OperationClassificationService:
                 contract.operation_id, facts, "high", "registry_constraint", (contract,),
                 conversation_context=conversation_context,
             )
+        # A standalone prohibition contains no object to create. Resolve it
+        # before the broad selector can turn the mentioned object into an
+        # action. A positive setup followed by "geen bot" does not match.
+        if re.search(
+            r"^\s*(?:maak|create|erstelle)\s+(?:alsjeblieft\s+)?"
+            r"(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"
+            r"(?:[\w-]+\s+){0,2}(?:bot(?:configuratie)?|setup|strategie|strategy)\b"
+            r"|^\s*(?:maak|create|erstelle)\b[^.!?]{0,120}"
+            r"\b(?:[\w]+-)?setup\s+(?:niet\s+aan|not\s+create)\b",
+            message, re.I,
+        ):
+            contract = self.registry.require_supported("clarify_request")
+            return self._result(
+                contract.operation_id, facts, "high", "registry_constraint", (contract,),
+                conversation_context=conversation_context,
+            )
         explicit_create_operation = self._explicit_guided_create_operation(message=message, facts=facts)
         if explicit_create_operation:
             # An explicit create verb plus one typed domain object maps to one
@@ -621,6 +637,14 @@ class FinnV2OperationClassificationService:
         *, message: str, facts: FinnV2PreprocessedRequest
     ) -> Optional[str]:
         text = str(message or "").casefold()
+        def target_negated(target: str) -> bool:
+            return bool(re.search(
+                rf"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b"
+                rf"[^.!?;]{{0,28}}\b(?:{target})\b"
+                rf"|\b(?:{target})\b[^.!?;]{{0,16}}"
+                rf"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b",
+                text,
+            ))
         create_verb = bool(
             re.search(
                 r"\b(?:maak|maken|aanmaken|make|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b",
@@ -661,7 +685,7 @@ class FinnV2OperationClassificationService:
         # The pair between "nieuwe" and "Smart DCA-setup" is part of the
         # requested setup, not a strategy reference. Decide the direct object
         # before a later negative instruction such as "maak geen bot".
-        if re.match(
+        if not target_negated(r"(?:[\w]+-)?setup") and re.match(
             r"^\s*(?:maak|create|erstelle)\s+"
             r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
             r"(?:nieuwe?|new|neu(?:e|en|er|es)?)\s+"
@@ -732,12 +756,12 @@ class FinnV2OperationClassificationService:
         ):
             return "create_strategy"
         create_target_patterns = (
-            ("create_bot", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b(?!\s+(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b).{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
-            ("create_strategy", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b(?!\s+(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b).{0,48}\b(?:strategie|strategy)\b"),
-            ("create_setup", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\bsetup\b"),
+            ("create_bot", r"(?:bot(?:configuratie)?|automation)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
+            ("create_strategy", r"(?:strategie|strategy)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
+            ("create_setup", r"(?:[\w]+-)?setup", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:[\w]+-)?setup\b"),
         )
-        for operation_id, pattern in create_target_patterns:
-            if re.search(pattern, text):
+        for operation_id, target, pattern in create_target_patterns:
+            if not target_negated(target) and re.search(pattern, text):
                 return operation_id
         if re.search(
             r"\b(?:maak|create|erstelle)\s+(?:eerst\s+)?(?:alleen\s+)?"
