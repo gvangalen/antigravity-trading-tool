@@ -4,9 +4,31 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
+
+Phase: `CODE_READY_QA_PENDING`. Productbranch
+`codex/smart-dca-edit-schedule-20261128`, broncodehead `922e77b168ca36054e63b121167a763e0f955e21`
+in [PR #1445](https://github.com/gvangalen/antigravity-trading-tool/pull/1445).
+
+Onafhankelijke ingelogde QA accepteerde de Smart DCA-chatflow op live SHA
+`36a6ca29e0f6af7c0c51ba92d2fad89dfa8febb0`: opgeslagen koopstaffel,
+hypothetische score, bevestiging, gerichte chatvervolgvraag en kort `ja`
+werkten ook na verversen. De actuele BTC/USDT-score 33,3 was in de analyse
+geverifieerd; de 36,7 uit het dagrapport was een eerdere momentopname. QA
+zag één aparte presentatieafwijking: het bewerkformulier toonde `Maandag`
+voor een scoregestuurde Smart DCA zonder vaste koopdag.
+
+Deze kleine UI-kandidaat verbergt de kalenderdag in dat formulier, legt de
+scoregestuurde koopregel uit en stuurt bij bewerken geen vaste koopdag mee.
+Gewone kalender-DCA behoudt zijn weekdag. De server valideert en bewaart de
+triggerwijze; actiecontracten en bot-/orderuitvoering veranderen niet.
+Lokale frontendcontroles: 21 setup-tests, 119 commandtests, 45 i18n-tests,
+typecheck, i18n-lint, productiebuild en high-severity audit groen. Definitieve
+CI/deploy-identiteit en gerichte live formuliercontrole volgen na merge.
+
 ## FINN 3.0: opgeslagen Smart DCA-coaching na bevestiging (28 november 2026)
 
-Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
+Phase: `QA_SCOPED_ACCEPTED`. Productbranch
 `codex/finn-smart-dca-followup-20261128`, producthead
 `598f511af03affb65d1bce9f65e7ef6cdbdea376` in
 [PR #1443](https://github.com/gvangalen/antigravity-trading-tool/pull/1443),
@@ -43,9 +65,18 @@ had vijf geslaagde jobs en
 [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46196508860)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` gaven HTTP 200 en exact de product-merge-SHA
-`46825d950b93650b03f1f2c61f19f367807dabed`. Deze statusrevisie maakt
-zelf een nieuwe commit; ingelogde live acceptatie volgt pas na de laatste
-main-CI, Auto Deploy en publieke SHA-pariteit van die definitieve revisie.
+`46825d950b93650b03f1f2c61f19f367807dabed`. De
+[definitieve main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46197508612)
+had vervolgens vijf geslaagde jobs en de laatste
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46198221673)
+slaagde. Main, backend en frontend meldden daarna alle
+`36a6ca29e0f6af7c0c51ba92d2fad89dfa8febb0` met HTTP 200 voor de publieke
+surfaces.
+Op definitieve SHA `36a6ca29e0f6af7c0c51ba92d2fad89dfa8febb0` heeft
+onafhankelijke ingelogde QA de Smart DCA-chatflow in de beschreven scope
+**ACCEPTED**: herhaalde staffelread na refresh, gerichte post-confirm vraag,
+kort `ja`, juiste actuele scorebron en geen bot of order. De afzonderlijke
+formulierafwijking wordt in de nieuwe kandidaat hierboven behandeld.
 
 ## FINN 3.0: Smart DCA-opdracht in de chat (28 november 2026)
 

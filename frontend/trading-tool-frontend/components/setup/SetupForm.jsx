@@ -190,9 +190,9 @@ const SetupForm = forwardRef(function SetupForm({ onSaved, mode = "new", initial
 
       ...(isDca && {
         dca_frequency: formData.dcaFrequency,
-        dca_day: formData.dcaFrequency === "weekly" ? formData.dcaDay : null,
+        dca_day: formData.dcaTriggerMode === "calendar" && formData.dcaFrequency === "weekly" ? formData.dcaDay : null,
         dca_month_day:
-          formData.dcaFrequency === "monthly"
+          formData.dcaTriggerMode === "calendar" && formData.dcaFrequency === "monthly"
             ? Number(formData.dcaMonthDay || 1)
             : null,
       }),
@@ -485,7 +485,11 @@ const SetupForm = forwardRef(function SetupForm({ onSaved, mode = "new", initial
               <option value="monthly">{copy.frequencyMonthly}</option>
             </select>
 
-            {formData.dcaFrequency === "weekly" && (
+            {formData.dcaTriggerMode === "benchmark" && (
+              <p className="md:col-span-2 text-sm text-[var(--text-soft)]">{copy.benchmarkNoFixedDay}</p>
+            )}
+
+            {formData.dcaTriggerMode === "calendar" && formData.dcaFrequency === "weekly" && (
               <select
                 name="dcaDay"
                 value={formData.dcaDay}
@@ -504,7 +508,7 @@ const SetupForm = forwardRef(function SetupForm({ onSaved, mode = "new", initial
               </select>
             )}
 
-            {formData.dcaFrequency === "monthly" && (
+            {formData.dcaTriggerMode === "calendar" && formData.dcaFrequency === "monthly" && (
               <input
                 type="number"
                 name="dcaMonthDay"

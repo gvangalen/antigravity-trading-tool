@@ -9,7 +9,10 @@ export function initialSetupFormState(setup = null) {
     setupType: setup?.setup_type ?? "dca",
     timeframe: setup?.timeframe ?? "1W",
     dcaFrequency: setup?.dca_frequency ?? "weekly",
-    dcaDay: normalizeDcaWeekday(setup?.dca_day) ?? "monday",
+    dcaTriggerMode: setup?.dca_trigger_mode ?? "calendar",
+    dcaDay: setup?.dca_trigger_mode === "benchmark"
+      ? null
+      : (normalizeDcaWeekday(setup?.dca_day) ?? "monday"),
     dcaMonthDay: setup?.dca_month_day ?? 1,
   };
 }
