@@ -207,6 +207,14 @@ def _saved_smart_dca_coach_question(message: str) -> bool:
     )
 
 
+def _personal_saved_smart_dca_question(message: str) -> bool:
+    """Require owner evidence for any read about a user's own Smart DCA."""
+    return bool(
+        re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+        and re.search(r"\b(?:mijn|my|mein\w*|ik\s+heb|die\s+ik)\b", message, re.I)
+    )
+
+
 def _recent_smart_dca_review_target(
     context: dict, *, message: str, user_id: int, pair: str,
 ) -> tuple[int, str] | None:
@@ -4131,18 +4139,21 @@ class FinnResponsesFrontDoor:
             for asset, quote in re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I)
             if asset.upper() in mentioned_assets
         }
+        personal_saved_smart_dca = bool(
+            is_read_only_turn and _personal_saved_smart_dca_question(message)
+        )
         recent_smart_dca_request = bool(
-            is_read_only_turn and re.search(r"\bzojuist opgeslagen\b", message, re.I)
-            and re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+            personal_saved_smart_dca
+            and re.search(r"\bzojuist opgeslagen\b", message, re.I)
         )
         recent_explicit_pairs = {
             (asset.upper(), quote.upper())
             for asset, quote in re.findall(
-                r"\b([A-Z]{2,10})\s*(?:/|\bin\b)\s*(EUR|USDT)\b", message, re.I,
+                r"\b([A-Z]{2,10})\s*(?:/|\bin\b|\btegen\b)\s*(EUR|USDT)\b", message, re.I,
             )
             if asset.upper() in mentioned_assets
         }
-        if (recent_smart_dca_request
+        if (personal_saved_smart_dca and (recent_smart_dca_request or recent_explicit_pairs)
                 and (len(mentioned_pairs) != 1 or recent_explicit_pairs != mentioned_pairs)):
             # A recent confirmed setup must never fall through to a free
             # model answer just because the pair was written differently.
@@ -7156,8 +7167,7 @@ class FinnResponsesFrontDoor:
                     result, text=canonical_answer, model_owned_repair=False,
                     response_id_reusable=False, account_source_projection=True,
                 )
-        if (is_read_only_turn and (_saved_smart_dca_coach_question(message)
-                                   or recent_smart_dca_request)
+        if (personal_saved_smart_dca
                 and len(mentioned_pairs) == 1 and result.answer_kind == "free_text"):
             pair_asset, pair_quote = next(iter(mentioned_pairs))
             dca_answer = render_saved_smart_dca_coach_answer(
@@ -7191,6 +7201,13 @@ class FinnResponsesFrontDoor:
                     verification_message=smart_dca_original,
                     model_owned_repair=False, response_id_reusable=False,
                 )
+        if (personal_saved_smart_dca and result.answer_kind == "free_text"
+                and not result.tool_trace):
+            result = replace(
+                result, text=smart_dca_source_unavailable_text(),
+                answer_kind="smart_dca_source_unavailable",
+                model_owned_repair=False, response_id_reusable=False,
+            )
         if (is_read_only_turn and result.answer_kind == "free_text" and result.tool_trace
                 and len(mentioned_assets) == 1):
             profile_fit_answer = render_profile_paper_fit_answer(
