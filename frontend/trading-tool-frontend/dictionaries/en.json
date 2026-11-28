@@ -3595,7 +3595,7 @@
       "frequencyDaily": "Daily",
       "frequencyWeekly": "Weekly",
       "frequencyMonthly": "Monthly",
-      "benchmarkNoFixedDay": "This Smart DCA buys based on the benchmark score, at most once per selected period. There is no fixed buying day.",
+      "benchmarkNoFixedDay": "This Smart DCA evaluates buying moments based on the benchmark score, at most once per selected period. There is no fixed buying day.",
       "dayMonday": "Monday",
       "dayTuesday": "Tuesday",
       "dayWednesday": "Wednesday",
