@@ -134,6 +134,15 @@ def test_saved_hypothetical_rejects_partial_names_and_conflicting_strategy_asset
         trace, message=question, pair="BTC/USDT", locale="nl",
         user_time_zone="Europe/Amsterdam",
     ) is None
+    conflicting_selection = (
+        "Lees mijn opgeslagen BTC/USDT Smart DCA-setup ‘Test Smart BTC’ terug. "
+        "Gebruik uitsluitend setup ‘Test Smart BTC Extra’. Welke scorestaffel geldt "
+        "bij benchmarkscore 72?"
+    )
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=conflicting_selection, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
     question = question.replace("Test Smart BTC Extra", "Test Smart BTC")
     rows[1]["data"]["symbol"] = "ETH"
     assert render_saved_smart_dca_coach_answer(
@@ -158,6 +167,38 @@ def test_saved_hypothetical_score_comes_only_from_question_not_setup_name():
     assert "benchmarkscore van 72" in answer
     assert "60,5–<75,5: 25% van €200 = €50" in answer
     assert "benchmarkscore van 26" not in answer
+    multiple = question.replace("bij benchmarkscore 72?", "bij benchmarkscore 72 en 80?")
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=multiple, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
+
+
+def test_saved_hypothetical_does_not_silently_drop_second_score_or_bot_status(monkeypatch):
+    trace = deepcopy(_trace())
+    trace[0]["result"]["results"][0]["data"]["dca_trigger_mode"] = "benchmark"
+    question = ("Lees mijn opgeslagen BTC/USDT Smart DCA-setup ‘Test Smart BTC’ terug. "
+                "Welke staffel geldt bij benchmarkscore 36,7 en bij score 80? "
+                "Wat is de status van mijn bot? Geen voorstel of order.")
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=question, pair="BTC/USDT", locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="Score 36,7 geeft €150.", response_id="model", tool_trace=trace,
+        answer_kind="free_text",
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="saved-smart-dca-combined", model_led_coach=True)
+    result = asyncio.run(front.run(
+        message=question, instructions="", conversation_context={}, verified_asset="BTC",
+        workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert result.response.answer_kind == "smart_dca_source_unavailable"
+    assert "€150" not in result.response.text
 
 
 def test_saved_curve_uses_exact_band_eur_and_user_zone():

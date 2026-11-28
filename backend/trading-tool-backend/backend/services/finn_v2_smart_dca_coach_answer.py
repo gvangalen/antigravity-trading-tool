@@ -205,7 +205,7 @@ def saved_smart_dca_identity_matched(
     symbol, quote = pair.upper().split("/", 1) if pair.count("/") == 1 else ("", "")
     quoted_names = re.findall(r"[‘“'\"]([^’”'\"]+)[’”'\"]", message)
     name_visible = (
-        any(name.strip().casefold() == setup_name.casefold() for name in quoted_names)
+        all(name.strip().casefold() == setup_name.casefold() for name in quoted_names)
         if quoted_names else bool(re.search(
             rf"(?<!\w){re.escape(setup_name)}(?=\s*(?:voor\b|op\b|en\b|met\b|welke\b|wat\b|terug\b|[.,!?;:]|$))",
             message, re.I,
@@ -284,11 +284,28 @@ def _saved_curve_hypothetical_answer(
     question_without_name = re.sub(
         re.escape(str(setup.get("name") or "")), " ", message, count=1, flags=re.I,
     )
+    all_requested_scores = list(re.finditer(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
+        question_without_name, re.I,
+    ))
     scores_outside_name = list(re.finditer(
         r"\bbij\s+(?:een\s+)?benchmarkscore\s+(?:van\s+)?(\d{1,3}(?:[.,]\d+)?)\b",
         question_without_name, re.I,
     ))
-    if len(scores_outside_name) != 1:
+    asks_bot_status = re.search(
+        r"\b(?:botstatus|status\s+van\s+(?:mijn\s+|de\s+)?bot|"
+        r"bot\s+(?:is\s+)?(?:gekoppeld|actief)|"
+        r"is\s+er\s+(?:al\s+)?(?:een\s+)?bot)\b",
+        question_without_name, re.I,
+    )
+    coordinated_second_score = re.search(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?\d{1,3}(?:[.,]\d+)?"
+        r"\s*(?:en|of|/|,\s+)\s*(?:bij\s+)?(?:benchmarkscore\s+|score\s+)?\d{1,3}(?:[.,]\d+)?\b",
+        question_without_name, re.I,
+    )
+    if (len(scores_outside_name) != 1 or len(all_requested_scores) != 1
+            or all_requested_scores[0].group(1) != scores_outside_name[0].group(1)
+            or coordinated_second_score or asks_bot_status):
         return None
     hypothetical = _decimal(scores_outside_name[0].group(1).replace(",", "."))
     if hypothetical is None or not 0 <= hypothetical <= 100:
