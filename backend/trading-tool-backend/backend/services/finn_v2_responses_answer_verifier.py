@@ -3290,7 +3290,7 @@ class FinnResponsesAnswerVerifier:
                 render_asset_only_smart_dca_hypothetical_answer,
             )
             expected = render_asset_only_smart_dca_hypothetical_answer(
-                result.tool_trace, message=message,
+                result.tool_trace, message=message, locale=locale or "nl",
             ) if requested_catalog_trading_pair(message) is None else None
             if expected is None or expected != result.text:
                 return FinnResponsesVerifiedAnswer(

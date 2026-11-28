@@ -7205,7 +7205,7 @@ class FinnResponsesFrontDoor:
         if personal_saved_smart_dca and result.answer_kind == "free_text":
             hypothetical_answer = (
                 render_asset_only_smart_dca_hypothetical_answer(
-                    result.tool_trace, message=message,
+                    result.tool_trace, message=message, locale=locale,
                 ) if not mentioned_pairs else None
             )
             if hypothetical_answer is not None:

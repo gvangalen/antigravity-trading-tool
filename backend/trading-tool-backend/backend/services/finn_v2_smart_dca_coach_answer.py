@@ -50,16 +50,10 @@ def smart_dca_source_unavailable_text() -> str:
 
 
 def render_asset_only_smart_dca_hypothetical_answer(
-    tool_trace: tuple[dict[str, Any], ...], *, message: str,
+    tool_trace: tuple[dict[str, Any], ...], *, message: str, locale: str = "nl",
 ) -> str | None:
     """Calculate one hypothetical legacy curve without reusing model prose."""
     if not re.search(r"\bsmart[\s-]?dca\b", message, re.I):
-        return None
-    score_match = re.search(
-        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d+(?:[.,]\d+)?)\b",
-        message, re.I,
-    )
-    if score_match is None:
         return None
     rows = [item for call in tool_trace if isinstance(call, dict)
             for item in (call.get("result") or {}).get("results") or []
@@ -75,27 +69,56 @@ def render_asset_only_smart_dca_hypothetical_answer(
             or strategy.get("setup_id") != setup["setup_id"]
             or not isinstance(name, str) or not name.strip()
             or name.casefold() not in message.casefold()
-            or strategy.get("dca_amount_mode") != "score_bands"):
+            or str(setup.get("setup_type") or "").lower() != "dca"
+            or strategy.get("dca_amount_mode") != "score_bands"
+            or strategy.get("score_source") != "benchmark_score"):
         return None
-    score = _decimal(score_match.group(1).replace(",", "."))
-    base = _decimal(strategy.get("base_amount"))
-    low = _decimal(strategy.get("low_threshold"))
-    high = _decimal(strategy.get("high_threshold"))
-    if (score is None or base is None or low is None or high is None
-            or not 0 <= score <= 100 or not 0 <= low < high <= 100 or base <= 0):
+    symbol = str(setup.get("symbol") or "").upper()
+    if not symbol or not re.search(rf"\b{re.escape(symbol)}\b", message, re.I):
         return None
-    percent_key = ("low_score_percent" if score < low else
-                   "high_score_percent" if score >= high else "mid_score_percent")
-    percent = _decimal(strategy.get(percent_key))
-    if percent is None or percent < 0:
-        return None
-    amount = (base * percent / 100).quantize(Decimal("0.01"))
-    return (
-        f"Bij een hypothetische benchmarkscore van {_display(score)} plant de opgeslagen "
-        f"staffel van {name} €{_display(amount, money=True)} voor Paper. "
-        "Dit is een berekening uit je plan; een uitgevoerde aankoop of actieve bot "
-        "kan ik hiermee niet bevestigen."
+    without_name = re.sub(re.escape(name), " ", message, count=1, flags=re.I)
+    scores = re.findall(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d+(?:[.,]\d+)?)\b",
+        without_name, re.I,
     )
+    score = _decimal(scores[0].replace(",", ".")) if len(scores) == 1 else None
+    if score is None or not 0 <= score <= 100:
+        return None
+    bands = strategy.get("dca_score_bands")
+    if not isinstance(bands, list) or not bands:
+        return None
+    matches: list[Decimal] = []
+    previous_upper: Decimal | None = None
+    for index, band in enumerate(bands):
+        if not isinstance(band, dict) or band.get("amount_status") != "hypothetical_before_exposure_not_purchase":
+            return None
+        lower = _decimal(band.get("from_score_inclusive"))
+        upper = _decimal(band.get("to_score_exclusive")) if band.get("to_score_exclusive") is not None else None
+        amount = _decimal(band.get("planned_amount"))
+        if (lower is None or amount is None or lower < 0 or amount < 0
+                or (index == 0 and lower != 0)
+                or (index > 0 and lower != previous_upper)
+                or (upper is not None and upper <= lower)
+                or (upper is None and index != len(bands) - 1)):
+            return None
+        previous_upper = upper
+        if score >= lower and (upper is None or score < upper):
+            matches.append(amount)
+    if len(matches) != 1:
+        return None
+    amount_text = f"€{_display(matches[0], money=True)}"
+    language = locale.split("-")[0].lower()
+    if language == "en":
+        return (f"At a hypothetical benchmark score of {_display(score)}, the saved curve "
+                f"for {name} plans {amount_text} for Paper. This calculation does not "
+                "confirm a purchase or an active bot.")
+    if language == "de":
+        return (f"Bei einem hypothetischen Benchmarkwert von {_display(score)} plant "
+                f"die gespeicherte Staffel für {name} {amount_text} für Paper. Diese "
+                "Berechnung bestätigt keinen Kauf und keinen aktiven Bot.")
+    return (f"Bij een hypothetische benchmarkscore van {_display(score)} plant de opgeslagen "
+            f"staffel van {name} {amount_text} voor Paper. Deze berekening bevestigt "
+            "geen aankoop of actieve bot.")
 
 
 def saved_smart_dca_identity_matched(

@@ -5,6 +5,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 from backend.services.finn_v2_smart_dca_coach_answer import (
+    render_asset_only_smart_dca_hypothetical_answer,
     render_saved_smart_dca_coach_answer, saved_smart_dca_identity_matched,
 )
 from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
@@ -369,9 +370,19 @@ def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(m
     trace = ({"name": "get_saved_setup_inventory", "result": {"results": [
         {"scope": "read_active_setup", "status": "completed", "data": {
             "setup_id": 41, "name": "ETH Smart DCA Herhaal 0410", "symbol": "ETH",
+            "setup_type": "dca",
         }},
         {"scope": "read_linked_strategy", "status": "completed", "data": {
             "setup_id": 41, "dca_amount_mode": "score_bands", "base_amount": 90,
+            "score_source": "benchmark_score",
+            "dca_score_bands": [
+                {"from_score_inclusive": 0, "to_score_exclusive": 35,
+                 "planned_amount": 63, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                {"from_score_inclusive": 35, "to_score_exclusive": 65,
+                 "planned_amount": 90, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                {"from_score_inclusive": 65, "to_score_exclusive": None,
+                 "planned_amount": 117, "amount_status": "hypothetical_before_exposure_not_purchase"},
+            ],
             "low_threshold": 35, "high_threshold": 65,
             "low_score_percent": 70, "mid_score_percent": 100,
             "high_score_percent": 130,
@@ -403,6 +414,29 @@ def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(m
             user_time_zone="Europe/Amsterdam",
         ))
         assert checked.status == "completed"
+    capped = deepcopy(trace)
+    capped[0]["result"]["results"][1]["data"]["dca_score_bands"][2]["planned_amount"] = 99
+    assert "€99" in render_asset_only_smart_dca_hypothetical_answer(
+        capped, message=question,
+    )
+    named_score = deepcopy(trace)
+    named_score[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA Score 50"
+    assert "€117" in render_asset_only_smart_dca_hypothetical_answer(
+        named_score,
+        message="Lees mijn ETH Smart DCA Score 50. Wat gebeurt bij benchmarkscore 72?",
+    )
+    wrong_asset = deepcopy(trace)
+    wrong_asset[0]["result"]["results"][0]["data"]["symbol"] = "BTC"
+    assert render_asset_only_smart_dca_hypothetical_answer(wrong_asset, message=question) is None
+    wrong_type = deepcopy(trace)
+    wrong_type[0]["result"]["results"][0]["data"]["setup_type"] = "regular"
+    assert render_asset_only_smart_dca_hypothetical_answer(wrong_type, message=question) is None
+    assert "hypothetical benchmark score" in render_asset_only_smart_dca_hypothetical_answer(
+        trace, message=question, locale="en",
+    )
+    assert "hypothetischen Benchmarkwert" in render_asset_only_smart_dca_hypothetical_answer(
+        trace, message=question, locale="de",
+    )
 
 
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):
