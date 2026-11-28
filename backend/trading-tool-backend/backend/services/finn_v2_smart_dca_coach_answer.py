@@ -263,6 +263,15 @@ def _saved_curve_hypothetical_answer(
     requested = _saved_curve_hypothetical_request(message)
     if requested is None:
         return None
+    named_target = re.search(
+        r"\bsmart[\s-]?dca[\s-]?(?:setup|plan)\s*[‘“'\"]([^’”'\"]+)[’”'\"]",
+        message, re.I,
+    )
+    if named_target is None:
+        return None
+    other_text = message[:named_target.start()] + " " + message[named_target.end():]
+    if re.search(r"\b(?:setup|plan|gebruik|bedoel|kies|neem|selecteer|pak)\b", other_text, re.I):
+        return None
     if not saved_smart_dca_identity_matched(
         tool_trace, message=message, pair=pair, selected_setup_name=selected_setup_name,
     ):
@@ -284,6 +293,8 @@ def _saved_curve_hypothetical_answer(
         return None
     setup = rows["read_active_setup"]["data"]
     strategy = rows["read_linked_strategy"]["data"]
+    if named_target.group(1).strip().casefold() != str(setup.get("name") or "").strip().casefold():
+        return None
     question_without_name = re.sub(
         re.escape(str(setup.get("name") or "")), " ", message, count=1, flags=re.I,
     )
