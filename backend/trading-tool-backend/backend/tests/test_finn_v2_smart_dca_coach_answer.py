@@ -431,6 +431,26 @@ def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(m
     wrong_type = deepcopy(trace)
     wrong_type[0]["result"]["results"][0]["data"]["setup_type"] = "regular"
     assert render_asset_only_smart_dca_hypothetical_answer(wrong_type, message=question) is None
+    wrong_name = deepcopy(trace)
+    wrong_name[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA Herhaal 041"
+    assert render_asset_only_smart_dca_hypothetical_answer(wrong_name, message=question) is None
+    wrong_strategy_asset = deepcopy(trace)
+    wrong_strategy_asset[0]["result"]["results"][1]["data"]["symbol"] = "BTC"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        wrong_strategy_asset, message=question,
+    ) is None
+    wrong_strategy_pair = deepcopy(trace)
+    wrong_strategy_pair[0]["result"]["results"][1]["data"]["pair"] = "BTC/USDT"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        wrong_strategy_pair, message=question,
+    ) is None
+    mixed_name = deepcopy(trace)
+    mixed_name[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA BTC"
+    mixed_name[0]["result"]["results"][0]["data"]["symbol"] = "BTC"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        mixed_name,
+        message="Lees mijn ETH Smart DCA BTC voor ETH; bereken benchmarkscore 72.",
+    ) is None
     assert "hypothetical benchmark score" in render_asset_only_smart_dca_hypothetical_answer(
         trace, message=question, locale="en",
     )
