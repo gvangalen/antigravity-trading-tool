@@ -4,6 +4,43 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: opgeslagen Smart DCA-coaching na bevestiging (28 november 2026)
+
+Phase: `PRODUCT_MERGED_QA_PENDING`. Productbranch
+`codex/finn-smart-dca-followup-20261128`, producthead
+`598f511af03affb65d1bce9f65e7ef6cdbdea376` in
+[PR #1443](https://github.com/gvangalen/antigravity-trading-tool/pull/1443),
+gemerged als `46825d950b93650b03f1f2c61f19f367807dabed`.
+
+De onafhankelijke ingelogde browserproef op de vorige live versie `01c69e70`
+was **NOT_ACCEPTED**: FINN sloeg de bevestigde BTC/USDT Smart DCA wel op,
+maar bood daarna een Paper-bot aan in plaats van de koopstaffel te bespreken.
+Een expliciete vervolgvraag over de opgeslagen staffel en een hypothetische
+benchmarkscore gaf geen inhoudelijk antwoord. De proef liet één gemarkeerde
+Smart DCA in het gewone Paper Test-account staan; er was geen bot of order.
+
+Deze reparatie gebruikt de bevestigde `journey_next_step` met setupsoort en
+triggerwijze voor de chatvervolgvraag. Een owner- en paargebonden leesroute
+kan de opgeslagen scorebanden, bedragen en hypothetische koophoeveelheid
+uitleggen zonder een nieuwe actuele score of uitvoering te claimen. De
+vraagherkenning is begrensd tot één genoemde setup en één hypothetische score;
+extra correcties, een tweede score of botvraag vallen terug op de normale
+route. Opslag, botbeleid en financiële uitvoeringsgrenzen zijn niet verruimd.
+
+Gemeten Build-gates op de producthead: volledige backend-suite **5.781 passed,
+7 skipped**, 47 waarschuwingen; frontend typecheck, 119 commandtests, 45
+i18n-tests, i18n-lint, productiebuild en high-severity audit groen. De
+volledige lokale worker-actiematrix was **17/17 PASS** (artifact SHA-256
+`23af52f643e7ce528d16fa3d402a39c4c888d6b404736fe4fbba9cae88c4b31d`,
+geen brokerorder of Live-call). De geïsoleerde lokale echte-providerproef
+toonde bevestigde opslag/replay en een afgerond read-only staffelantwoord bij
+score 36,7. Onafhankelijke QA- en Security-codebeoordelingen vonden op de
+producthead geen blocker. De
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46194960099)
+had vijf geslaagde jobs. Ingelogde live acceptatie van deze reparatie volgt
+pas na laatste main-CI, Auto Deploy en exacte publieke SHA-pariteit, ook na
+deze statusrevisie.
+
 ## FINN 3.0: Smart DCA-opdracht in de chat (28 november 2026)
 
 Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
