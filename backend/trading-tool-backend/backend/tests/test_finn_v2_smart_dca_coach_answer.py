@@ -363,6 +363,48 @@ def test_named_smart_dca_without_pair_or_read_cannot_return_model_amount(monkeyp
         assert "999" not in result.response.text
 
 
+def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(monkeypatch):
+    question = ("Lees mijn opgeslagen ETH Smart DCA Herhaal 0410 terug. "
+                "Wat is het geplande bedrag bij een benchmarkscore van 72?")
+    trace = ({"name": "get_saved_setup_inventory", "result": {"results": [
+        {"scope": "read_active_setup", "status": "completed", "data": {
+            "setup_id": 41, "name": "ETH Smart DCA Herhaal 0410", "symbol": "ETH",
+        }},
+        {"scope": "read_linked_strategy", "status": "completed", "data": {
+            "setup_id": 41, "dca_amount_mode": "score_bands", "base_amount": 90,
+            "low_threshold": 35, "high_threshold": 65,
+            "low_score_percent": 70, "mid_score_percent": 100,
+            "high_score_percent": 130,
+        }},
+    ]}},)
+    for model_text in (
+        "Bij score 72 is het €117. Het daadwerkelijke Paper-bedrag is 999 euro.",
+        "Bij score 72 is het -€117.",
+    ):
+        loop_run = AsyncMock(return_value=FinnResponsesResult(
+            text=model_text, response_id="model", tool_trace=trace,
+            answer_kind="free_text", model_led_coach=True,
+        ))
+        monkeypatch.setattr(
+            "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+        )
+        front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                       run_id="smart-dca-legacy-hypothetical", model_led_coach=True)
+        result = asyncio.run(front.run(
+            message=question, instructions="", conversation_context={},
+            verified_asset="ETH", workspace_hints={"time_zone": "Europe/Amsterdam"},
+        ))
+        assert result.response.answer_kind == "smart_dca_hypothetical_factual_source"
+        assert "€117" in result.response.text
+        assert "999" not in result.response.text
+        assert "-€117" not in result.response.text
+        checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+            message=question, result=result.response, locale="nl",
+            user_time_zone="Europe/Amsterdam",
+        ))
+        assert checked.status == "completed"
+
+
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):
     trace = deepcopy(_trace())
     rows = trace[0]["result"]["results"]

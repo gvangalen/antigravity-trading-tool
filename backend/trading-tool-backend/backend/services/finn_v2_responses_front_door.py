@@ -60,6 +60,7 @@ from backend.services.finn_v2_analysis_setup_coaching import (
     matching_analysis_setups, render_analysis_setup_coaching,
 )
 from backend.services.finn_v2_smart_dca_coach_answer import (
+    render_asset_only_smart_dca_hypothetical_answer,
     render_saved_smart_dca_coach_answer, saved_smart_dca_identity_matched,
     smart_dca_identity_question, smart_dca_source_unavailable_text,
 )
@@ -7202,50 +7203,18 @@ class FinnResponsesFrontDoor:
                     model_owned_repair=False, response_id_reusable=False,
                 )
         if personal_saved_smart_dca and result.answer_kind == "free_text":
-            # Asset-only historical setups can still be explained for a
-            # user-supplied hypothetical score. A current Paper amount needs
-            # an exact pair and current score, which this path cannot prove.
-            rows = [item for call in result.tool_trace
-                    if isinstance(call, dict)
-                    for item in (call.get("result") or {}).get("results") or []
-                    if isinstance(item, dict) and item.get("status") == "completed"
-                    and isinstance(item.get("data"), dict)]
-            setup_rows = [item["data"] for item in rows if item.get("scope") == "read_active_setup"]
-            strategy_rows = [item["data"] for item in rows if item.get("scope") == "read_linked_strategy"]
-            score_match = re.search(
-                r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d+(?:[.,]\d+)?)\b",
-                message, re.I,
+            hypothetical_answer = (
+                render_asset_only_smart_dca_hypothetical_answer(
+                    result.tool_trace, message=message,
+                ) if not mentioned_pairs else None
             )
-            shown_amounts = re.findall(r"€\s*(\d+(?:[.,]\d{1,2})?)\b", result.text)
-            hypothetical_bound = bool(
-                len(mentioned_pairs) == 0
-                and score_match and len(shown_amounts) == 1
-                and len(setup_rows) == len(strategy_rows) == 1
-                and type(setup_rows[0].get("setup_id")) is int
-                and strategy_rows[0].get("setup_id") == setup_rows[0]["setup_id"]
-                and isinstance(setup_rows[0].get("name"), str)
-                and setup_rows[0]["name"].casefold() in message.casefold()
-                and strategy_rows[0].get("dca_amount_mode") == "score_bands"
-            )
-            if hypothetical_bound:
-                try:
-                    strategy = strategy_rows[0]
-                    score = Decimal(score_match.group(1).replace(",", "."))
-                    base = Decimal(str(strategy["base_amount"]))
-                    low = Decimal(str(strategy["low_threshold"]))
-                    high = Decimal(str(strategy["high_threshold"]))
-                    percent_key = ("low_score_percent" if score < low else
-                                   "high_score_percent" if score >= high else "mid_score_percent")
-                    percent = Decimal(str(strategy[percent_key]))
-                    expected_amount = (base * percent / 100).quantize(Decimal("0.01"))
-                    shown_amount = Decimal(shown_amounts[0].replace(",", "."))
-                    hypothetical_bound = bool(
-                        0 <= score <= 100 and 0 <= low < high <= 100
-                        and base > 0 and percent >= 0 and shown_amount == expected_amount
-                    )
-                except (KeyError, InvalidOperation, TypeError, ValueError):
-                    hypothetical_bound = False
-            if not hypothetical_bound:
+            if hypothetical_answer is not None:
+                result = replace(
+                    result, text=hypothetical_answer,
+                    answer_kind="smart_dca_hypothetical_factual_source",
+                    model_owned_repair=False, response_id_reusable=False,
+                )
+            else:
                 result = replace(
                     result, text=smart_dca_source_unavailable_text(),
                     answer_kind="smart_dca_source_unavailable",

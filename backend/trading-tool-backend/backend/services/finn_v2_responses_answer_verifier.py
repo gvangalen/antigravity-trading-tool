@@ -3285,6 +3285,19 @@ class FinnResponsesAnswerVerifier:
             return FinnResponsesVerifiedAnswer(
                 "unavailable", expected, "smart_dca_source_unavailable", evidence,
             )
+        if result.answer_kind == "smart_dca_hypothetical_factual_source":
+            from backend.services.finn_v2_smart_dca_coach_answer import (
+                render_asset_only_smart_dca_hypothetical_answer,
+            )
+            expected = render_asset_only_smart_dca_hypothetical_answer(
+                result.tool_trace, message=message,
+            ) if requested_catalog_trading_pair(message) is None else None
+            if expected is None or expected != result.text:
+                return FinnResponsesVerifiedAnswer(
+                    "unavailable", self._fallback_copy("responses_evidence_not_verified", message=message, locale=locale),
+                    "smart_dca_hypothetical_source_mismatch", evidence,
+                )
+            return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
         if result.answer_kind == "smart_dca_resumed_factual_source":
             from backend.services.finn_v2_smart_dca_coach_answer import render_saved_smart_dca_coach_answer
             source_question = result.verification_message or ""

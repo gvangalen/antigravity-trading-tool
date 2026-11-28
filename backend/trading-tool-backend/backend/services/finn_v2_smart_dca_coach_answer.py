@@ -49,6 +49,55 @@ def smart_dca_source_unavailable_text() -> str:
     return "Ik kan de actuele score, opgeslagen staffel of botkoppeling voor deze Smart DCA nu niet volledig verifiëren."
 
 
+def render_asset_only_smart_dca_hypothetical_answer(
+    tool_trace: tuple[dict[str, Any], ...], *, message: str,
+) -> str | None:
+    """Calculate one hypothetical legacy curve without reusing model prose."""
+    if not re.search(r"\bsmart[\s-]?dca\b", message, re.I):
+        return None
+    score_match = re.search(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d+(?:[.,]\d+)?)\b",
+        message, re.I,
+    )
+    if score_match is None:
+        return None
+    rows = [item for call in tool_trace if isinstance(call, dict)
+            for item in (call.get("result") or {}).get("results") or []
+            if isinstance(item, dict) and item.get("status") == "completed"
+            and isinstance(item.get("data"), dict)]
+    setups = [item["data"] for item in rows if item.get("scope") == "read_active_setup"]
+    strategies = [item["data"] for item in rows if item.get("scope") == "read_linked_strategy"]
+    if len(setups) != 1 or len(strategies) != 1:
+        return None
+    setup, strategy = setups[0], strategies[0]
+    name = setup.get("name")
+    if (type(setup.get("setup_id")) is not int or setup["setup_id"] <= 0
+            or strategy.get("setup_id") != setup["setup_id"]
+            or not isinstance(name, str) or not name.strip()
+            or name.casefold() not in message.casefold()
+            or strategy.get("dca_amount_mode") != "score_bands"):
+        return None
+    score = _decimal(score_match.group(1).replace(",", "."))
+    base = _decimal(strategy.get("base_amount"))
+    low = _decimal(strategy.get("low_threshold"))
+    high = _decimal(strategy.get("high_threshold"))
+    if (score is None or base is None or low is None or high is None
+            or not 0 <= score <= 100 or not 0 <= low < high <= 100 or base <= 0):
+        return None
+    percent_key = ("low_score_percent" if score < low else
+                   "high_score_percent" if score >= high else "mid_score_percent")
+    percent = _decimal(strategy.get(percent_key))
+    if percent is None or percent < 0:
+        return None
+    amount = (base * percent / 100).quantize(Decimal("0.01"))
+    return (
+        f"Bij een hypothetische benchmarkscore van {_display(score)} plant de opgeslagen "
+        f"staffel van {name} €{_display(amount, money=True)} voor Paper. "
+        "Dit is een berekening uit je plan; een uitgevoerde aankoop of actieve bot "
+        "kan ik hiermee niet bevestigen."
+    )
+
+
 def saved_smart_dca_identity_matched(
     tool_trace: tuple[dict[str, Any], ...], *, message: str, pair: str,
     selected_setup_name: str | None = None,
