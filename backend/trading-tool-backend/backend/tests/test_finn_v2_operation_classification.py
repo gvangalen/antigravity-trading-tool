@@ -672,6 +672,7 @@ def test_live_smart_dca_setup_request_does_not_create_the_negated_bot():
 def test_create_target_negations_do_not_override_positive_object():
     from backend.services.finn_v2_responses_front_door import (
         _explicit_create_operation_request, _explicit_fresh_create_operation_request,
+        _explicit_strategy_proposal_request,
     )
 
     positive_setup = "Maak een setup voor BTC/USDT, geen bot."
@@ -703,12 +704,15 @@ def test_create_target_negations_do_not_override_positive_object():
         "Maak voor mijn opgeslagen setup een tweede strategie niet aan.",
         "Maak een bot voor mijn bestaande strategie op deze markt niet aan.",
         "Do not create a bot.",
+        "Please don’t create a bot.",
+        "Maak een bot die ik pas morgen nodig heb niet aan.",
     ):
         assert _explicit_create_operation_request(denied) is None
         assert _explicit_fresh_create_operation_request(denied) is None
         assert CLASSIFIER.classify(message=denied).operation_id not in {
             "create_setup", "create_bot", "create_strategy",
         }
+        assert not _explicit_strategy_proposal_request(denied)
     pending_bot = {"active_guided_operation": {
         "operation_id": "create_bot", "missing_required_inputs": ["name"],
         "next_missing_input": "name", "collected_inputs": {"strategy_id": 17},

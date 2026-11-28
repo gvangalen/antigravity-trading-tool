@@ -608,6 +608,8 @@ def _explicit_current_levels_strategy_concept(message: str) -> bool:
 
 
 def _explicit_strategy_proposal_request(message: str) -> bool:
+    if FinnV2OperationClassificationService._explicit_denied_creation_request(message):
+        return False
     explicit_operation = _explicit_create_operation_request(message)
     if explicit_operation == "create_strategy":
         return True

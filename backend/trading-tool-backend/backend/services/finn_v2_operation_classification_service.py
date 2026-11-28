@@ -625,14 +625,15 @@ class FinnV2OperationClassificationService:
     @staticmethod
     def _explicit_denied_creation_request(message: str) -> bool:
         text = str(message or "").casefold()
-        if re.match(r"^\s*(?:(?:please\s+)?do\s+not|don't)\s+create\b", text):
+        if re.match(r"^\s*(?:please\s+)?(?:do\s+not|don['’]t)\s+create\b", text):
             return True
         first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", text)
         if first_verb is None:
             return False
         remainder = text[first_verb.end():]
         boundary = re.search(
-            r"\b(?:maar|but|aber|maak|create|erstelle|pas|wijzig|verander|update)\b|[.!?;]",
+            r"\b(?:maar|but|aber|maak|create|erstelle|wijzig|verander|update)\b"
+            r"|\bpas\s+(?:de|het|mijn|een)\b|[.!?;]",
             remainder,
         )
         first_clause = remainder[:boundary.start()] if boundary else remainder
