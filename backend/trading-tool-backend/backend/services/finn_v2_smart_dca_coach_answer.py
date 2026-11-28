@@ -8,6 +8,8 @@ import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from backend.services.asset_catalog_service import mentioned_catalog_symbols
+
 
 def _decimal(value: Any) -> Decimal | None:
     if isinstance(value, bool):
@@ -47,6 +49,141 @@ def smart_dca_identity_question(pair: str) -> str:
 
 def smart_dca_source_unavailable_text() -> str:
     return "Ik kan de actuele score, opgeslagen staffel of botkoppeling voor deze Smart DCA nu niet volledig verifiëren."
+
+
+def render_asset_only_smart_dca_hypothetical_answer(
+    tool_trace: tuple[dict[str, Any], ...], *, message: str, locale: str = "nl",
+) -> str | None:
+    """Calculate one hypothetical legacy curve without reusing model prose."""
+    if not re.search(r"\bsmart[\s-]?dca\b", message, re.I):
+        return None
+    quoted_segments = re.findall(
+        r"‘[^’]+’|“[^”]+”|'[^']+'|\"[^\"]+\"", message,
+    )
+    if (len(re.findall(r"\blees\s+mijn\b", message, re.I)) != 1
+            or len(quoted_segments) > 1
+            or re.search(r"\b(?:correctie|ik\s+bedoel)\b", message, re.I)):
+        return None
+    rows = [item for call in tool_trace if isinstance(call, dict)
+            for item in (call.get("result") or {}).get("results") or []
+            if isinstance(item, dict) and item.get("status") == "completed"
+            and isinstance(item.get("data"), dict)]
+    setups = [item["data"] for item in rows if item.get("scope") == "read_active_setup"]
+    strategies = [item["data"] for item in rows if item.get("scope") == "read_linked_strategy"]
+    if len(setups) != 1 or len(strategies) != 1:
+        return None
+    setup, strategy = setups[0], strategies[0]
+    name = setup.get("name")
+    quoted_name = re.search(
+        r"\bmijn\s+opgeslagen\s+(?:setup\s+)?"
+        r"(?:‘([^’]+)’|“([^”]+)”|'([^']+)'|\"([^\"]+)\")\s+terug\b",
+        message, re.I,
+    )
+    if quoted_name:
+        requested_name = next((part for part in quoted_name.groups() if part is not None), "").strip()
+        selection_start = quoted_name.start()
+        selection_end = quoted_name.end()
+    elif re.search(r"\bmijn\s+opgeslagen\s+(?:setup\s+)?[‘'\"“]", message, re.I):
+        requested_name = ""
+        selection_start = 0
+        selection_end = 0
+    else:
+        short_quoted = re.search(
+            r"\blees\s+mijn\s+(?:‘([^’]+)’|“([^”]+)”|'([^']+)'|\"([^\"]+)\")\s*[.?!]",
+            message, re.I,
+        )
+        if short_quoted:
+            requested_name = next((part for part in short_quoted.groups() if part is not None), "").strip()
+            selection_start = short_quoted.start()
+            selection_end = short_quoted.end()
+        elif re.search(r"\blees\s+mijn\s+[‘'\"“]", message, re.I):
+            requested_name = ""
+            selection_start = 0
+            selection_end = 0
+        else:
+            requested_name_match = re.search(
+                r"\bmijn\s+opgeslagen\s+(?:setup\s+)?([^.!?\n]+)\s+terug(?=[.!?\n]|$)",
+                message, re.I,
+            ) or re.search(r"\blees\s+mijn\s+(.+?)[.?!]", message, re.I)
+            requested_name = (requested_name_match.group(1).strip(" \"'‘’“”")
+                              if requested_name_match else "")
+            selection_start = requested_name_match.start() if requested_name_match else 0
+            selection_end = requested_name_match.end() if requested_name_match else 0
+    allowed_prefix = message[:selection_start].strip().casefold() in {"", "lees"}
+    remainder = message[selection_end:].lstrip(" .!?\t\n")
+    allowed_followup = bool(re.fullmatch(
+        r"(?:Wat is het geplande bedrag bij (?:een\s+)?(?:complete\s+)?"
+        r"benchmarkscore(?:\s+van)?|Wat gebeurt bij benchmarkscore)\s+"
+        r"\d+(?:[.,]\d+)?(?:,\s+en is er nu al een bot of aankoop actief)?\?",
+        remainder, re.I,
+    ))
+    if (type(setup.get("setup_id")) is not int or setup["setup_id"] <= 0
+            or strategy.get("setup_id") != setup["setup_id"]
+            or not isinstance(name, str) or not name.strip()
+            or requested_name.casefold() != name.strip().casefold()
+            or not allowed_prefix
+            or not allowed_followup
+            or str(setup.get("setup_type") or "").lower() != "dca"
+            or strategy.get("dca_amount_mode") != "score_bands"
+            or strategy.get("score_source") != "benchmark_score"):
+        return None
+    symbol = str(setup.get("symbol") or "").upper()
+    without_name = re.sub(re.escape(name), " ", message, count=1, flags=re.I)
+    name_assets = mentioned_catalog_symbols(name)
+    explicit_assets = mentioned_catalog_symbols(without_name)
+    if (not symbol or not name_assets <= {symbol} or not explicit_assets <= {symbol}
+            or symbol not in name_assets | explicit_assets):
+        return None
+    strategy_symbol = str(strategy.get("symbol") or "").upper()
+    if strategy_symbol and strategy_symbol != symbol:
+        return None
+    setup_pair = str(setup.get("pair") or "").upper()
+    strategy_pair = str(strategy.get("pair") or "").upper()
+    if (strategy_pair and (strategy_pair.split("/", 1)[0] != symbol
+                           or (setup_pair and strategy_pair != setup_pair))):
+        return None
+    scores = re.findall(
+        r"\b(?:benchmarkscore|score)\s+(?:van\s+)?(\d+(?:[.,]\d+)?)\b",
+        without_name, re.I,
+    )
+    score = _decimal(scores[0].replace(",", ".")) if len(scores) == 1 else None
+    if score is None or not 0 <= score <= 100:
+        return None
+    bands = strategy.get("dca_score_bands")
+    if not isinstance(bands, list) or not bands:
+        return None
+    matches: list[Decimal] = []
+    previous_upper: Decimal | None = None
+    for index, band in enumerate(bands):
+        if not isinstance(band, dict) or band.get("amount_status") != "hypothetical_before_exposure_not_purchase":
+            return None
+        lower = _decimal(band.get("from_score_inclusive"))
+        upper = _decimal(band.get("to_score_exclusive")) if band.get("to_score_exclusive") is not None else None
+        amount = _decimal(band.get("planned_amount"))
+        if (lower is None or amount is None or lower < 0 or amount < 0
+                or (index == 0 and lower != 0)
+                or (index > 0 and lower != previous_upper)
+                or (upper is not None and upper <= lower)
+                or (upper is None and index != len(bands) - 1)):
+            return None
+        previous_upper = upper
+        if score >= lower and (upper is None or score < upper):
+            matches.append(amount)
+    if len(matches) != 1:
+        return None
+    amount_text = f"€{_display(matches[0], money=True)}"
+    language = locale.split("-")[0].lower()
+    if language == "en":
+        return (f"At a hypothetical benchmark score of {_display(score)}, the saved curve "
+                f"for {name} plans {amount_text} for Paper. This calculation does not "
+                "confirm a purchase or an active bot.")
+    if language == "de":
+        return (f"Bei einem hypothetischen Benchmarkwert von {_display(score)} plant "
+                f"die gespeicherte Staffel für {name} {amount_text} für Paper. Diese "
+                "Berechnung bestätigt keinen Kauf und keinen aktiven Bot.")
+    return (f"Bij een hypothetische benchmarkscore van {_display(score)} plant de opgeslagen "
+            f"staffel van {name} {amount_text} voor Paper. Deze berekening bevestigt "
+            "geen aankoop of actieve bot.")
 
 
 def saved_smart_dca_identity_matched(
@@ -250,18 +387,24 @@ def render_saved_smart_dca_coach_answer(
                     f"€{_display(requested_amount, money=True)}"
                 )
             hypothetical_text = "Bij de gevraagde benchmarkscores geldt " + "; ".join(examples) + ". "
+    oversold_note = (
+        "Een lage benchmarkscore is niet hetzelfde als een oversold RSI. Als je bij "
+        "oversold extra wilt inzetten, kunnen we daarvoor apart een scoregrens en maximum bepalen. "
+        if re.search(r"\boversold\b", message, re.I) else ""
+    )
+    next_step = (
+        " Volgende stap: kies een budget en risicogrens als je deze staffel eerst met "
+        "een Paper-bot wilt testen; dan kan ik een afzonderlijk voorstel voorbereiden."
+        if "geen bot gekoppeld" in bot_text else
+        f" Volgende stap: vergelijk de opgeslagen botvoorwaarden voor {pair.upper()} met deze staffel."
+    )
     return (
-        f"Je opgeslagen Smart DCA-plan {setup_name} voor {pair.upper()} gebruikt een "
-        f"basisbedrag van €{_display(base, money=True)}. De laatst geverifieerde "
-        f"benchmarkscore is {_display(current)}/100 (scorerapport {score_day}; oudste "
-        f"indicatorbron {source}). Die valt in de scoreband {range_text} "
-        f"(ondergrens inbegrepen, bovengrens uitgesloten). De opgeslagen curve zet "
-        f"daar {_display(percent)}% van het basisbedrag tegenover: hypothetisch "
-        f"€{_display(amount, money=True)} per toegestane aankoop. "
-        f"{hypothetical_text}"
-        f"{curve_direction}Een lage benchmarkscore bewijst op zichzelf geen oversold RSI. Als je bij "
-        "oversold meer dan het basisbedrag wilt inzetten, bepaal dan zelf eerst de "
-        "scoregrens, het maximum en je risicobudget; ik kan daarna een wijzigingsvoorstel "
-        "voor Paper voorbereiden. Dit bedrag is geen kooporder of gegarandeerde uitvoering: "
-        f"de opgeslagen timing en overige veiligheidscontroles gelden ook. {bot_text}"
+        f"Voor je Smart DCA {setup_name} op {pair.upper()} is de laatste benchmarkscore "
+        f"{_display(current)}/100 (rapport {score_day}; bron {source}). "
+        f"Dat valt in jouw scoreband {range_text}: {_display(percent)}% van je "
+        f"basisbedrag van €{_display(base, money=True)}. De staffel rekent "
+        f"hypothetisch €{_display(amount, money=True)} voor Paper, vóór kas- en risicocontrole. "
+        f"{hypothetical_text}{curve_direction}{oversold_note}"
+        f"De koopfrequentie en risicogrenzen van je plan blijven gelden; dit is geen kooporder. "
+        f"{bot_text}{next_step}"
     )

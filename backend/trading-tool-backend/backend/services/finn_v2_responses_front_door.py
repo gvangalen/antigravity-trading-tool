@@ -60,6 +60,7 @@ from backend.services.finn_v2_analysis_setup_coaching import (
     matching_analysis_setups, render_analysis_setup_coaching,
 )
 from backend.services.finn_v2_smart_dca_coach_answer import (
+    render_asset_only_smart_dca_hypothetical_answer,
     render_saved_smart_dca_coach_answer, saved_smart_dca_identity_matched,
     smart_dca_identity_question, smart_dca_source_unavailable_text,
 )
@@ -205,6 +206,40 @@ def _saved_smart_dca_coach_question(message: str) -> bool:
         and re.search(r"\b(?:opgeslagen|bestaande|saved|existing)\b", message, re.I)
         and re.search(r"\b(?:scoreband\w*|bedrag\w*curve|staffel\w*)\b", message, re.I)
     )
+
+
+def _personal_saved_smart_dca_question(message: str) -> bool:
+    """Require owner evidence for any read about a user's own Smart DCA."""
+    return bool(
+        re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+        and re.search(r"\b(?:mijn|my|mein\w*|ik\s+heb|die\s+ik)\b", message, re.I)
+    )
+
+
+def _recent_smart_dca_review_target(
+    context: dict, *, message: str, user_id: int, pair: str,
+) -> tuple[int, str] | None:
+    """Bind the immediate review to the confirmed owner's saved setup ID."""
+    if not (context.get("strict_immediate_action_lineage")
+            and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+            and re.search(r"\bsmart[\s-]?dca\b", message, re.I)):
+        return None
+    action = dict(context.get("immediate_previous_action_result") or {})
+    entity = dict(action.get("canonical_entity") or {})
+    entity_id = action.get("entity_id")
+    if (action.get("operation_id") != "create_setup"
+            or action.get("owner_user_id") != user_id
+            or action.get("result_status") != "succeeded"
+            or not isinstance(entity_id, str) or not entity_id.isdigit()
+            or int(entity_id) <= 0 or entity.get("id") != int(entity_id)
+            or entity.get("setup_type") != "dca"
+            or entity.get("dca_trigger_mode") != "benchmark"
+            or type(entity.get("strategy_id")) is not int
+            or entity["strategy_id"] <= 0
+            or not isinstance(entity.get("name"), str) or not entity["name"].strip()
+            or f"{str(entity.get('symbol') or '').upper()}/{str(entity.get('quote_currency') or '').upper()}" != pair):
+        return None
+    return int(entity_id), entity["name"]
 
 
 def _coaching_plan_for_question(
@@ -2631,7 +2666,8 @@ class FinnResponsesFrontDoor:
                 FinnResponsesResult(
                     text=render_selected_paper_feed_decision(
                         read_result, symbol=symbol,
-                        expected_source_at=selected_paper_feed.get("historical_source_observed_at")),
+                        expected_source_at=selected_paper_feed.get("historical_source_observed_at"),
+                        user_time_zone=workspace_hints.get("time_zone")),
                     response_id=f"selected-paper-feed-{self.run_id}",
                     tool_trace=({"name": call.name, "status": read_result.get("status", "unavailable"),
                                  "arguments": call.inputs, "result": read_result},),
@@ -4104,6 +4140,51 @@ class FinnResponsesFrontDoor:
             for asset, quote in re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I)
             if asset.upper() in mentioned_assets
         }
+        personal_saved_smart_dca = bool(
+            is_read_only_turn and _personal_saved_smart_dca_question(message)
+        )
+        recent_smart_dca_request = bool(
+            personal_saved_smart_dca
+            and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+        )
+        recent_explicit_pairs = {
+            (asset.upper(), quote.upper())
+            for asset, quote in re.findall(
+                r"\b([A-Z]{2,10})\s*(?:/|\bin\b|\btegen\b)\s*(EUR|USDT)\b", message, re.I,
+            )
+            if asset.upper() in mentioned_assets
+        }
+        if (personal_saved_smart_dca and (recent_smart_dca_request or recent_explicit_pairs)
+                and (len(mentioned_pairs) != 1 or recent_explicit_pairs != mentioned_pairs)):
+            # A recent confirmed setup must never fall through to a free
+            # model answer just because the pair was written differently.
+            # Only the canonical, single-pair form can bind the owner read.
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text=smart_dca_source_unavailable_text(),
+                    response_id=f"smart-dca-pair-unverified-{self.run_id}",
+                    tool_trace=(), answer_kind="smart_dca_source_unavailable",
+                    response_id_reusable=False,
+                ), None, previous_response, locale=locale,
+            )
+        recent_smart_dca_target = (
+            _recent_smart_dca_review_target(
+                conversation_context, message=message, user_id=self.user_id,
+                pair="/".join(next(iter(mentioned_pairs))),
+            ) if is_read_only_turn and len(mentioned_pairs) == 1 else None
+        )
+        if recent_smart_dca_target:
+            smart_dca_selected_name = recent_smart_dca_target[1]
+        elif recent_smart_dca_request:
+            pair_text = "/".join(next(iter(mentioned_pairs)))
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text=smart_dca_identity_question(pair_text),
+                    response_id=f"smart-dca-identity-{self.run_id}", tool_trace=(),
+                    answer_kind="smart_dca_identity_unverified",
+                    verification_message=message, response_id_reusable=False,
+                ), None, previous_response, locale=locale,
+            )
         # A conversion reference is not the requested instrument. Preserve
         # the named asset's own dated quote even if the FX pair is not in the
         # tradable asset catalog; the conversion may remain unavailable.
@@ -5556,6 +5637,13 @@ class FinnResponsesFrontDoor:
                     if chosen_environment:
                         portfolio_inputs["environment"] = chosen_environment
                     call = replace(call, inputs=portfolio_inputs)
+                if (recent_smart_dca_target and call.name == "get_active_plan_and_strategy"
+                        and call.operation_id is None and not pending_operation):
+                    asset, quote = next(iter(mentioned_pairs))
+                    call = replace(call, inputs={
+                        "setup_id": recent_smart_dca_target[0],
+                        "asset": asset, "quote_currency": quote,
+                    })
                 if call.name == "get_current_asset_scores" and mentioned_assets and len(score_scopes) > 1:
                     score_reads = [await self.reads(replace(
                         call, inputs={
@@ -5571,6 +5659,15 @@ class FinnResponsesFrontDoor:
                     }
                 else:
                     read_result = await self.reads(call)
+                if (recent_smart_dca_target and call.name == "get_active_plan_and_strategy"
+                        and call.operation_id is None
+                        and call.inputs.get("setup_id") == recent_smart_dca_target[0]
+                        and call.inputs.get("asset") == next(iter(mentioned_pairs))[0]
+                        and call.inputs.get("quote_currency") == next(iter(mentioned_pairs))[1]):
+                    read_result = {**read_result, "_verified_recent_setup": {
+                        "setup_id": recent_smart_dca_target[0],
+                        "pair": "/".join(next(iter(mentioned_pairs))),
+                    }}
                 if (is_read_only_turn and mixed_bot_position
                         and call.name == "get_portfolio_and_exposure"
                         and call.operation_id is None and not pending_operation):
@@ -7071,9 +7168,8 @@ class FinnResponsesFrontDoor:
                     result, text=canonical_answer, model_owned_repair=False,
                     response_id_reusable=False, account_source_projection=True,
                 )
-        if (is_read_only_turn and _saved_smart_dca_coach_question(message)
-                and len(mentioned_pairs) == 1 and result.answer_kind == "free_text"
-                and result.tool_trace):
+        if (personal_saved_smart_dca
+                and len(mentioned_pairs) == 1 and result.answer_kind == "free_text"):
             pair_asset, pair_quote = next(iter(mentioned_pairs))
             dca_answer = render_saved_smart_dca_coach_answer(
                 result.tool_trace, message=message,
@@ -7085,11 +7181,12 @@ class FinnResponsesFrontDoor:
                 result = replace(
                     result, text=dca_answer,
                     answer_kind=("smart_dca_resumed_factual_source" if smart_dca_resumed
+                                 else "smart_dca_recent_factual_source" if recent_smart_dca_target
                                  else "factual_source"),
                     verification_message=smart_dca_original if smart_dca_resumed else None,
                     model_owned_repair=False, response_id_reusable=False,
                 )
-            elif saved_smart_dca_identity_matched(
+            elif recent_smart_dca_target or saved_smart_dca_identity_matched(
                 result.tool_trace, message=message, pair=f"{pair_asset}/{pair_quote}",
                 selected_setup_name=smart_dca_selected_name,
             ):
@@ -7103,6 +7200,24 @@ class FinnResponsesFrontDoor:
                     result, text=smart_dca_identity_question(f"{pair_asset}/{pair_quote}"),
                     answer_kind="smart_dca_identity_unverified",
                     verification_message=smart_dca_original,
+                    model_owned_repair=False, response_id_reusable=False,
+                )
+        if personal_saved_smart_dca and result.answer_kind == "free_text":
+            hypothetical_answer = (
+                render_asset_only_smart_dca_hypothetical_answer(
+                    result.tool_trace, message=message, locale=locale,
+                ) if not mentioned_pairs else None
+            )
+            if hypothetical_answer is not None:
+                result = replace(
+                    result, text=hypothetical_answer,
+                    answer_kind="smart_dca_hypothetical_factual_source",
+                    model_owned_repair=False, response_id_reusable=False,
+                )
+            else:
+                result = replace(
+                    result, text=smart_dca_source_unavailable_text(),
+                    answer_kind="smart_dca_source_unavailable",
                     model_owned_repair=False, response_id_reusable=False,
                 )
         if (is_read_only_turn and result.answer_kind == "free_text" and result.tool_trace

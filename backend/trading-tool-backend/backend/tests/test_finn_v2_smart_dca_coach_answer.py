@@ -5,6 +5,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 from backend.services.finn_v2_smart_dca_coach_answer import (
+    render_asset_only_smart_dca_hypothetical_answer,
     render_saved_smart_dca_coach_answer, saved_smart_dca_identity_matched,
 )
 from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
@@ -56,11 +57,462 @@ def test_saved_curve_uses_exact_band_eur_and_user_zone():
     assert "2026-11-23 23:00 CET" in answer
     assert "geen bot gekoppeld" in answer
     assert "geen kooporder" in answer
+    assert "Volgende stap: kies een budget en risicogrens" in answer
+    assert "vóór kas- en risicocontrole" in answer
+    assert "oversold RSI" not in answer
     assert "100 USDT" not in answer
     la = render_saved_smart_dca_coach_answer(
         _trace(), message="Beoordeel mijn opgeslagen Smart DCA-plan Test Smart BTC voor BTC/USDT", pair="BTC/USDT", locale="nl-NL", user_time_zone="America/Los_Angeles",
     )
     assert "2026-11-23 14:00 PST" in la
+
+
+def test_confirmed_smart_dca_followup_reaches_named_read_route():
+    from backend.services.finn_v2_responses_front_door import (
+        _recent_smart_dca_review_target, _saved_smart_dca_coach_question,
+    )
+    prompt = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de "
+              "laatste beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit "
+              "mijn opgeslagen staffel met scorebanden, en waarom? Noem het bronmoment "
+              "kort. Plaats geen order en wijzig niets.")
+    assert _saved_smart_dca_coach_question(prompt)
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Vergelijking ETH/EUR",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC",
+                                        "quote_currency": "USDT"}}}
+    assert _recent_smart_dca_review_target(
+        context, message=prompt, user_id=7, pair="BTC/USDT",
+    ) == (13, "Vergelijking ETH/EUR")
+    assert _recent_smart_dca_review_target(
+        context, message=prompt, user_id=8, pair="BTC/USDT",
+    ) is None
+    assert _recent_smart_dca_review_target(
+        context, message=prompt, user_id=7, pair="BTC/EUR",
+    ) is None
+    assert _recent_smart_dca_review_target(
+        {**context, "strict_immediate_action_lineage": False},
+        message=prompt, user_id=7, pair="BTC/USDT",
+    ) is None
+    assert "ETH/EUR" not in prompt
+    assert saved_smart_dca_identity_matched(
+        _trace(), message=prompt, pair="BTC/USDT",
+        selected_setup_name="Test Smart BTC",
+    )
+    answer = render_saved_smart_dca_coach_answer(
+        _trace(), message=prompt, pair="BTC/USDT", locale="nl-NL",
+        user_time_zone="Europe/Amsterdam", selected_setup_name="Test Smart BTC",
+    )
+    assert "€100" in answer
+    assert "afzonderlijk voorstel" in answer
+
+
+def test_recent_smart_dca_read_uses_confirmed_identity_not_asset_like_setup_name(monkeypatch):
+    trace = deepcopy(_trace())
+    trace[0]["result"]["_verified_recent_setup"] = {"setup_id": 13, "pair": "BTC/USDT"}
+    trace[0]["result"]["results"][0]["data"]["name"] = "Vergelijking ETH/EUR"
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
+                "beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit mijn "
+                "opgeslagen staffel met scorebanden, en waarom? Plaats geen order en wijzig niets.")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Vergelijking ETH/EUR",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="Niet gecontroleerd", response_id="model", tool_trace=trace,
+        answer_kind="free_text", model_led_coach=True,
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-recent", model_led_coach=True)
+    result = asyncio.run(front.run(
+        message=question, instructions="", conversation_context=context,
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert result.response.answer_kind == "smart_dca_recent_factual_source"
+    assert "BTC/USDT" in result.response.text
+    assert "€100" in result.response.text
+    assert "ETH/EUR" not in question
+    checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=result.response, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert checked.status == "completed"
+    tampered = deepcopy(result.response)
+    from dataclasses import replace
+    wrong_trace = deepcopy(trace)
+    wrong_trace[0]["result"]["_verified_recent_setup"]["setup_id"] = 14
+    tampered = replace(tampered, tool_trace=tuple(wrong_trace))
+    rejected = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=tampered, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert rejected.reason == "smart_dca_recent_source_mismatch"
+
+
+def test_recent_smart_dca_tool_call_binds_confirmed_setup_id(monkeypatch):
+    trace = deepcopy(_trace())
+    trace[0]["result"]["results"][0]["data"]["name"] = "Vergelijking ETH/EUR"
+    seen = []
+
+    async def read(call):
+        seen.append(call)
+        return trace[0]["result"]
+
+    async def loop_run(self, **_kwargs):
+        call = self.catalog.validate("get_active_plan_and_strategy", {"asset": "BTC"})
+        result = await self.executor(call)
+        return FinnResponsesResult(
+            text="Niet gecontroleerd", response_id="model",
+            tool_trace=({"name": call.name, "arguments": seen[-1].inputs,
+                         "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-bound-read", model_led_coach=True)
+    front.reads = read
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
+                "benchmarkscore. Welk Paper-bedrag volgt uit mijn opgeslagen staffel "
+                "met scorebanden? Plaats geen order en wijzig niets.")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Vergelijking ETH/EUR",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    answer = asyncio.run(front.run(
+        message=question, instructions="", conversation_context=context,
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert len(seen) == 1
+    assert seen[0].inputs == {"setup_id": 13, "asset": "BTC", "quote_currency": "USDT"}
+    assert answer.response.answer_kind == "smart_dca_recent_factual_source"
+    assert answer.response.tool_trace[0]["result"]["_verified_recent_setup"] == {
+        "setup_id": 13, "pair": "BTC/USDT",
+    }
+    checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=answer.response, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert checked.status == "completed"
+
+
+def test_recent_smart_dca_without_confirmed_lineage_stops_before_model(monkeypatch):
+    loop_run = AsyncMock()
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT. "
+                "Welk bedrag volgt uit mijn opgeslagen staffel?")
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-unbound", model_led_coach=True)
+    result = asyncio.run(front.run(
+        message=question, instructions="", conversation_context={},
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    loop_run.assert_not_awaited()
+    assert result.response.answer_kind == "smart_dca_identity_unverified"
+    assert "setupnaam" in result.response.text
+
+
+def test_recent_smart_dca_without_verified_read_rejects_model_amount(monkeypatch):
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
+                "benchmarkscore. Welk Paper-bedrag volgt uit mijn opgeslagen staffel "
+                "met scorebanden? Plaats geen order en wijzig niets.")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Test Smart BTC",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    for wording in (question, question.replace("staffel met scorebanden", "kooppercentages")):
+        for tool_trace in ((), ({"name": "get_current_asset_scores", "result": {"results": []}},)):
+            loop_run = AsyncMock(return_value=FinnResponsesResult(
+                text="De opgeslagen Smart DCA-staffel geeft €999 voor Paper.",
+                response_id="model", tool_trace=tool_trace,
+                answer_kind="free_text", model_led_coach=True,
+            ))
+            monkeypatch.setattr(
+                "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+            )
+            front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                           run_id="smart-dca-no-read", model_led_coach=True)
+            result = asyncio.run(front.run(
+                message=wording, instructions="", conversation_context=context,
+                verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+            ))
+            assert result.response.answer_kind == "smart_dca_source_unavailable"
+            assert "999" not in result.response.text
+            checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+                message=wording, result=result.response, locale="nl",
+                user_time_zone="Europe/Amsterdam",
+            ))
+            assert checked.status == "unavailable"
+            assert "999" not in checked.text
+
+
+def test_recent_smart_dca_pair_variants_cannot_bypass_read_boundary(monkeypatch):
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="De opgeslagen staffel geeft €999 voor Paper.",
+        response_id="model", tool_trace=(), answer_kind="free_text",
+        model_led_coach=True,
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Test Smart BTC",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    for pair in ("BTC / USDT", "BTC in USDT", "BTC/EUR en BTC/USDT",
+                 "BTC/USDT en BTC / EUR", "BTC/USDT en BTC in EUR",
+                 "BTC/USDT en BTC tegen EUR"):
+        question = (f"Lees mijn zojuist opgeslagen Smart DCA voor {pair} en de laatste "
+                    "benchmarkscore. Welk Paper-bedrag volgt uit mijn opgeslagen "
+                    "staffel met scorebanden? Plaats geen order en wijzig niets.")
+        front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                       run_id="smart-dca-pair-unverified", model_led_coach=True)
+        result = asyncio.run(front.run(
+            message=question, instructions="", conversation_context=context,
+            verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+        ))
+        loop_run.assert_not_awaited()
+        assert result.response.answer_kind == "smart_dca_source_unavailable"
+        assert "999" not in result.response.text
+        checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+            message=question, result=result.response, locale="nl",
+            user_time_zone="Europe/Amsterdam",
+        ))
+        assert checked.status == "unavailable"
+
+
+def test_rephrased_recent_smart_dca_cannot_return_unread_model_amount(monkeypatch):
+    question = ("Lees mijn Smart DCA die ik zojuist heb opgeslagen voor BTC/USDT. "
+                "Welk Paper-bedrag volgt uit mijn opgeslagen kooppercentages?")
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="De opgeslagen kooppercentages geven €999 voor Paper.",
+        response_id="model", tool_trace=(), answer_kind="free_text",
+        model_led_coach=True,
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Test Smart BTC",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-rephrased", model_led_coach=True)
+    result = asyncio.run(front.run(
+        message=question, instructions="", conversation_context=context,
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert result.response.answer_kind == "smart_dca_identity_unverified"
+    assert "999" not in result.response.text
+    checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=result.response, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert checked.status == "clarification_required"
+
+
+def test_named_smart_dca_without_pair_or_read_cannot_return_model_amount(monkeypatch):
+    for question, tool_trace in (
+        ("Lees mijn opgeslagen ETH Smart DCA terug. Welk Paper-bedrag volgt "
+         "uit de kooppercentages?", ()),
+        ("Wat is het Paper-bedrag van mijn opgeslagen Smart DCA? Wijzig niets.",
+         ({"name": "get_current_asset_scores", "result": {"results": [{
+             "scope": "read_asset_scores", "status": "completed", "data": {
+                 "symbol": "BTC", "benchmark_score": 42,
+             },
+         }]}},)),
+    ):
+        loop_run = AsyncMock(return_value=FinnResponsesResult(
+            text="Je geplande Paper-bedrag is €999.", response_id="model",
+            tool_trace=tool_trace, answer_kind="free_text", model_led_coach=True,
+        ))
+        monkeypatch.setattr(
+            "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+        )
+        front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                       run_id="smart-dca-no-pair-read", model_led_coach=True)
+        result = asyncio.run(front.run(
+            message=question, instructions="", conversation_context={},
+            verified_asset="ETH", workspace_hints={"time_zone": "Europe/Amsterdam"},
+        ))
+        assert result.response.answer_kind == "smart_dca_source_unavailable"
+        assert "999" not in result.response.text
+
+
+def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(monkeypatch):
+    question = ("Lees mijn opgeslagen ETH Smart DCA Herhaal 0410 terug. "
+                "Wat is het geplande bedrag bij een benchmarkscore van 72?")
+    trace = ({"name": "get_saved_setup_inventory", "result": {"results": [
+        {"scope": "read_active_setup", "status": "completed", "data": {
+            "setup_id": 41, "name": "ETH Smart DCA Herhaal 0410", "symbol": "ETH",
+            "setup_type": "dca",
+        }},
+        {"scope": "read_linked_strategy", "status": "completed", "data": {
+            "setup_id": 41, "dca_amount_mode": "score_bands", "base_amount": 90,
+            "score_source": "benchmark_score",
+            "dca_score_bands": [
+                {"from_score_inclusive": 0, "to_score_exclusive": 35,
+                 "planned_amount": 63, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                {"from_score_inclusive": 35, "to_score_exclusive": 65,
+                 "planned_amount": 90, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                {"from_score_inclusive": 65, "to_score_exclusive": None,
+                 "planned_amount": 117, "amount_status": "hypothetical_before_exposure_not_purchase"},
+            ],
+            "low_threshold": 35, "high_threshold": 65,
+            "low_score_percent": 70, "mid_score_percent": 100,
+            "high_score_percent": 130,
+        }},
+    ]}},)
+    for model_text in (
+        "Bij score 72 is het €117. Het daadwerkelijke Paper-bedrag is 999 euro.",
+        "Bij score 72 is het -€117.",
+    ):
+        loop_run = AsyncMock(return_value=FinnResponsesResult(
+            text=model_text, response_id="model", tool_trace=trace,
+            answer_kind="free_text", model_led_coach=True,
+        ))
+        monkeypatch.setattr(
+            "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+        )
+        front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                       run_id="smart-dca-legacy-hypothetical", model_led_coach=True)
+        result = asyncio.run(front.run(
+            message=question, instructions="", conversation_context={},
+            verified_asset="ETH", workspace_hints={"time_zone": "Europe/Amsterdam"},
+        ))
+        assert result.response.answer_kind == "smart_dca_hypothetical_factual_source"
+        assert "€117" in result.response.text
+        assert "999" not in result.response.text
+        assert "-€117" not in result.response.text
+        checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+            message=question, result=result.response, locale="nl",
+            user_time_zone="Europe/Amsterdam",
+        ))
+        assert checked.status == "completed"
+    capped = deepcopy(trace)
+    capped[0]["result"]["results"][1]["data"]["dca_score_bands"][2]["planned_amount"] = 99
+    assert "€99" in render_asset_only_smart_dca_hypothetical_answer(
+        capped, message=question,
+    )
+    named_score = deepcopy(trace)
+    named_score[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA Score 50"
+    assert "€117" in render_asset_only_smart_dca_hypothetical_answer(
+        named_score,
+        message="Lees mijn ETH Smart DCA Score 50. Wat gebeurt bij benchmarkscore 72?",
+    )
+    wrong_asset = deepcopy(trace)
+    wrong_asset[0]["result"]["results"][0]["data"]["symbol"] = "BTC"
+    assert render_asset_only_smart_dca_hypothetical_answer(wrong_asset, message=question) is None
+    wrong_type = deepcopy(trace)
+    wrong_type[0]["result"]["results"][0]["data"]["setup_type"] = "regular"
+    assert render_asset_only_smart_dca_hypothetical_answer(wrong_type, message=question) is None
+    wrong_name = deepcopy(trace)
+    wrong_name[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA Herhaal 041"
+    assert render_asset_only_smart_dca_hypothetical_answer(wrong_name, message=question) is None
+    wrong_strategy_asset = deepcopy(trace)
+    wrong_strategy_asset[0]["result"]["results"][1]["data"]["symbol"] = "BTC"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        wrong_strategy_asset, message=question,
+    ) is None
+    wrong_strategy_pair = deepcopy(trace)
+    wrong_strategy_pair[0]["result"]["results"][1]["data"]["pair"] = "BTC/USDT"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        wrong_strategy_pair, message=question,
+    ) is None
+    mixed_name = deepcopy(trace)
+    mixed_name[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA BTC"
+    mixed_name[0]["result"]["results"][0]["data"]["symbol"] = "BTC"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        mixed_name,
+        message="Lees mijn opgeslagen ETH Smart DCA BTC terug voor ETH; bereken benchmarkscore 72.",
+    ) is None
+    short_name = deepcopy(trace)
+    short_name[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA 1"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn opgeslagen setup ‘ETH Smart DCA 1 Extra’ terug. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn opgeslagen setup ‘ETH Smart DCA 1 terug Extra’ terug. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn opgeslagen ETH Smart DCA 1 terug Extra terug. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1. Extra’. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1’. Correctie: lees mijn "
+                "‘ETH Smart DCA 1 Extra’. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1’. Nee, ik bedoel "
+                "‘ETH Smart DCA 1 Extra’. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1’. Ik bedoel "
+                "‘ETH Smart DCA 1 Extra’. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn ‘ETH Smart DCA 1’. Gebruik uitsluitend setup "
+                "ETH Smart DCA 1 Extra. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Gebruik uitsluitend setup ETH Smart DCA 1 Extra. Lees mijn "
+                "‘ETH Smart DCA 1’. Wat is het geplande bedrag bij benchmarkscore 72?",
+    ) is None
+    assert "€117" in render_asset_only_smart_dca_hypothetical_answer(
+        trace,
+        message="Lees mijn ‘ETH Smart DCA Herhaal 0410’. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
+    )
+    assert "hypothetical benchmark score" in render_asset_only_smart_dca_hypothetical_answer(
+        trace, message=question, locale="en",
+    )
+    assert "hypothetischen Benchmarkwert" in render_asset_only_smart_dca_hypothetical_answer(
+        trace, message=question, locale="de",
+    )
 
 
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):

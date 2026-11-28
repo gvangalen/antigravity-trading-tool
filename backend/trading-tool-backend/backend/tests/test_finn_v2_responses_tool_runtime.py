@@ -2166,11 +2166,19 @@ def test_single_saved_dca_explanation_reads_strategy_even_when_model_chooses_inv
             return {"status": "completed", "results": [
                 {"scope": "read_active_setup", "status": "completed", "data": {
                     "setup_id": 41, "name": "ETH Smart DCA Herhaal 0410", "symbol": "ETH",
-                    "dca_frequency": "monthly", "dca_month_day": 19,
+                        "setup_type": "dca", "dca_frequency": "monthly", "dca_month_day": 19,
                 }},
                 {"scope": "read_linked_strategy", "status": "completed", "data": {
                     "setup_id": 41, "strategy_id": 71, "base_amount": 90,
-                    "dca_amount_mode": "score_bands", "low_threshold": 35,
+                        "dca_amount_mode": "score_bands", "score_source": "benchmark_score",
+                        "dca_score_bands": [
+                            {"from_score_inclusive": 0, "to_score_exclusive": 35,
+                             "planned_amount": 63, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                            {"from_score_inclusive": 35, "to_score_exclusive": 65,
+                             "planned_amount": 90, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                            {"from_score_inclusive": 65, "to_score_exclusive": None,
+                             "planned_amount": 117, "amount_status": "hypothetical_before_exposure_not_purchase"},
+                        ], "low_threshold": 35,
                     "high_threshold": 65, "low_score_percent": 70,
                     "mid_score_percent": 100, "high_score_percent": 130,
                 }},

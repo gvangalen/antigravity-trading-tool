@@ -3285,6 +3285,19 @@ class FinnResponsesAnswerVerifier:
             return FinnResponsesVerifiedAnswer(
                 "unavailable", expected, "smart_dca_source_unavailable", evidence,
             )
+        if result.answer_kind == "smart_dca_hypothetical_factual_source":
+            from backend.services.finn_v2_smart_dca_coach_answer import (
+                render_asset_only_smart_dca_hypothetical_answer,
+            )
+            expected = render_asset_only_smart_dca_hypothetical_answer(
+                result.tool_trace, message=message, locale=locale or "nl",
+            ) if requested_catalog_trading_pair(message) is None else None
+            if expected is None or expected != result.text:
+                return FinnResponsesVerifiedAnswer(
+                    "unavailable", self._fallback_copy("responses_evidence_not_verified", message=message, locale=locale),
+                    "smart_dca_hypothetical_source_mismatch", evidence,
+                )
+            return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
         if result.answer_kind == "smart_dca_resumed_factual_source":
             from backend.services.finn_v2_smart_dca_coach_answer import render_saved_smart_dca_coach_answer
             source_question = result.verification_message or ""
@@ -3303,6 +3316,38 @@ class FinnResponsesAnswerVerifier:
                 return FinnResponsesVerifiedAnswer(
                     "unavailable", self._fallback_copy("responses_evidence_not_verified", message=message, locale=locale),
                     "smart_dca_resumed_source_mismatch", evidence,
+                )
+            return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
+        if result.answer_kind == "smart_dca_recent_factual_source":
+            from backend.services.finn_v2_smart_dca_coach_answer import render_saved_smart_dca_coach_answer
+            pair = requested_catalog_trading_pair(message)
+            calls = result.tool_trace
+            call = calls[0] if len(calls) == 1 and isinstance(calls[0], dict) else {}
+            bound_selector = dict((call.get("result") or {}).get("_verified_recent_setup") or {})
+            setup_rows = [item.get("data") for item in (call.get("result") or {}).get("results") or []
+                          if isinstance(item, dict) and item.get("scope") == "read_active_setup"
+                          and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
+            setup = setup_rows[0] if len(setup_rows) == 1 else {}
+            selected_pair = f"{pair[0]}/{pair[1]}" if pair else ""
+            bound = bool(
+                call.get("name") == "get_active_plan_and_strategy"
+                and re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+                and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+                and type(bound_selector.get("setup_id")) is int
+                and bound_selector["setup_id"] > 0
+                and bound_selector.get("setup_id") == setup.get("setup_id")
+                and bound_selector.get("pair") == selected_pair
+                and str(setup.get("pair") or "").upper() == selected_pair
+                and isinstance(setup.get("name"), str) and setup["name"].strip()
+            )
+            expected = (render_saved_smart_dca_coach_answer(
+                calls, message=message, pair=selected_pair, locale=locale or "nl",
+                user_time_zone=user_time_zone, selected_setup_name=setup["name"],
+            ) if bound else None)
+            if expected is None or expected != result.text:
+                return FinnResponsesVerifiedAnswer(
+                    "unavailable", self._fallback_copy("responses_evidence_not_verified", message=message, locale=locale),
+                    "smart_dca_recent_source_mismatch", evidence,
                 )
             return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
         if result.answer_kind == "factual_source":
@@ -3509,7 +3554,8 @@ class FinnResponsesAnswerVerifier:
             elif scopes == {"read_review_history"} and symbol:
                 if args.get("_selected_paper_feed_decision") is True:
                     expected = render_selected_paper_feed_decision(
-                        read, symbol=symbol, expected_source_at=args.get("_selected_feed_source_at"))
+                        read, symbol=symbol, expected_source_at=args.get("_selected_feed_source_at"),
+                        user_time_zone=user_time_zone)
                 else:
                     mode = False if re.search(r"\bPaper\b", message, re.I) else (
                         True if re.search(r"\bLive\b", message, re.I) else None)

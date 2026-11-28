@@ -4,6 +4,37 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: Smart DCA-vervolg en Paper-botbesluit (28 november 2026)
+
+Phase: `PR_CANDIDATE_CI_PENDING`. Productbranch
+`codex/finn-next-step-coaching-20261128`, productcodehead
+`c5b67c74e0d57600e01a42bd05aaa353de48151c` in
+[PR #1439](https://github.com/gvangalen/antigravity-trading-tool/pull/1439).
+Deze kandidaat is nog niet gemerged, gedeployed of onafhankelijk live
+geaccepteerd.
+
+Na een bevestigde benchmarkgestuurde Smart DCA biedt webchat een gerichte
+leesstap voor de opgeslagen scoreband en het hypothetische Paper-bedrag. De
+server bindt die leesstap aan de laatst bevestigde owner-/paar-/setup-ID;
+zonder geverifieerde leesbron verschijnt geen berekend bedrag. Bestaande
+asset-only scorevoorbeelden gebruiken uitsluitend de getypeerde opgeslagen
+scoreband en haar `planned_amount`, met volledige naam-/assetcontrole. Een
+geselecteerd Paper-botbesluit krijgt één passende vervolgvraag en bronmomenten
+volgen de tijdzone van de gebruiker. Er zijn geen actiecontracten, botorders,
+Live-handel of feedtriggers gewijzigd.
+
+Onafhankelijke codebeoordeling op de productcodehead: QA en Security **geen
+blocker**. Gerichte backend/tool-/eigenaarsmatrix: **1.186 passed**;
+gerichte laatste regressies **23 passed**. De volledige backend-suite op
+deze productcode gaf **5.775 passed, 7 skipped** en 47 waarschuwingen.
+Frontend op deze broncode: typecheck, 119 commandtests, 45 i18n-tests,
+10 voorsteltests, i18n-lint, productiebuild en high-severity audit groen.
+PR-CI loopt nog. De lokale worker-actiematrix
+en echte providerselector zijn voor deze read-only antwoord-/presentatiewijziging
+zonder contract- of selectorwijziging niet van toepassing. Onafhankelijke
+ingelogde runtime-QA volgt uitsluitend na groene CI, Auto Deploy en exacte
+publieke SHA-pariteit.
+
 ## FINN-feed: natuurlijke analysevraag en afgeschermde volledige Paper-proef (28 november 2026)
 
 Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Productbranch
