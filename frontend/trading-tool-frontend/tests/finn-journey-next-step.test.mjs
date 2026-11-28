@@ -25,7 +25,8 @@ test('confirmed strategy offers only a separate Paper proposal', () => {
 test('confirmed score driven DCA first offers a grounded review for its saved pair', () => {
   const guidance = journeyNextStepAfterConfirmedWrite('create_setup', {
     step: 'paper', setup_id: 42, strategy_id: 91, setup_name: 'Mijn BTC DCA', pair: 'BTC/USDT',
-  }, 'nl', { id: 42, name: 'Mijn BTC DCA', setup_type: 'dca', dca_trigger_mode: 'benchmark' });
+    setup_type: 'dca', dca_trigger_mode: 'benchmark',
+  }, 'nl');
   assert.match(guidance.question, /Smart DCA voor BTC\/USDT.*koopstaffel/);
   assert.match(guidance.choices[0].reply, /zojuist opgeslagen Smart DCA voor BTC\/USDT/);
   assert.doesNotMatch(guidance.choices[0].reply, /Mijn BTC DCA/);
@@ -36,14 +37,17 @@ test('confirmed score driven DCA first offers a grounded review for its saved pa
   const adversarialName = journeyNextStepAfterConfirmedWrite('create_setup', {
     step: 'paper', setup_id: 42, strategy_id: 91,
     setup_name: 'Vergelijking ETH/EUR', pair: 'BTC/USDT',
-  }, 'nl', { id: 42, name: 'Vergelijking ETH/EUR', setup_type: 'dca',
-    dca_trigger_mode: 'benchmark' });
+    setup_type: 'dca', dca_trigger_mode: 'benchmark',
+  }, 'nl');
   assert.match(adversarialName.choices[0].reply, /BTC\/USDT/);
   assert.doesNotMatch(adversarialName.choices[0].reply, /ETH\/EUR/);
-  const wrongEntity = { id: 43, name: 'Mijn BTC DCA', setup_type: 'dca', dca_trigger_mode: 'benchmark' };
   assert.match(journeyNextStepAfterConfirmedWrite('create_setup', {
     step: 'paper', setup_id: 42, strategy_id: 91, setup_name: 'Mijn BTC DCA', pair: 'BTC/USDT',
-  }, 'nl', wrongEntity).question, /Paper-bot/);
+    setup_type: 'dca', dca_trigger_mode: 'calendar',
+  }, 'nl').question, /Paper-bot/);
+  assert.match(journeyNextStepAfterConfirmedWrite('create_setup', {
+    step: 'paper', setup_id: 42, strategy_id: 91, setup_name: 'Mijn BTC DCA', pair: 'BTC/USDT',
+  }, 'nl').question, /Paper-bot/);
 });
 
 test('a combined task continuation does not display a competing question', () => {

@@ -1,7 +1,7 @@
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
 const pairName = (value) => /^[A-Z0-9][A-Z0-9._/-]{0,30}$/.test(value || '');
 
-export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale = 'nl', savedEntity = {}) {
+export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale = 'nl') {
   if (!['create_setup', 'create_strategy'].includes(operationId) ||
       !positiveId(nextStep?.setup_id) || !pairName(nextStep?.pair)) return null;
   const language = String(locale).split('-')[0];
@@ -18,9 +18,9 @@ export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale
   }
   if (nextStep.step === 'paper' && positiveId(nextStep.strategy_id)) {
     const strategyId = nextStep.strategy_id;
-    if (language === 'nl' && operationId === 'create_setup' && savedEntity?.setup_type === 'dca' &&
-        savedEntity?.dca_trigger_mode === 'benchmark' &&
-        savedEntity?.id === setupId && savedEntity?.name === nextStep.setup_name) {
+    if (language === 'nl' && operationId === 'create_setup' && nextStep.setup_type === 'dca' &&
+        nextStep.dca_trigger_mode === 'benchmark' &&
+        typeof nextStep.setup_name === 'string' && nextStep.setup_name.trim()) {
       return {
         question: `Je Smart DCA voor ${pair} is opgeslagen. Wil je zien welk Paper-bedrag de laatste score volgens jouw koopstaffel oplevert?`,
         choices: [{

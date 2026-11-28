@@ -3450,7 +3450,7 @@ class FinnResponsesAnswerVerifier:
                     )
             if (re.search(r"\bsmart[\s-]?dca\b", message, re.I)
                     and re.search(r"\b(?:opgeslagen|bestaande|saved|existing)\b", message, re.I)
-                    and re.search(r"\b(?:scoreband\w*|bedrag\w*curve|staffel\w*)\b", message, re.I)):
+                    and re.search(r"\b(?:scoreband\w*|scorestaffel\w*|bedrag\w*curve|staffel\w*)\b", message, re.I)):
                 from backend.services.finn_v2_smart_dca_coach_answer import render_saved_smart_dca_coach_answer
                 selected_pair = requested_catalog_trading_pair(message)
                 expected = render_saved_smart_dca_coach_answer(

@@ -204,7 +204,7 @@ def _saved_smart_dca_coach_question(message: str) -> bool:
         re.search(r"\bsmart[\s-]?dca\b", message, re.I)
         and re.search(r"\b(?:mijn|my|mein\w*)\b", message, re.I)
         and re.search(r"\b(?:opgeslagen|bestaande|saved|existing)\b", message, re.I)
-        and re.search(r"\b(?:scoreband\w*|bedrag\w*curve|staffel\w*)\b", message, re.I)
+        and re.search(r"\b(?:scoreband\w*|scorestaffel\w*|bedrag\w*curve|staffel\w*)\b", message, re.I)
     )
 
 

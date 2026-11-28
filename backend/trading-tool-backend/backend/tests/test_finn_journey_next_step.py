@@ -19,6 +19,7 @@ class Rows:
 
 def test_verified_setup_followup_uses_owner_and_saved_links():
     row = {"id": 42, "name": "Mijn BTC", "symbol": "BTC", "quote_currency": "USDT",
+           "setup_type": "swing", "dca_trigger_mode": None,
            "strategy_id": None, "has_bot": False}
 
     async def execute(sql, params):
@@ -41,6 +42,14 @@ def test_verified_setup_followup_uses_owner_and_saved_links():
     assert asyncio.run(service._journey_next_step(7, "create_strategy", strategy_result)) == {
         "step": "paper", "setup_id": 42, "strategy_id": 91,
         "setup_name": "Mijn BTC", "pair": "BTC/USDT",
+        "setup_type": "swing", "dca_trigger_mode": None,
+    }
+    row.update(setup_type="dca", dca_trigger_mode="benchmark")
+    expected[0] = 91
+    assert asyncio.run(service._journey_next_step(7, "create_setup", strategy_result)) == {
+        "step": "paper", "setup_id": 42, "strategy_id": 91,
+        "setup_name": "Mijn BTC", "pair": "BTC/USDT",
+        "setup_type": "dca", "dca_trigger_mode": "benchmark",
     }
     row["has_bot"] = True
     assert asyncio.run(service._journey_next_step(7, "create_strategy", strategy_result)) is None

@@ -45,6 +45,84 @@ def _trace():
     ]}},)
 
 
+def test_saved_plan_hypothetical_works_without_live_score_or_bot_read(monkeypatch):
+    trace = deepcopy(_trace())
+    rows = trace[0]["result"]["results"]
+    rows[0]["data"].update(name="QA BTC Smart DCA 28nov 01c69e",
+                           dca_trigger_mode="benchmark", dca_day=None)
+    rows[1]["data"]["dca_score_bands"] = [
+        {"from_score_inclusive": low, "to_score_exclusive": high,
+         "percent_of_base": percent, "planned_amount": amount,
+         "amount_status": "hypothetical_before_exposure_not_purchase"}
+        for low, high, percent, amount in (
+            (0, 26, 150, 300), (26, 76, 100, 200), (76, None, 50, 100),
+        )
+    ]
+    rows[2] = {"scope": "read_asset_scores", "status": "unavailable",
+               "reason": "score_not_resolved"}
+    trace[0]["result"]["results"] = rows[:3]
+    question = (
+        "Lees alleen mijn opgeslagen BTC/USDT Smart DCA-setup 'QA BTC Smart DCA 28nov 01c69e' "
+        "en gekoppelde strategie. Welke scorestaffels, basisbedrag en hypothetische "
+        "Paper-bedragen zijn opgeslagen? Welke band geldt bij benchmarkscore 36,7? "
+        "Is er een vaste koopdag opgeslagen? Geen voorstel, bot of order; wijzig niets."
+    )
+    from backend.services.finn_v2_responses_front_door import _saved_smart_dca_coach_question
+    assert _saved_smart_dca_coach_question(question)
+    answer = render_saved_smart_dca_coach_answer(
+        trace, message=question, pair="BTC/USDT", locale="nl-NL",
+        user_time_zone="Europe/Amsterdam",
+    )
+    assert answer is not None
+    assert "€200" in answer and "€300" in answer and "€100" in answer
+    assert "36,7" in answer and "geen vaste koopdag" in answer
+    assert "Paper-bot" not in answer and "actuele score" not in answer
+    async def verify_roundtrip():
+        from backend.services.finn_v2_responses_answer_verifier import FinnResponsesAnswerVerifier
+        from backend.services.finn_v2_responses_loop import FinnResponsesResult
+        result = FinnResponsesResult(
+            text=answer, response_id="saved-plan", tool_trace=trace,
+            answer_kind="factual_source",
+        )
+        from backend.services.asset_catalog_service import requested_catalog_trading_pair
+        assert requested_catalog_trading_pair(question) == ("BTC", "USDT")
+        assert render_saved_smart_dca_coach_answer(
+            result.tool_trace, message=question, pair="BTC/USDT", locale="nl-NL",
+            user_time_zone="Europe/Amsterdam",
+        ) == answer
+        return await FinnResponsesAnswerVerifier().verify(
+            message=question, result=result, locale="nl-NL",
+            user_time_zone="Europe/Amsterdam",
+        )
+    checked = asyncio.run(verify_roundtrip())
+    assert checked.status == "completed", checked.reason
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="Ik weet het niet.", response_id="model", tool_trace=trace,
+        answer_kind="free_text",
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="saved-smart-dca-hypothetical", model_led_coach=True)
+    rendered = asyncio.run(front.run(
+        message=question, instructions="", conversation_context={}, verified_asset="BTC",
+        workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert rendered.response.answer_kind == "factual_source"
+    assert rendered.response.text == answer
+    assert loop_run.await_args.kwargs["required_read_tool_name"] == "get_active_plan_and_strategy"
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=question.replace("BTC/USDT", "BTC/EUR"), pair="BTC/EUR",
+        locale="nl-NL", user_time_zone="Europe/Amsterdam",
+    ) is None
+    rows[1]["data"]["dca_score_bands"][1]["planned_amount"] = 201
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=question, pair="BTC/USDT", locale="nl-NL",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
+
+
 def test_saved_curve_uses_exact_band_eur_and_user_zone():
     answer = render_saved_smart_dca_coach_answer(
         _trace(), message="Beoordeel mijn opgeslagen Smart DCA-plan Test Smart BTC voor BTC/USDT", pair="BTC/USDT", locale="nl-NL", user_time_zone="Europe/Amsterdam",

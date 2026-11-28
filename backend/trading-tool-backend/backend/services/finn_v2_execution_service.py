@@ -338,7 +338,8 @@ class FinnV2ExecutionService:
             return None
         try:
             row = (await self.session.execute(text("""
-                SELECT s.id, s.name, s.symbol, tm.quote_currency,
+                SELECT s.id, s.name, s.symbol, s.setup_type, s.dca_trigger_mode,
+                       tm.quote_currency,
                        (SELECT st.id FROM strategies st
                         WHERE st.user_id=s.user_id AND st.setup_id=s.id
                           AND (CAST(:expected_strategy_id AS INTEGER) IS NULL
@@ -371,7 +372,9 @@ class FinnV2ExecutionService:
         if not row.get("has_bot"):
             return {"step": "paper", "setup_id": setup_id,
                     "strategy_id": int(row["strategy_id"]),
-                    "setup_name": str(row.get("name") or ""), "pair": pair}
+                    "setup_name": str(row.get("name") or ""), "pair": pair,
+                    "setup_type": row.get("setup_type"),
+                    "dca_trigger_mode": row.get("dca_trigger_mode")}
         return None
 
     async def _task_continuation(
