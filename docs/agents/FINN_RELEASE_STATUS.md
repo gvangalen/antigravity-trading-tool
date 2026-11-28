@@ -6,13 +6,13 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN-feed: natuurlijke analysevraag en afgeschermde volledige Paper-proef (28 november 2026)
 
-Phase: `PRODUCT_DEPLOY_VERIFIED_STATUS_UPDATE_PENDING`. Productbranch
+Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Productbranch
 `codex/feed-full-qa-profile-20261128`, productcodehead
 `d6883695b7bd294b53a13bc37c55ef785dd73012` in
 [PR #1436](https://github.com/gvangalen/antigravity-trading-tool/pull/1436).
 Deze product-PR is gemerged in
-`b2ae58750eae467359817ee20068a0e57c6babcd`. Onafhankelijke live QA
-heeft deze kandidaat nog niet geaccepteerd.
+`b2ae58750eae467359817ee20068a0e57c6babcd`. De definitieve voor QA
+gedeployde statusrevisie was `180f3e00ff227d30e610bc267376bd2be25d1cfc`.
 
 De eerdere afgeschermde live feed-QA op die publieke SHA gaf een deelverdict:
 [auth preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46153605727),
@@ -54,13 +54,38 @@ hadden beide vijf groene jobs. Auto Deploy
 [46158077552](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46158077552)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` toonden daarna exact de merge-SHA met HTTP 200.
-Deze statusupdate maakt zelf een nieuwe commit; de CI, Auto Deploy en publieke
-SHA-pariteit van die laatste main-revisie worden gecontroleerd vóór de
-onafhankelijke live QA. Het geplande QA-bereik omvat analyse en dagrapport,
-Paper-kas- en positierisico, setupmeldingen, één virtuele Paper-koop en
--verkoop voor de gesloten-tradeanalyse, de directe weekreflectiekaart,
-deduplicatie en nul Live-orders. De echte wekelijkse scheduler blijft een
-apart ongetoetste grens.
+De status-PR-CI
+[46158361953](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46158361953)
+en laatste main-CI
+[46159119640](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46159119640)
+hadden elk vijf groene jobs; de laatste Auto Deploy
+[46159869245](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46159869245)
+slaagde. GitHub main, publieke backend en frontend toonden vóór QA exact
+`180f3e00ff227d30e610bc267376bd2be25d1cfc` met HTTP 200. Er was geen
+nieuwere deployment in behandeling.
+
+Onafhankelijke afgeschermde QA op precies die SHA: [auth-preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46160124607),
+[analyse en dagrapport](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46160263479),
+[feedtriggers voor Paper-kaspositie, positierisico en setups](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46160387832),
+[één gesloten Paper-trade met directe trade- en weekreflectiekaart](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46160532147)
+en [read-only trade-reviewroutes](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46160812278)
+slaagden. De gesloten-tradeproef gebruikte precies één virtuele koop en
+verkoop, bevestigde twee fills, één gesloten positie, eigenaarscope en
+ongewijzigde-gebeurtenisdeduplicatie. Alle profielen rapporteerden nul
+Live-calls en geen Live-orders. Gerichte lokale portfoliofeedtests:
+**20 passed** voor Live- en Paper-logica. De onafhankelijke QA accepteert
+de uitgevoerde Paper/feedpaden; de volledige feedmatrix is gedeeltelijk
+beoordeeld.
+
+Niet live bewezen: de echte wekelijkse scheduler, een natuurlijke
+productiekoersdrempel, feedlijst/FINN-polling-versus-SSE-pariteit, Live-kas-,
+order- en brokerherstelpaden. Een oude SOL-proeffixture van run
+`46153929091-1` blijft in quarantaine en heeft een apart begrensd
+opruimprofiel nodig. De directe weekreflectiekaart is wel live bewezen;
+dit is geen bewijs dat de wekelijkse scheduler automatisch draaide.
+Deze verdictstatus maakt zelf weer een documentatiecommit. Die commit
+verandert de productcode niet; haar CI, Auto Deploy en publieke SHA-pariteit
+worden apart gecontroleerd.
 
 ## FINN 3.0: setupscore als concrete vervolgstap (28 november 2026)
 
