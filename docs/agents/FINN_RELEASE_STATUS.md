@@ -6,12 +6,13 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN-feed: natuurlijke analysevraag en afgeschermde volledige Paper-proef (28 november 2026)
 
-Phase: `LOCAL_VALIDATED_PR_PENDING`. Productbranch
+Phase: `PRODUCT_DEPLOY_VERIFIED_STATUS_UPDATE_PENDING`. Productbranch
 `codex/feed-full-qa-profile-20261128`, productcodehead
-`d6883695b7bd294b53a13bc37c55ef785dd73012`. De voorgaande publieke
-backend en frontend rapporteerden op 28 november SHA
-`22c7b54823cd1d493835acb59855e8e4904e4cf0`; deze kandidaat is nog
-niet gedeployd of onafhankelijk live geaccepteerd.
+`d6883695b7bd294b53a13bc37c55ef785dd73012` in
+[PR #1436](https://github.com/gvangalen/antigravity-trading-tool/pull/1436).
+Deze product-PR is gemerged in
+`b2ae58750eae467359817ee20068a0e57c6babcd`. Onafhankelijke live QA
+heeft deze kandidaat nog niet geaccepteerd.
 
 De eerdere afgeschermde live feed-QA op die publieke SHA gaf een deelverdict:
 [auth preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46153605727),
@@ -45,8 +46,21 @@ gerichte geselecteerde-analysetests **23 passed**; gesloten-Paper-runnerchecks
 geen releaseblokkerend probleem in deze batch. Frontendcode,
 actiecontracten, orderuitvoering en providerselector zijn niet gewijzigd;
 worker-actiematrix en providerselectorproeven zijn voor deze batch niet van
-toepassing. Kandidaten-CI, Auto Deploy, publieke SHA-pariteit en definitieve
-onafhankelijke live QA volgen pas na deze lokale fase.
+toepassing. De product-PR-CI
+[46156541275](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46156541275)
+en main-CI
+[46157300783](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46157300783)
+hadden beide vijf groene jobs. Auto Deploy
+[46158077552](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46158077552)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` toonden daarna exact de merge-SHA met HTTP 200.
+Deze statusupdate maakt zelf een nieuwe commit; de CI, Auto Deploy en publieke
+SHA-pariteit van die laatste main-revisie worden gecontroleerd vóór de
+onafhankelijke live QA. Het geplande QA-bereik omvat analyse en dagrapport,
+Paper-kas- en positierisico, setupmeldingen, één virtuele Paper-koop en
+-verkoop voor de gesloten-tradeanalyse, de directe weekreflectiekaart,
+deduplicatie en nul Live-orders. De echte wekelijkse scheduler blijft een
+apart ongetoetste grens.
 
 ## FINN 3.0: setupscore als concrete vervolgstap (28 november 2026)
 
