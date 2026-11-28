@@ -624,15 +624,21 @@ class FinnV2OperationClassificationService:
 
     @staticmethod
     def _direct_create_object(text: str) -> str | None:
-        match = re.match(
-            r"^\s*(?:maak|create|erstelle)\s+"
-            r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
-            r"(?:(?:nieuwe?|new|neu(?:e|en|er|es)?|[a-z0-9]+/[a-z0-9]+|"
-            r"smart|dca|swing|trade|paper|handmatig(?:e)?|wekelijkse?|vaste?)\s+){0,6}"
+        object_pattern = (
+            r"(?:(?:nieuwe?|tweede|andere|new|neu(?:e|en|er|es)?|"
+            r"[a-z0-9]+/[a-z0-9]+|smart|dca|swing|trade|paper|"
+            r"handmatig(?:e)?|wekelijkse?|vaste?)\s+){0,6}"
             r"(?:(?:[\w]+-)?(?P<setup>setup)|(?P<strategy>strategie|strategy)|"
-            r"(?P<bot>bot(?:configuratie)?))\b",
-            text,
+            r"(?P<bot>bot(?:configuratie)?))\b"
         )
+        verb = r"^\s*(?:maak|create|erstelle)\s+"
+        article = r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
+        match = re.match(verb + article + object_pattern, text)
+        if match is None:
+            match = re.match(
+                verb + r"(?:voor|bij)\s+[^.!?;]{0,80}\b" + article + object_pattern,
+                text,
+            )
         if match is None:
             return None
         return ("create_setup" if match.group("setup") else
@@ -663,7 +669,8 @@ class FinnV2OperationClassificationService:
             }[first_object]
             if re.search(
                 rf"\b(?:maak|create|erstelle)\s+(?:die|de|het|dit|that|the)\s+"
-                rf"{target}\s+(?:niet\s+aan|not\s+create|nicht)\b",
+                rf"{target}\s+(?:toch\s+)?(?:niet\s+aan|not\s+create|nicht)\b"
+                rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
                 parts[1],
             ):
                 return True
