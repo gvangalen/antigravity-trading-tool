@@ -639,8 +639,8 @@ class FinnV2OperationClassificationService:
             return False
         remainder = scan_text[first_verb.end():]
         boundary = re.search(
-            r"\b(?:maar|but|aber|maak|create|erstelle|wijzig|verander|update)\b"
-            r"|\bpas\s+(?:de|het|mijn|een)\b|[!?;]|\.(?=\s|$)",
+            r"\b(?:maak|create|erstelle|wijzig|verander|update|pas)\s+"
+            r"(?:de|het|mijn|een|geen)\b|[!?;]|\.(?=\s|$)",
             remainder,
         )
         first_clause = remainder[:boundary.start()] if boundary else remainder
