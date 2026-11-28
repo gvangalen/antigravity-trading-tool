@@ -733,6 +733,8 @@ def test_create_target_negations_do_not_override_positive_object():
         "Erstelle einen Bot namens „Update“ nicht.",
         "Maak een bot met naam Update niet aan.",
         "Maak een bot. Maak die bot niet aan.",
+        "Maak een bot. Maak die bot voor mijn bestaande strategie niet aan.",
+        "Maak een bot. Maak die bot, zoals besproken, niet aan.",
         "Maak een bot. Maak hem niet aan.",
         "Maak een setup voor BTC/USDT. Maak die niet aan.",
         "Maak een bot, maar maak die bot niet aan.",
