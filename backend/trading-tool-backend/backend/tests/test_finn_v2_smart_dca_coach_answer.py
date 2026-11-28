@@ -150,6 +150,10 @@ def test_saved_hypothetical_rejects_partial_names_and_conflicting_strategy_asset
         trace, message=unquoted_correction, pair="BTC/USDT", locale="nl",
         user_time_zone="Europe/Amsterdam",
     ) is None
+    assert render_saved_smart_dca_coach_answer(
+        trace, message=unquoted_correction.replace("Gebruik uitsluitend", "Gebruik alleen"),
+        pair="BTC/USDT", locale="nl", user_time_zone="Europe/Amsterdam",
+    ) is None
     question = question.replace("Test Smart BTC Extra", "Test Smart BTC")
     rows[1]["data"]["symbol"] = "ETH"
     assert render_saved_smart_dca_coach_answer(

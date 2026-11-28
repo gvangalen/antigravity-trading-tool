@@ -228,7 +228,8 @@ def saved_smart_dca_identity_matched(
         return False
     if (re.search(rf"\b(?:niet|not)\b.{{0,40}}(?<!\w){re.escape(setup_name)}(?!\w)", message, re.I)
             or re.search(r"\b(?:ander|andere|other)\s+(?:plan|setup|strategie|strategy)\b", message, re.I)
-            or re.search(r"\b(?:gebruik\s+uitsluitend|ik\s+bedoel|bedoel|kies|neem)\s+"
+            or re.search(r"\b(?:gebruik(?:\s+(?:uitsluitend|alleen))?|ik\s+bedoel|"
+                         r"bedoel|kies|neem|selecteer|pak)\s+"
                          r"(?:de\s+)?(?:setup|plan)\b", message, re.I)):
         return False
     explicit_strategy = re.search(
