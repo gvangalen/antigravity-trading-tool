@@ -667,7 +667,7 @@ class FinnV2OperationClassificationService:
         def target_negated(target: str) -> bool:
             return bool(re.search(
                 rf"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"
-                rf"(?:(?:een|nieuwe?|new|neu(?:e|en|er|es)?|paper|smart|dca)\s+){{0,3}}"
+                rf"(?:(?:een|de|het|die|dit|nieuwe?|new|neu(?:e|en|er|es)?|paper|smart|dca)\s+){{0,3}}"
                 rf"(?:[a-z0-9]+/[a-z0-9]+\s+)?\b(?:{target})\b"
                 rf"|\b(?:{target})\b\s+"
                 rf"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b",
