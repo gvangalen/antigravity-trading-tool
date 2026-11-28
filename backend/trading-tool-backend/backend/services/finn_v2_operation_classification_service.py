@@ -127,18 +127,10 @@ class FinnV2OperationClassificationService:
                 contract.operation_id, facts, "high", "registry_constraint", (contract,),
                 conversation_context=conversation_context,
             )
-        # A standalone prohibition contains no object to create. Resolve it
-        # before the broad selector can turn the mentioned object into an
-        # action. A positive setup followed by "geen bot" does not match.
-        if re.search(
-            r"^\s*(?:maak|create|erstelle)\s+(?:alsjeblieft\s+)?"
-            r"(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"
-            r"(?:[\w-]+\s+){0,2}(?:bot(?:configuratie)?|setup|strategie|strategy)\b"
-            r"|^\s*(?:maak|create|erstelle)\b[^.!?;]{0,120}"
-            r"\b(?:bot(?:configuratie)?|(?:[\w]+-)?setup|strategie|strategy)\s+"
-            r"(?:niet\s+aan|not\s+create)\b",
-            message, re.I,
-        ):
+        # Resolve a prohibited first creation before the broad selector can
+        # turn its mentioned object into an action. Later clauses can still
+        # exclude a different object from a positive first request.
+        if self._explicit_denied_creation_request(message):
             contract = self.registry.require_supported("clarify_request")
             return self._result(
                 contract.operation_id, facts, "high", "registry_constraint", (contract,),
@@ -634,10 +626,37 @@ class FinnV2OperationClassificationService:
         return None
 
     @staticmethod
+    def _explicit_denied_creation_request(message: str) -> bool:
+        text = str(message or "").casefold()
+        first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", text)
+        if first_verb is None:
+            return False
+        remainder = text[first_verb.end():]
+        boundary = re.search(
+            r"\b(?:maar|but|aber|maak|create|erstelle)\b|[.!?;]",
+            remainder,
+        )
+        first_clause = remainder[:boundary.start()] if boundary else remainder
+        target = re.search(
+            r"\b(?:bot(?:configuratie)?|(?:[\w]+-)?setup|strategie|strategy)\b",
+            first_clause,
+        )
+        if target is None:
+            return False
+        before = first_clause[:target.start()]
+        after = first_clause[target.end():]
+        return bool(
+            re.search(r"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b", before)
+            or re.search(r"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b", after)
+        )
+
+    @staticmethod
     def _explicit_guided_create_operation(
         *, message: str, facts: FinnV2PreprocessedRequest
     ) -> Optional[str]:
         text = str(message or "").casefold()
+        if FinnV2OperationClassificationService._explicit_denied_creation_request(message):
+            return None
         def target_negated(target: str) -> bool:
             return bool(re.search(
                 rf"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"

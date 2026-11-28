@@ -670,7 +670,9 @@ def test_live_smart_dca_setup_request_does_not_create_the_negated_bot():
 
 
 def test_create_target_negations_do_not_override_positive_object():
-    from backend.services.finn_v2_responses_front_door import _explicit_create_operation_request
+    from backend.services.finn_v2_responses_front_door import (
+        _explicit_create_operation_request, _explicit_fresh_create_operation_request,
+    )
 
     positive_setup = "Maak een setup voor BTC/USDT, geen bot."
     assert _explicit_create_operation_request(positive_setup) == "create_setup"
@@ -681,13 +683,21 @@ def test_create_target_negations_do_not_override_positive_object():
     )
     assert _explicit_create_operation_request(scoped_exclusion) == "create_setup"
     assert CLASSIFIER.classify(message=scoped_exclusion).operation_id == "create_setup"
+    later_denial = (
+        "Maak een nieuwe BTC/USDT Smart DCA-setup met basisbedrag €200, "
+        "maar maak de bot niet aan."
+    )
+    assert _explicit_create_operation_request(later_denial) == "create_setup"
+    assert CLASSIFIER.classify(message=later_denial).operation_id == "create_setup"
     for denied in (
         "Maak alsjeblieft geen bot.",
         "Maak een nieuwe BTC/USDT Smart DCA-setup niet aan.",
         "Maak een bot niet aan.",
         "Maak voor mijn opgeslagen setup een tweede strategie niet aan.",
+        "Maak een bot voor mijn bestaande strategie op deze markt niet aan.",
     ):
         assert _explicit_create_operation_request(denied) is None
+        assert _explicit_fresh_create_operation_request(denied) is None
         assert CLASSIFIER.classify(message=denied).operation_id not in {
             "create_setup", "create_bot", "create_strategy",
         }
