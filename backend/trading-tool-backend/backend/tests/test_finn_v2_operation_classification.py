@@ -681,6 +681,12 @@ def test_create_target_negations_do_not_override_positive_object():
     not_the_bot = "Maak een setup voor BTC/USDT, niet de bot."
     assert _explicit_create_operation_request(not_the_bot) == "create_setup"
     assert CLASSIFIER.classify(message=not_the_bot).operation_id == "create_setup"
+    for excluded_bot in (
+        "Maak een setup voor BTC/USDT, niet de bestaande bot.",
+        "Maak een setup voor BTC/USDT; laat mijn bot ongemoeid.",
+    ):
+        assert _explicit_create_operation_request(excluded_bot) == "create_setup"
+        assert CLASSIFIER.classify(message=excluded_bot).operation_id == "create_setup"
     scoped_exclusion = (
         "Maak een nieuwe BTC/USDT Smart DCA-setup met basisbedrag €200. "
         "Maak geen bot voor deze setup."

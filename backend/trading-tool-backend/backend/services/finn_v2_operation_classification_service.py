@@ -788,8 +788,12 @@ class FinnV2OperationClassificationService:
             ("create_strategy", r"(?:strategie|strategy)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
             ("create_setup", r"(?:[\w]+-)?setup", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:[\w]+-)?setup\b"),
         )
+        # Generic proximity matching must stay in the first requested clause.
+        # A later "niet de bestaande bot" or "laat mijn bot ongemoeid" only
+        # names an excluded object; it is never the object of the first maak.
+        first_request_clause = re.split(r"[,;.!?\n]", text, maxsplit=1)[0]
         for operation_id, target, pattern in create_target_patterns:
-            if not target_negated(target) and re.search(pattern, text):
+            if not target_negated(target) and re.search(pattern, first_request_clause):
                 return operation_id
         if re.search(
             r"\b(?:maak|create|erstelle)\s+(?:eerst\s+)?(?:alleen\s+)?"
