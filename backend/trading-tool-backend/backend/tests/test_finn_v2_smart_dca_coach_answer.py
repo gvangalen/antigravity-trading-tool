@@ -227,6 +227,42 @@ def test_recent_smart_dca_without_confirmed_lineage_stops_before_model(monkeypat
     assert "setupnaam" in result.response.text
 
 
+def test_recent_smart_dca_without_verified_read_rejects_model_amount(monkeypatch):
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
+                "benchmarkscore. Welk Paper-bedrag volgt uit mijn opgeslagen staffel "
+                "met scorebanden? Plaats geen order en wijzig niets.")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Test Smart BTC",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    for tool_trace in ((), ({"name": "get_current_asset_scores", "result": {"results": []}},)):
+        loop_run = AsyncMock(return_value=FinnResponsesResult(
+            text="De opgeslagen Smart DCA-staffel geeft €999 voor Paper.",
+            response_id="model", tool_trace=tool_trace,
+            answer_kind="free_text", model_led_coach=True,
+        ))
+        monkeypatch.setattr(
+            "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+        )
+        front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                       run_id="smart-dca-no-read", model_led_coach=True)
+        result = asyncio.run(front.run(
+            message=question, instructions="", conversation_context=context,
+            verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+        ))
+        assert result.response.answer_kind == "smart_dca_source_unavailable"
+        assert "999" not in result.response.text
+        checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+            message=question, result=result.response, locale="nl",
+            user_time_zone="Europe/Amsterdam",
+        ))
+        assert checked.status == "unavailable"
+        assert "999" not in checked.text
+
+
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):
     trace = deepcopy(_trace())
     rows = trace[0]["result"]["results"]

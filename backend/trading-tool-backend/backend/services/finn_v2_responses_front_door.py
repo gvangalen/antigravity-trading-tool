@@ -7135,8 +7135,7 @@ class FinnResponsesFrontDoor:
                     response_id_reusable=False, account_source_projection=True,
                 )
         if (is_read_only_turn and _saved_smart_dca_coach_question(message)
-                and len(mentioned_pairs) == 1 and result.answer_kind == "free_text"
-                and result.tool_trace):
+                and len(mentioned_pairs) == 1 and result.answer_kind == "free_text"):
             pair_asset, pair_quote = next(iter(mentioned_pairs))
             dca_answer = render_saved_smart_dca_coach_answer(
                 result.tool_trace, message=message,
@@ -7153,7 +7152,7 @@ class FinnResponsesFrontDoor:
                     verification_message=smart_dca_original if smart_dca_resumed else None,
                     model_owned_repair=False, response_id_reusable=False,
                 )
-            elif saved_smart_dca_identity_matched(
+            elif recent_smart_dca_target or saved_smart_dca_identity_matched(
                 result.tool_trace, message=message, pair=f"{pair_asset}/{pair_quote}",
                 selected_setup_name=smart_dca_selected_name,
             ):
