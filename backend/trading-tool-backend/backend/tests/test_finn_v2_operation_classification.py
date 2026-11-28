@@ -650,6 +650,126 @@ def test_smart_dca_score_band_question_stays_in_setup_draft():
     assert _explicit_create_operation_request(message.replace("Ik wil voor", "Ik wil weten hoe ik voor")) is None
 
 
+def test_live_smart_dca_setup_request_does_not_create_the_negated_bot():
+    from backend.services.finn_v2_responses_front_door import (
+        _explicit_create_operation_request, _explicit_fresh_create_operation_request,
+    )
+
+    message = (
+        "Maak een nieuwe BTC/USDT Smart DCA-setup met de naam QA BTC Smart DCA 28nov 2051 "
+        "op timeframe 1D. Basisbedrag €200, maximaal één aankoop per week. Gebruik de "
+        "volledige gewogen benchmark van Markt, Macro en Technisch. Score onder 26: 150%; "
+        "van 26 tot onder 76: 100%; vanaf 76: 50%. Toon eerst de conceptkaart; "
+        "maak geen bot en plaats geen order."
+    )
+    assert CLASSIFIER.classify(message=message).operation_id == "create_setup"
+    assert _explicit_create_operation_request(message) == "create_setup"
+    assert _explicit_fresh_create_operation_request(message) == "create_setup"
+    assert _explicit_create_operation_request("Maak geen bot en plaats geen order.") is None
+    assert CLASSIFIER.classify(message="Maak een bot voor mijn bestaande strategie.").operation_id == "create_bot"
+
+
+def test_create_target_negations_do_not_override_positive_object():
+    from backend.services.finn_v2_responses_front_door import (
+        _explicit_create_operation_request, _explicit_fresh_create_operation_request,
+        _explicit_strategy_proposal_request,
+    )
+
+    positive_setup = "Maak een setup voor BTC/USDT, geen bot."
+    assert _explicit_create_operation_request(positive_setup) == "create_setup"
+    assert CLASSIFIER.classify(message=positive_setup).operation_id == "create_setup"
+    not_the_bot = "Maak een setup voor BTC/USDT, niet de bot."
+    assert _explicit_create_operation_request(not_the_bot) == "create_setup"
+    assert CLASSIFIER.classify(message=not_the_bot).operation_id == "create_setup"
+    for excluded_bot in (
+        "Maak een setup voor BTC/USDT, niet de bestaande bot.",
+        "Maak een setup voor BTC/USDT; laat mijn bot ongemoeid.",
+        "Maak een setup voor BTC/USDT en laat mijn bot ongemoeid.",
+        "Maak een setup voor BTC/USDT zonder bot.",
+        "Maak een setup voor BTC/USDT zonder mijn bestaande bot.",
+        "Maak een setup voor BTC/USDT zonder Paper-bot.",
+        "Maak voor BTC/USDT een setup zonder Paper-bot.",
+        "Maak voor BTC/USDT een setup zonder een bot.",
+        "Maak voor BTC/USDT een setup zonder een Paper bot.",
+        "Maak voor BTC/USDT een setup en maak een bot niet aan.",
+    ):
+        assert _explicit_create_operation_request(excluded_bot) == "create_setup"
+        assert CLASSIFIER.classify(message=excluded_bot).operation_id == "create_setup"
+    scoped_exclusion = (
+        "Maak een nieuwe BTC/USDT Smart DCA-setup met basisbedrag €200. "
+        "Maak geen bot voor deze setup."
+    )
+    assert _explicit_create_operation_request(scoped_exclusion) == "create_setup"
+    assert CLASSIFIER.classify(message=scoped_exclusion).operation_id == "create_setup"
+    later_denial = (
+        "Maak een nieuwe BTC/USDT Smart DCA-setup met basisbedrag €200, "
+        "maar maak de bot niet aan."
+    )
+    assert _explicit_create_operation_request(later_denial) == "create_setup"
+    assert CLASSIFIER.classify(message=later_denial).operation_id == "create_setup"
+    positive_with_other_denial = (
+        ("Maak een bot voor mijn bestaande strategie en pas de strategie niet aan.", "create_bot"),
+        ("Maak een nieuwe BTC/USDT Smart DCA-setup en pas de bot niet aan.", "create_setup"),
+        ("Maak een setup. Maak die setup met €200, maar pas de bot niet aan.", "create_setup"),
+        ("Maak een setup. Maak die setup met €200, maar pas mijn bestaande bot niet aan.", "create_setup"),
+        ("Maak een bot. Maak die bot voor mijn strategie, maar pas mijn bestaande bot niet aan.", "create_bot"),
+    )
+    for message, expected in positive_with_other_denial:
+        assert _explicit_create_operation_request(message) == expected
+        assert CLASSIFIER.classify(message=message).operation_id == expected
+    for denied in (
+        "Maak alsjeblieft geen bot.",
+        "Maak een nieuwe BTC/USDT Smart DCA-setup niet aan.",
+        "Maak een bot niet aan.",
+        "Maak voor mijn opgeslagen setup een tweede strategie niet aan.",
+        "Maak een bot voor mijn bestaande strategie op deze markt niet aan.",
+        "Do not create a bot.",
+        "Please don’t create a bot.",
+        "Maak een bot die ik pas morgen nodig heb niet aan.",
+        "Maak een bot met naam QA.01 niet aan.",
+        "Maak een bot met een budget van €12.50 niet aan.",
+        "Erstelle diesen Bot nicht.",
+        "Maak een bot met naam ‘Update’ niet aan.",
+        "Maak een bot met de naam ‘Plan B; proef’ niet aan.",
+        "Maak een bot met de naam ‘Trader’s Update’ niet aan.",
+        "Erstelle einen Bot namens „Update“ nicht.",
+        "Maak een bot met naam Update niet aan.",
+        "Maak een bot. Maak die bot niet aan.",
+        "Maak een bot. Maak die bot voor mijn bestaande strategie niet aan.",
+        "Maak een bot. Maak die bot, zoals besproken, niet aan.",
+        "Maak een bot. Maak die bot die ik pas morgen nodig heb niet aan.",
+        "Maak een bot. Maak die bot die ik pas een week later nodig heb niet aan.",
+        "Maak een bot. Maak die bot, pas vanaf volgende week nodig, niet aan.",
+        "Maak een bot. Maak hem niet aan.",
+        "Maak een setup voor BTC/USDT. Maak die niet aan.",
+        "Maak een bot, maar maak die bot niet aan.",
+        "Maak een bot. Maak die bot toch niet aan.",
+        "Maak een bot. Maak toch geen bot.",
+        "Maak voor een bestaande strategie een bot. Maak die bot niet aan.",
+        "Maak voor een bestaande BTC-strategie een bot. Maak die bot niet aan.",
+        "Maak voor een bestaande strategie een bot. Maak diezelfde bot niet aan.",
+        "Maak een setup voor BTC/USDT. Maak die setup niet aan.",
+        "Maak voor BTC/USDT een setup. Maak die setup niet aan.",
+        "Maak voor BTC/USDT een setup. Maak die setup voorlopig niet aan.",
+        "Maak voor BTC/USDT een setup. Maak die setup voor BTC/USDT niet aan.",
+    ):
+        assert _explicit_create_operation_request(denied) is None
+        assert _explicit_fresh_create_operation_request(denied) is None
+        assert CLASSIFIER.classify(message=denied).operation_id not in {
+            "create_setup", "create_bot", "create_strategy",
+        }
+        assert not _explicit_strategy_proposal_request(denied)
+    pending_bot = {"active_guided_operation": {
+        "operation_id": "create_bot", "missing_required_inputs": ["name"],
+        "next_missing_input": "name", "collected_inputs": {"strategy_id": 17},
+    }}
+    denied_pending = CLASSIFIER.classify(
+        message="Maak een bot met naam Testbot niet aan.",
+        conversation_context=pending_bot,
+    )
+    assert denied_pending.operation_id == "clarify_request"
+
+
 def test_declassified_action_contract_acceptance_handoff_is_complete_and_immutable():
     """Keep every Build-authorized regression record available to public tests."""
     fixture = Path(__file__).parent / "fixtures" / "finn_v2_declassified_34746230528_regression.json"

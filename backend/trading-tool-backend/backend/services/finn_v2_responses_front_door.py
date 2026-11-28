@@ -495,6 +495,8 @@ def _explicit_create_operation_request(message: str) -> str | None:
     object is not that slot's answer. Questions and negated requests stay in
     the ordinary conversation path.
     """
+    if FinnV2OperationClassificationService._explicit_denied_creation_request(message):
+        return None
     manual_plan_request = bool(re.search(
         r"\b(?:handmatig(?:e)?|manual|manuell(?:e|er|es)?)\b"
         r"[^.!?\n]{0,90}\b(?:trade(?:voorstel|plan)?|trading[ -]?plan|orderplan)\b",
@@ -559,6 +561,8 @@ def _explicit_create_operation_request(message: str) -> str | None:
 
 def _explicit_fresh_create_operation_request(message: str) -> str | None:
     """An indefinite/new object starts a new draft, even in the same domain."""
+    if FinnV2OperationClassificationService._explicit_denied_creation_request(message):
+        return None
     operation = _explicit_create_operation_request(message) or (
         "create_strategy" if _explicit_strategy_proposal_request(message) else None
     )
@@ -604,6 +608,8 @@ def _explicit_current_levels_strategy_concept(message: str) -> bool:
 
 
 def _explicit_strategy_proposal_request(message: str) -> bool:
+    if FinnV2OperationClassificationService._explicit_denied_creation_request(message):
+        return False
     explicit_operation = _explicit_create_operation_request(message)
     if explicit_operation == "create_strategy":
         return True

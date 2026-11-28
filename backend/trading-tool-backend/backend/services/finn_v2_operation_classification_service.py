@@ -78,6 +78,12 @@ class FinnV2OperationClassificationService:
         facts = self.preprocessor.preprocess(
             message=message, workspace_hints=workspace_hints, client_context=client_context
         )
+        if self._explicit_denied_creation_request(message):
+            contract = self.registry.require_supported("clarify_request")
+            return self._result(
+                contract.operation_id, facts, "high", "registry_constraint", (contract,),
+                conversation_context=conversation_context,
+            )
         guided_contract = self._guided_continuation_contract(facts=facts, context=conversation_context or {})
         if guided_contract is not None:
             return self._result(
@@ -617,10 +623,128 @@ class FinnV2OperationClassificationService:
         return None
 
     @staticmethod
+    def _direct_create_object(text: str) -> str | None:
+        object_pattern = (
+            r"(?:(?:nieuwe?|tweede|andere|new|neu(?:e|en|er|es)?|"
+            r"[a-z0-9]+/[a-z0-9]+|smart|dca|swing|trade|paper|"
+            r"handmatig(?:e)?|wekelijkse?|vaste?)\s+){0,6}"
+            r"(?:(?:[\w]+-)?(?P<setup>setup)|(?P<strategy>strategie|strategy)|"
+            r"(?P<bot>bot(?:configuratie)?))\b"
+        )
+        verb = r"^\s*(?:maak|create|erstelle)\s+"
+        article = r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
+        match = re.match(verb + article + object_pattern, text)
+        if match is None:
+            match = re.match(
+                # Stop at the first article after "voor/bij". Otherwise the
+                # regex can skip "een setup" and treat an excluded later
+                # "een bot" as the object of "Maak".
+                verb + r"(?:voor|bij)\s+"
+                r"(?:(?!\b(?:een|a|an|ein(?:e|en|er|es)?)\b)[^.!?;]){0,80}"
+                + article + object_pattern,
+                text,
+            )
+        if match is None:
+            # An explicitly existing parent may itself start with an article:
+            # "Maak voor een bestaande strategie een bot" creates the bot,
+            # while the parent is only context. Stop at the next article and
+            # never cross a negation such as "zonder een bot".
+            match = re.match(
+                verb + r"(?:voor|bij)\s+" + article
+                + r"(?:bestaande|opgeslagen|existing|saved)\s+"
+                + r"(?:[\w]+-)?(?:strategie|strategy|setup)\b"
+                + r"(?:(?!\b(?:een|a|an|ein(?:e|en|er|es)?|"
+                r"zonder|geen|niet|without|ohne)\b)[^.!?;]){0,80}"
+                + article + object_pattern,
+                text,
+            )
+        if match is None:
+            return None
+        return ("create_setup" if match.group("setup") else
+                "create_strategy" if match.group("strategy") else "create_bot")
+
+    @staticmethod
+    def _explicit_denied_creation_request(message: str) -> bool:
+        text = str(message or "").casefold()
+        if re.match(r"^\s*(?:please\s+)?(?:do\s+not|don['’]t)\s+create\b", text):
+            return True
+        # Names inside quotes are data: a semicolon, period or word such as
+        # "Update" inside a name must not terminate the user's first action.
+        scan_text = re.sub(
+            r"‘(?:[^’]|(?<=\w)’(?=\w))*’|“[^”]*”|„[^“]*“"
+            r"|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)|\"[^\"]*\"",
+            lambda match: " " * len(match.group()), text,
+        )
+        parts = re.split(
+            r";|\.(?=\s)|,\s*(?:maar\s+)?(?=maak\b)|\b(?:maar|en)\s+(?=maak\b)",
+            scan_text, maxsplit=1,
+        )
+        first_object = FinnV2OperationClassificationService._direct_create_object(parts[0])
+        if first_object and len(parts) == 2:
+            if re.search(
+                r"\bmaak\s+(?:hem|haar|die|dat|het)\s+"
+                r"(?:(?:toch|voorlopig|nu|nog|eerst|liever)\s+){0,3}"
+                r"niet\s+aan\b",
+                parts[1],
+            ):
+                return True
+            target = {
+                "create_setup": r"(?:[\w]+-)?setup",
+                "create_strategy": r"(?:strategie|strategy)",
+                "create_bot": r"bot(?:configuratie)?",
+            }[first_object]
+            if re.search(
+                rf"\b(?:maak|create|erstelle)\s+"
+                rf"(?:die|de|het|dit|diezelfde|dezelfde|that|the)\s+"
+                rf"{target}\b(?:(?![;.!?]|\b(?:maak|create|erstelle|wijzig|"
+                rf"verander|update)\b|(?:\b(?:en|maar)\s+|,\s*)pas\s+"
+                rf"(?:de|het|mijn|een|geen)\s+"
+                rf"(?:(?:bestaande|opgeslagen|oude|andere)\s+){{0,2}}"
+                rf"(?:bot|strategie|strategy|setup)\b).){{0,120}}?"
+                rf"\b(?:niet\s+aan|not\s+create|nicht)\b"
+                rf"|\bmaak\s+(?:toch\s+)?geen\s+{target}\b",
+                parts[1],
+            ):
+                return True
+        first_verb = re.match(r"^\s*(?:maak|create|erstelle)\b", scan_text)
+        if first_verb is None:
+            return False
+        remainder = scan_text[first_verb.end():]
+        boundary = re.search(
+            r"\b(?:maak|create|erstelle|wijzig|verander|update|pas)\s+"
+            r"(?:de|het|mijn|een|geen)\b|[!?;]|\.(?=\s|$)",
+            remainder,
+        )
+        first_clause = remainder[:boundary.start()] if boundary else remainder
+        target = re.search(
+            r"\b(?:bot(?:configuratie)?|(?:[\w]+-)?setup|strategie|strategy)\b",
+            first_clause,
+        )
+        if target is None:
+            return False
+        before = first_clause[:target.start()]
+        after = first_clause[target.end():]
+        return bool(
+            re.search(r"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b", before)
+            or re.search(r"\b(?:niet\s+aan|not\s+create|nicht(?:\s+anlegen)?)\b", after)
+        )
+
+    @staticmethod
     def _explicit_guided_create_operation(
         *, message: str, facts: FinnV2PreprocessedRequest
     ) -> Optional[str]:
         text = str(message or "").casefold()
+        if FinnV2OperationClassificationService._explicit_denied_creation_request(message):
+            return None
+        def target_negated(target: str) -> bool:
+            return bool(re.search(
+                rf"\b(?:geen|niet|zonder|no|not|without|ohne|kein(?:e|en|er|es)?)\s+"
+                rf"(?:(?:een|de|het|die|dit|mijn|nieuwe?|bestaande|opgeslagen|oude|andere|new|neu(?:e|en|er|es)?|paper|smart|dca)[\s-]+){{0,3}}"
+                rf"(?:[a-z0-9]+/[a-z0-9]+\s+)?\b(?:{target})\b"
+                rf"|\b(?:{target})\b\s+"
+                rf"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b",
+                text,
+            ))
         create_verb = bool(
             re.search(
                 r"\b(?:maak|maken|aanmaken|make|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b",
@@ -658,6 +782,17 @@ class FinnV2OperationClassificationService:
             text,
         ):
             return "create_setup"
+        # The pair between "nieuwe" and "Smart DCA-setup" is part of the
+        # requested setup, not a strategy reference. Decide the direct object
+        # before a later negative instruction such as "maak geen bot".
+        if not target_negated(r"(?:[\w]+-)?setup") and re.match(
+            r"^\s*(?:maak|create|erstelle)\s+"
+            r"(?:een|a|an|ein(?:e|en|er|es)?)\s+"
+            r"(?:nieuwe?|new|neu(?:e|en|er|es)?)\s+"
+            r"(?:[a-z0-9]+/[a-z0-9]+\s+)?smart\s+dca[-\s]*setup\b",
+            text,
+        ):
+            return "create_setup"
         # A newly requested setup is the parent of the strategy in one plan
         # draft. Route the whole request through create_setup, which owns both
         # objects; create_strategy only attaches to an already saved setup.
@@ -691,7 +826,7 @@ class FinnV2OperationClassificationService:
         # In "maak een bot voor een strategie" the strategy is the existing
         # parent, not the object being created. Match the direct object before
         # the broader parent-before-strategy heuristic below.
-        if re.search(
+        if not target_negated(r"bot(?:configuratie)?") and re.search(
             r"^\s*(?:maak|create|erstelle)\s+(?:(?:een|a|an|ein(?:e|en|er|es)?)\s+)?"
             r"(?:(?:nieuwe?|new|neu(?:e|en|er|es)?|handmatig(?:e)?|manual|paper)[-\s]+){0,3}"
             r"bot(?:configuratie)?\b",
@@ -712,7 +847,7 @@ class FinnV2OperationClassificationService:
         # The setup can be a named parent rather than the requested object.
         # Allow that parent phrase before an indefinite strategy target,
         # without promoting a bare mention of an existing strategy to CREATE.
-        if re.search(
+        if not target_negated(r"(?:strategie|strategy)") and re.search(
             r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b"
             r"[^.!?]{0,160}\b(?:een|a|an|ein(?:e|en|er|es)?)\s+"
             r"(?:(?:tweede|nieuwe|andere|second|new|another|zweite|neue)\s+)?"
@@ -720,13 +855,22 @@ class FinnV2OperationClassificationService:
             text,
         ):
             return "create_strategy"
+        # The direct object of "maak een ..." outranks references in later
+        # restrictions, such as "laat mijn bot ongemoeid" in the same clause.
+        direct_object = FinnV2OperationClassificationService._direct_create_object(text)
+        if direct_object:
+            return direct_object
         create_target_patterns = (
-            ("create_bot", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
-            ("create_strategy", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
-            ("create_setup", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\bsetup\b"),
+            ("create_bot", r"(?:bot(?:configuratie)?|automation)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:bot(?:configuratie)?|automation)\b"),
+            ("create_strategy", r"(?:strategie|strategy)", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:strategie|strategy)\b"),
+            ("create_setup", r"(?:[\w]+-)?setup", r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b.{0,48}\b(?:[\w]+-)?setup\b"),
         )
-        for operation_id, pattern in create_target_patterns:
-            if re.search(pattern, text):
+        # Generic proximity matching must stay in the first requested clause.
+        # A later "niet de bestaande bot" or "laat mijn bot ongemoeid" only
+        # names an excluded object; it is never the object of the first maak.
+        first_request_clause = re.split(r"[,;.!?\n]", text, maxsplit=1)[0]
+        for operation_id, target, pattern in create_target_patterns:
+            if not target_negated(target) and re.search(pattern, first_request_clause):
                 return operation_id
         if re.search(
             r"\b(?:maak|create|erstelle)\s+(?:eerst\s+)?(?:alleen\s+)?"
