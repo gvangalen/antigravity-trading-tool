@@ -255,6 +255,26 @@ def _saved_curve_hypothetical_request(message: str) -> re.Match[str] | None:
     return requested
 
 
+def _bounded_saved_hypothetical_request(message: str, pair: str) -> re.Match[str] | None:
+    """Accept one complete named-plan question; do not ignore later corrections."""
+    if pair.count("/") != 1:
+        return None
+    return re.fullmatch(
+        r"\s*Lees\s+(?:alleen\s+)?mijn\s+opgeslagen\s+"
+        + re.escape(pair) +
+        r"\s+Smart[\s-]?DCA-(?:setup|plan)\s*[‘“'\"](?P<name>[^’”'\"]+)[’”'\"]\s*"
+        r"(?:(?:en\s+gekoppelde\s+strategie|terug)\.\s*)?"
+        r"(?:Welke\s+scorestaffels,\s*basisbedrag\s+en\s+hypothetische\s+"
+        r"Paper-bedragen\s+zijn\s+opgeslagen\?\s*)?"
+        r"Welke\s+(?:band|scorestaffel)\s+geldt\s+bij\s+benchmarkscore\s+"
+        r"(?P<score>\d{1,3}(?:[.,]\d+)?)\?\s*"
+        r"(?:Is\s+er\s+een\s+vaste\s+koopdag\s+opgeslagen\?\s*)?"
+        r"(?:(?:Geen\s+voorstel,\s*bot\s+of\s+order;\s*wijzig\s+niets|"
+        r"Geen\s+voorstel\s+of\s+order)\.\s*)?",
+        message, re.I,
+    )
+
+
 def _saved_curve_hypothetical_answer(
     tool_trace: tuple[dict[str, Any], ...], *, message: str, pair: str,
     selected_setup_name: str | None,
@@ -263,14 +283,8 @@ def _saved_curve_hypothetical_answer(
     requested = _saved_curve_hypothetical_request(message)
     if requested is None:
         return None
-    named_target = re.search(
-        r"\bsmart[\s-]?dca[\s-]?(?:setup|plan)\s*[‘“'\"]([^’”'\"]+)[’”'\"]",
-        message, re.I,
-    )
+    named_target = _bounded_saved_hypothetical_request(message, pair)
     if named_target is None:
-        return None
-    other_text = message[:named_target.start()] + " " + message[named_target.end():]
-    if re.search(r"\b(?:setup|plan|gebruik|bedoel|kies|neem|selecteer|pak)\b", other_text, re.I):
         return None
     if not saved_smart_dca_identity_matched(
         tool_trace, message=message, pair=pair, selected_setup_name=selected_setup_name,
@@ -293,7 +307,7 @@ def _saved_curve_hypothetical_answer(
         return None
     setup = rows["read_active_setup"]["data"]
     strategy = rows["read_linked_strategy"]["data"]
-    if named_target.group(1).strip().casefold() != str(setup.get("name") or "").strip().casefold():
+    if named_target.group("name").strip().casefold() != str(setup.get("name") or "").strip().casefold():
         return None
     question_without_name = re.sub(
         re.escape(str(setup.get("name") or "")), " ", message, count=1, flags=re.I,

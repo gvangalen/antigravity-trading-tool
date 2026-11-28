@@ -158,6 +158,7 @@ def test_saved_hypothetical_rejects_partial_names_and_conflicting_strategy_asset
         "Gebruik alleen mijn setup Test Smart BTC Extra.",
         "Gebruik in plaats daarvan setup Test Smart BTC Extra.",
         "Gebruik in plaats daarvan Test Smart BTC Extra.",
+        "Correctie: Test Smart BTC Extra.",
     ):
         variant = ("Lees mijn opgeslagen BTC/USDT Smart DCA-setup ‘Test Smart BTC’ terug. "
                    f"{correction} Welke scorestaffel geldt bij benchmarkscore 72?")
