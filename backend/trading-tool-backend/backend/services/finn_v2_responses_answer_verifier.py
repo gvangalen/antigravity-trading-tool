@@ -3319,7 +3319,6 @@ class FinnResponsesAnswerVerifier:
             bound = bool(
                 call.get("name") == "get_active_plan_and_strategy"
                 and re.search(r"\bsmart[\s-]?dca\b", message, re.I)
-                and re.search(r"\bstaffel\w*\b", message, re.I)
                 and re.search(r"\bzojuist opgeslagen\b", message, re.I)
                 and type(bound_selector.get("setup_id")) is int
                 and bound_selector["setup_id"] > 0

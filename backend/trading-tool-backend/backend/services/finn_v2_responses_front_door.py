@@ -213,7 +213,7 @@ def _recent_smart_dca_review_target(
     """Bind the immediate review to the confirmed owner's saved setup ID."""
     if not (context.get("strict_immediate_action_lineage")
             and re.search(r"\bzojuist opgeslagen\b", message, re.I)
-            and _saved_smart_dca_coach_question(message)):
+            and re.search(r"\bsmart[\s-]?dca\b", message, re.I)):
         return None
     action = dict(context.get("immediate_previous_action_result") or {})
     entity = dict(action.get("canonical_entity") or {})
@@ -4131,9 +4131,19 @@ class FinnResponsesFrontDoor:
             for asset, quote in re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I)
             if asset.upper() in mentioned_assets
         }
-        if (is_read_only_turn and re.search(r"\bzojuist opgeslagen\b", message, re.I)
-                and _saved_smart_dca_coach_question(message)
-                and len(mentioned_pairs) != 1):
+        recent_smart_dca_request = bool(
+            is_read_only_turn and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+            and re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+        )
+        recent_explicit_pairs = {
+            (asset.upper(), quote.upper())
+            for asset, quote in re.findall(
+                r"\b([A-Z]{2,10})\s*(?:/|\bin\b)\s*(EUR|USDT)\b", message, re.I,
+            )
+            if asset.upper() in mentioned_assets
+        }
+        if (recent_smart_dca_request
+                and (len(mentioned_pairs) != 1 or recent_explicit_pairs != mentioned_pairs)):
             # A recent confirmed setup must never fall through to a free
             # model answer just because the pair was written differently.
             # Only the canonical, single-pair form can bind the owner read.
@@ -4153,9 +4163,7 @@ class FinnResponsesFrontDoor:
         )
         if recent_smart_dca_target:
             smart_dca_selected_name = recent_smart_dca_target[1]
-        elif (is_read_only_turn and len(mentioned_pairs) == 1
-              and re.search(r"\bzojuist opgeslagen\b", message, re.I)
-              and _saved_smart_dca_coach_question(message)):
+        elif recent_smart_dca_request:
             pair_text = "/".join(next(iter(mentioned_pairs)))
             return FinnResponsesFrontDoorResult(
                 FinnResponsesResult(
@@ -7148,7 +7156,8 @@ class FinnResponsesFrontDoor:
                     result, text=canonical_answer, model_owned_repair=False,
                     response_id_reusable=False, account_source_projection=True,
                 )
-        if (is_read_only_turn and _saved_smart_dca_coach_question(message)
+        if (is_read_only_turn and (_saved_smart_dca_coach_question(message)
+                                   or recent_smart_dca_request)
                 and len(mentioned_pairs) == 1 and result.answer_kind == "free_text"):
             pair_asset, pair_quote = next(iter(mentioned_pairs))
             dca_answer = render_saved_smart_dca_coach_answer(
