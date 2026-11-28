@@ -423,7 +423,7 @@ def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(m
     named_score[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA Score 50"
     assert "€117" in render_asset_only_smart_dca_hypothetical_answer(
         named_score,
-        message="Lees mijn ETH Smart DCA Score 50. Wat gebeurt bij benchmarkscore 72?",
+        message="Lees mijn opgeslagen ETH Smart DCA Score 50 terug. Wat gebeurt bij benchmarkscore 72?",
     )
     wrong_asset = deepcopy(trace)
     wrong_asset[0]["result"]["results"][0]["data"]["symbol"] = "BTC"
@@ -449,7 +449,14 @@ def test_asset_only_hypothetical_replaces_model_text_with_verified_calculation(m
     mixed_name[0]["result"]["results"][0]["data"]["symbol"] = "BTC"
     assert render_asset_only_smart_dca_hypothetical_answer(
         mixed_name,
-        message="Lees mijn ETH Smart DCA BTC voor ETH; bereken benchmarkscore 72.",
+        message="Lees mijn opgeslagen ETH Smart DCA BTC terug voor ETH; bereken benchmarkscore 72.",
+    ) is None
+    short_name = deepcopy(trace)
+    short_name[0]["result"]["results"][0]["data"]["name"] = "ETH Smart DCA 1"
+    assert render_asset_only_smart_dca_hypothetical_answer(
+        short_name,
+        message="Lees mijn opgeslagen setup ‘ETH Smart DCA 1 Extra’ terug. "
+                "Wat is het geplande bedrag bij benchmarkscore 72?",
     ) is None
     assert "hypothetical benchmark score" in render_asset_only_smart_dca_hypothetical_answer(
         trace, message=question, locale="en",

@@ -67,10 +67,16 @@ def render_asset_only_smart_dca_hypothetical_answer(
         return None
     setup, strategy = setups[0], strategies[0]
     name = setup.get("name")
+    requested_name_match = re.search(
+        r"\bmijn\s+opgeslagen\s+(?:setup\s+)?(.+?)\s+terug\b",
+        message, re.I,
+    )
+    requested_name = (requested_name_match.group(1).strip(" \"'‘’“”")
+                      if requested_name_match else "")
     if (type(setup.get("setup_id")) is not int or setup["setup_id"] <= 0
             or strategy.get("setup_id") != setup["setup_id"]
             or not isinstance(name, str) or not name.strip()
-            or not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", message, re.I)
+            or requested_name.casefold() != name.strip().casefold()
             or str(setup.get("setup_type") or "").lower() != "dca"
             or strategy.get("dca_amount_mode") != "score_bands"
             or strategy.get("score_source") != "benchmark_score"):
