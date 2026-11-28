@@ -495,6 +495,12 @@ def _explicit_create_operation_request(message: str) -> str | None:
     object is not that slot's answer. Questions and negated requests stay in
     the ordinary conversation path.
     """
+    if re.search(
+        r"\b(?:bot(?:configuratie)?|(?:[\w]+-)?setup|strategie|strategy)\s+"
+        r"(?:niet\s+aan|not\s+create)\b",
+        message, re.I,
+    ):
+        return None
     manual_plan_request = bool(re.search(
         r"\b(?:handmatig(?:e)?|manual|manuell(?:e|er|es)?)\b"
         r"[^.!?\n]{0,90}\b(?:trade(?:voorstel|plan)?|trading[ -]?plan|orderplan)\b",

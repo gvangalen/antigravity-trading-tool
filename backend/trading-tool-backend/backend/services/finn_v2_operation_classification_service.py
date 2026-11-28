@@ -134,8 +134,9 @@ class FinnV2OperationClassificationService:
             r"^\s*(?:maak|create|erstelle)\s+(?:alsjeblieft\s+)?"
             r"(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"
             r"(?:[\w-]+\s+){0,2}(?:bot(?:configuratie)?|setup|strategie|strategy)\b"
-            r"|^\s*(?:maak|create|erstelle)\b[^.!?]{0,120}"
-            r"\b(?:[\w]+-)?setup\s+(?:niet\s+aan|not\s+create)\b",
+            r"|^\s*(?:maak|create|erstelle)\b[^.!?;]{0,120}"
+            r"\b(?:bot(?:configuratie)?|(?:[\w]+-)?setup|strategie|strategy)\s+"
+            r"(?:niet\s+aan|not\s+create)\b",
             message, re.I,
         ):
             contract = self.registry.require_supported("clarify_request")
@@ -639,8 +640,9 @@ class FinnV2OperationClassificationService:
         text = str(message or "").casefold()
         def target_negated(target: str) -> bool:
             return bool(re.search(
-                rf"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\b"
-                rf"[^.!?;]{{0,28}}\b(?:{target})\b"
+                rf"\b(?:geen|niet|no|not|kein(?:e|en|er|es)?)\s+"
+                rf"(?:(?:een|nieuwe?|new|neu(?:e|en|er|es)?|paper|smart|dca)\s+){{0,3}}"
+                rf"(?:[a-z0-9]+/[a-z0-9]+\s+)?\b(?:{target})\b"
                 rf"|\b(?:{target})\b[^.!?;]{{0,16}}"
                 rf"\b(?:niet\s+aan|not\s+create|nicht\s+anlegen)\b",
                 text,
@@ -726,7 +728,7 @@ class FinnV2OperationClassificationService:
         # In "maak een bot voor een strategie" the strategy is the existing
         # parent, not the object being created. Match the direct object before
         # the broader parent-before-strategy heuristic below.
-        if re.search(
+        if not target_negated(r"bot(?:configuratie)?") and re.search(
             r"^\s*(?:maak|create|erstelle)\s+(?:(?:een|a|an|ein(?:e|en|er|es)?)\s+)?"
             r"(?:(?:nieuwe?|new|neu(?:e|en|er|es)?|handmatig(?:e)?|manual|paper)[-\s]+){0,3}"
             r"bot(?:configuratie)?\b",
@@ -747,7 +749,7 @@ class FinnV2OperationClassificationService:
         # The setup can be a named parent rather than the requested object.
         # Allow that parent phrase before an indefinite strategy target,
         # without promoting a bare mention of an existing strategy to CREATE.
-        if re.search(
+        if not target_negated(r"(?:strategie|strategy)") and re.search(
             r"\b(?:maak|aanmaken|cre(?:ate|eer)|erstelle|erstellen|lege\s+an)\b"
             r"[^.!?]{0,160}\b(?:een|a|an|ein(?:e|en|er|es)?)\s+"
             r"(?:(?:tweede|nieuwe|andere|second|new|another|zweite|neue)\s+)?"
