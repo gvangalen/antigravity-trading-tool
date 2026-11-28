@@ -3596,6 +3596,7 @@
       "frequencyDaily": "Dagelijks",
       "frequencyWeekly": "Wekelijks",
       "frequencyMonthly": "Maandelijks",
+      "benchmarkNoFixedDay": "Deze Smart DCA koopt op basis van de benchmarkscore, maximaal één keer per gekozen periode. Er is geen vaste koopdag.",
       "dayMonday": "Maandag",
       "dayTuesday": "Dinsdag",
       "dayWednesday": "Woensdag",

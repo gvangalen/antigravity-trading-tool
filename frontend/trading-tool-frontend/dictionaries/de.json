@@ -3613,6 +3613,7 @@
       "frequencyDaily": "Daily",
       "frequencyWeekly": "Weekly",
       "frequencyMonthly": "Monthly",
+      "benchmarkNoFixedDay": "Dieser Smart DCA kauft anhand des Benchmark-Scores, höchstens einmal pro gewähltem Zeitraum. Es gibt keinen festen Kauftag.",
       "dayMonday": "Monday",
       "dayTuesday": "Tuesday",
       "dayWednesday": "Wednesday",

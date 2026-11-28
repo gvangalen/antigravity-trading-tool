@@ -28,6 +28,16 @@ test("existing and newly saved Friday plans initialize the editor on Friday", ()
   assert.equal(initialSetupFormState().dcaDay, "monday");
 });
 
+test("score-triggered Smart DCA keeps its period without inventing a buying weekday", () => {
+  const form = initialSetupFormState({
+    name: "BTC Smart DCA", symbol: "BTC", setup_type: "dca",
+    dca_frequency: "weekly", dca_trigger_mode: "benchmark", dca_day: null,
+  });
+  assert.equal(form.dcaFrequency, "weekly");
+  assert.equal(form.dcaTriggerMode, "benchmark");
+  assert.equal(form.dcaDay, null);
+});
+
 test("setup rationale loads into the editor without changing plan fields", () => {
   const form = initialSetupFormState({
     name: "BTC pullback", symbol: "BTC", setup_type: "trade",
