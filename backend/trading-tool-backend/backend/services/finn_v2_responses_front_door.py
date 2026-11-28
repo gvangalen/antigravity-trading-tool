@@ -207,6 +207,32 @@ def _saved_smart_dca_coach_question(message: str) -> bool:
     )
 
 
+def _recent_smart_dca_review_target(
+    context: dict, *, message: str, user_id: int, pair: str,
+) -> tuple[int, str] | None:
+    """Bind the immediate review to the confirmed owner's saved setup ID."""
+    if not (context.get("strict_immediate_action_lineage")
+            and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+            and _saved_smart_dca_coach_question(message)):
+        return None
+    action = dict(context.get("immediate_previous_action_result") or {})
+    entity = dict(action.get("canonical_entity") or {})
+    entity_id = action.get("entity_id")
+    if (action.get("operation_id") != "create_setup"
+            or action.get("owner_user_id") != user_id
+            or action.get("result_status") != "succeeded"
+            or not isinstance(entity_id, str) or not entity_id.isdigit()
+            or int(entity_id) <= 0 or entity.get("id") != int(entity_id)
+            or entity.get("setup_type") != "dca"
+            or entity.get("dca_trigger_mode") != "benchmark"
+            or type(entity.get("strategy_id")) is not int
+            or entity["strategy_id"] <= 0
+            or not isinstance(entity.get("name"), str) or not entity["name"].strip()
+            or f"{str(entity.get('symbol') or '').upper()}/{str(entity.get('quote_currency') or '').upper()}" != pair):
+        return None
+    return int(entity_id), entity["name"]
+
+
 def _coaching_plan_for_question(
     message: str, previous_response: Mapping[str, Any] | None, *,
     named_asset_count: int, read_only: bool,
@@ -4105,6 +4131,14 @@ class FinnResponsesFrontDoor:
             for asset, quote in re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I)
             if asset.upper() in mentioned_assets
         }
+        recent_smart_dca_target = (
+            _recent_smart_dca_review_target(
+                conversation_context, message=message, user_id=self.user_id,
+                pair="/".join(next(iter(mentioned_pairs))),
+            ) if is_read_only_turn and len(mentioned_pairs) == 1 else None
+        )
+        if recent_smart_dca_target:
+            smart_dca_selected_name = recent_smart_dca_target[1]
         # A conversion reference is not the requested instrument. Preserve
         # the named asset's own dated quote even if the FX pair is not in the
         # tradable asset catalog; the conversion may remain unavailable.
@@ -5557,6 +5591,13 @@ class FinnResponsesFrontDoor:
                     if chosen_environment:
                         portfolio_inputs["environment"] = chosen_environment
                     call = replace(call, inputs=portfolio_inputs)
+                if (recent_smart_dca_target and call.name == "get_active_plan_and_strategy"
+                        and call.operation_id is None and not pending_operation):
+                    asset, quote = next(iter(mentioned_pairs))
+                    call = replace(call, inputs={
+                        "setup_id": recent_smart_dca_target[0],
+                        "asset": asset, "quote_currency": quote,
+                    })
                 if call.name == "get_current_asset_scores" and mentioned_assets and len(score_scopes) > 1:
                     score_reads = [await self.reads(replace(
                         call, inputs={
@@ -7086,6 +7127,7 @@ class FinnResponsesFrontDoor:
                 result = replace(
                     result, text=dca_answer,
                     answer_kind=("smart_dca_resumed_factual_source" if smart_dca_resumed
+                                 else "smart_dca_recent_factual_source" if recent_smart_dca_target
                                  else "factual_source"),
                     verification_message=smart_dca_original if smart_dca_resumed else None,
                     model_owned_repair=False, response_id_reusable=False,

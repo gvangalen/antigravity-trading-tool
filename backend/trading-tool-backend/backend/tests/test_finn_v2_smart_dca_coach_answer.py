@@ -56,7 +56,8 @@ def test_saved_curve_uses_exact_band_eur_and_user_zone():
     assert "2026-11-23 23:00 CET" in answer
     assert "geen bot gekoppeld" in answer
     assert "geen kooporder" in answer
-    assert "Wil je dat ik voor BTC/USDT een Paper-botvoorstel" in answer
+    assert "Volgende stap: kies een budget en risicogrens" in answer
+    assert "vóór kas- en risicocontrole" in answer
     assert "oversold RSI" not in answer
     assert "100 USDT" not in answer
     la = render_saved_smart_dca_coach_answer(
@@ -66,19 +67,138 @@ def test_saved_curve_uses_exact_band_eur_and_user_zone():
 
 
 def test_confirmed_smart_dca_followup_reaches_named_read_route():
-    from backend.services.finn_v2_responses_front_door import _saved_smart_dca_coach_question
-    prompt = ("Lees mijn opgeslagen Smart DCA ‘Test Smart BTC’ voor BTC/USDT en de "
+    from backend.services.finn_v2_responses_front_door import (
+        _recent_smart_dca_review_target, _saved_smart_dca_coach_question,
+    )
+    prompt = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de "
               "laatste beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit "
               "mijn opgeslagen staffel met scorebanden, en waarom? Noem het bronmoment "
               "kort. Plaats geen order en wijzig niets.")
     assert _saved_smart_dca_coach_question(prompt)
-    assert saved_smart_dca_identity_matched(_trace(), message=prompt, pair="BTC/USDT")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Vergelijking ETH/EUR",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC",
+                                        "quote_currency": "USDT"}}}
+    assert _recent_smart_dca_review_target(
+        context, message=prompt, user_id=7, pair="BTC/USDT",
+    ) == (13, "Vergelijking ETH/EUR")
+    assert _recent_smart_dca_review_target(
+        context, message=prompt, user_id=8, pair="BTC/USDT",
+    ) is None
+    assert _recent_smart_dca_review_target(
+        context, message=prompt, user_id=7, pair="BTC/EUR",
+    ) is None
+    assert _recent_smart_dca_review_target(
+        {**context, "strict_immediate_action_lineage": False},
+        message=prompt, user_id=7, pair="BTC/USDT",
+    ) is None
+    assert "ETH/EUR" not in prompt
+    assert saved_smart_dca_identity_matched(
+        _trace(), message=prompt, pair="BTC/USDT",
+        selected_setup_name="Test Smart BTC",
+    )
     answer = render_saved_smart_dca_coach_answer(
         _trace(), message=prompt, pair="BTC/USDT", locale="nl-NL",
-        user_time_zone="Europe/Amsterdam",
+        user_time_zone="Europe/Amsterdam", selected_setup_name="Test Smart BTC",
     )
     assert "€100" in answer
-    assert "Paper-botvoorstel" in answer
+    assert "afzonderlijk voorstel" in answer
+
+
+def test_recent_smart_dca_read_uses_confirmed_identity_not_asset_like_setup_name(monkeypatch):
+    trace = deepcopy(_trace())
+    trace[0]["arguments"] = {"setup_id": 13, "asset": "BTC", "quote_currency": "USDT"}
+    trace[0]["result"]["results"][0]["data"]["name"] = "Vergelijking ETH/EUR"
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
+                "beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit mijn "
+                "opgeslagen staffel met scorebanden, en waarom? Plaats geen order en wijzig niets.")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Vergelijking ETH/EUR",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="Niet gecontroleerd", response_id="model", tool_trace=trace,
+        answer_kind="free_text", model_led_coach=True,
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-recent", model_led_coach=True)
+    result = asyncio.run(front.run(
+        message=question, instructions="", conversation_context=context,
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert result.response.answer_kind == "smart_dca_recent_factual_source"
+    assert "BTC/USDT" in result.response.text
+    assert "€100" in result.response.text
+    assert "ETH/EUR" not in question
+    checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=result.response, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert checked.status == "completed"
+    tampered = deepcopy(result.response)
+    from dataclasses import replace
+    wrong_trace = deepcopy(trace)
+    wrong_trace[0]["arguments"]["setup_id"] = 14
+    tampered = replace(tampered, tool_trace=tuple(wrong_trace))
+    rejected = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message=question, result=tampered, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert rejected.reason == "smart_dca_recent_source_mismatch"
+
+
+def test_recent_smart_dca_tool_call_binds_confirmed_setup_id(monkeypatch):
+    trace = deepcopy(_trace())
+    trace[0]["result"]["results"][0]["data"]["name"] = "Vergelijking ETH/EUR"
+    seen = []
+
+    async def read(call):
+        seen.append(call)
+        return trace[0]["result"]
+
+    async def loop_run(self, **_kwargs):
+        call = self.catalog.validate("get_active_plan_and_strategy", {"asset": "BTC"})
+        result = await self.executor(call)
+        return FinnResponsesResult(
+            text="Niet gecontroleerd", response_id="model",
+            tool_trace=({"name": call.name, "arguments": seen[-1].inputs,
+                         "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="smart-dca-bound-read", model_led_coach=True)
+    front.reads = read
+    question = ("Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT en de laatste "
+                "benchmarkscore. Welk Paper-bedrag volgt uit mijn opgeslagen staffel "
+                "met scorebanden? Plaats geen order en wijzig niets.")
+    context = {"strict_immediate_action_lineage": True,
+               "immediate_previous_action_result": {
+                   "operation_id": "create_setup", "owner_user_id": 7,
+                   "result_status": "succeeded", "entity_id": "13",
+                   "canonical_entity": {"id": 13, "name": "Vergelijking ETH/EUR",
+                                        "setup_type": "dca", "dca_trigger_mode": "benchmark",
+                                        "strategy_id": 19, "symbol": "BTC", "quote_currency": "USDT"}}}
+    answer = asyncio.run(front.run(
+        message=question, instructions="", conversation_context=context,
+        verified_asset="BTC", workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert len(seen) == 1
+    assert seen[0].inputs == {"setup_id": 13, "asset": "BTC", "quote_currency": "USDT"}
+    assert answer.response.answer_kind == "smart_dca_recent_factual_source"
 
 
 def test_named_curve_read_distinguishes_generic_bot_question_from_strategy_name(monkeypatch):

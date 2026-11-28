@@ -3305,6 +3305,40 @@ class FinnResponsesAnswerVerifier:
                     "smart_dca_resumed_source_mismatch", evidence,
                 )
             return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
+        if result.answer_kind == "smart_dca_recent_factual_source":
+            from backend.services.finn_v2_smart_dca_coach_answer import render_saved_smart_dca_coach_answer
+            pair = requested_catalog_trading_pair(message)
+            calls = result.tool_trace
+            call = calls[0] if len(calls) == 1 and isinstance(calls[0], dict) else {}
+            arguments = dict(call.get("arguments") or {})
+            setup_rows = [item.get("data") for item in (call.get("result") or {}).get("results") or []
+                          if isinstance(item, dict) and item.get("scope") == "read_active_setup"
+                          and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
+            setup = setup_rows[0] if len(setup_rows) == 1 else {}
+            selected_pair = f"{pair[0]}/{pair[1]}" if pair else ""
+            bound = bool(
+                call.get("name") == "get_active_plan_and_strategy"
+                and re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+                and re.search(r"\bstaffel\w*\b", message, re.I)
+                and re.search(r"\bzojuist opgeslagen\b", message, re.I)
+                and type(arguments.get("setup_id")) is int
+                and arguments["setup_id"] > 0
+                and arguments.get("setup_id") == setup.get("setup_id")
+                and arguments.get("asset") == (pair[0] if pair else None)
+                and arguments.get("quote_currency") == (pair[1] if pair else None)
+                and str(setup.get("pair") or "").upper() == selected_pair
+                and isinstance(setup.get("name"), str) and setup["name"].strip()
+            )
+            expected = (render_saved_smart_dca_coach_answer(
+                calls, message=message, pair=selected_pair, locale=locale or "nl",
+                user_time_zone=user_time_zone, selected_setup_name=setup["name"],
+            ) if bound else None)
+            if expected is None or expected != result.text:
+                return FinnResponsesVerifiedAnswer(
+                    "unavailable", self._fallback_copy("responses_evidence_not_verified", message=message, locale=locale),
+                    "smart_dca_recent_source_mismatch", evidence,
+                )
+            return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
         if result.answer_kind == "factual_source":
             calls = result.tool_trace
             if result.response_id.startswith("bot-hold-quote-coach-"):

@@ -255,18 +255,19 @@ def render_saved_smart_dca_coach_answer(
         "oversold extra wilt inzetten, kunnen we daarvoor apart een scoregrens en maximum bepalen. "
         if re.search(r"\boversold\b", message, re.I) else ""
     )
-    next_question = (
-        f" Wil je dat ik voor {pair.upper()} een Paper-botvoorstel bij deze staffel voorbereid?"
+    next_step = (
+        " Volgende stap: kies een budget en risicogrens als je deze staffel eerst met "
+        "een Paper-bot wilt testen; dan kan ik een afzonderlijk voorstel voorbereiden."
         if "geen bot gekoppeld" in bot_text else
-        f" Wil je dat ik de laatste Paper-botbeslissing voor {pair.upper()} naast deze regels leg?"
+        f" Volgende stap: vergelijk de opgeslagen botvoorwaarden voor {pair.upper()} met deze staffel."
     )
     return (
         f"Voor je Smart DCA {setup_name} op {pair.upper()} is de laatste benchmarkscore "
         f"{_display(current)}/100 (rapport {score_day}; bron {source}). "
         f"Dat valt in jouw scoreband {range_text}: {_display(percent)}% van je "
-        f"basisbedrag van €{_display(base, money=True)}. Het berekende Paper-bedrag "
-        f"is €{_display(amount, money=True)} voor een toegestane aankoop. "
+        f"basisbedrag van €{_display(base, money=True)}. De staffel rekent "
+        f"hypothetisch €{_display(amount, money=True)} voor Paper, vóór kas- en risicocontrole. "
         f"{hypothetical_text}{curve_direction}{oversold_note}"
         f"De koopfrequentie en risicogrenzen van je plan blijven gelden; dit is geen kooporder. "
-        f"{bot_text}{next_question}"
+        f"{bot_text}{next_step}"
     )

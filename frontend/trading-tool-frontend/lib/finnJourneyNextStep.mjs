@@ -21,12 +21,11 @@ export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale
     if (language === 'nl' && operationId === 'create_setup' && savedEntity?.setup_type === 'dca' &&
         savedEntity?.dca_trigger_mode === 'benchmark' &&
         savedEntity?.id === setupId && savedEntity?.name === nextStep.setup_name) {
-      const setupName = savedEntity.name;
       return {
         question: `Je Smart DCA voor ${pair} is opgeslagen. Wil je zien welk Paper-bedrag de laatste score volgens jouw koopstaffel oplevert?`,
         choices: [{
           label: 'Bekijk mijn koopstaffel',
-          reply: `Lees mijn opgeslagen Smart DCA ‘${setupName}’ voor ${pair} en de laatste beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit mijn opgeslagen staffel met scorebanden, en waarom? Noem het bronmoment kort. Plaats geen order en wijzig niets.`,
+          reply: `Lees mijn zojuist opgeslagen Smart DCA voor ${pair} en de laatste beschikbare benchmarkscore opnieuw. Welk Paper-bedrag volgt uit mijn opgeslagen staffel met scorebanden, en waarom? Noem het bronmoment kort. Plaats geen order en wijzig niets.`,
         }],
       };
     }
