@@ -4,6 +4,32 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
+
+Phase: `BUILD_LOCAL_VERIFIED_CI_PENDING`. Productbranch
+`codex/finn-trader-discovery-contract-20261129` in
+[PR #1447](https://github.com/gvangalen/antigravity-trading-tool/pull/1447).
+
+FINN kan na gerichte profielvragen een traderprofiel ter bevestiging voorstellen
+en pas na expliciete bevestiging opslaan. Een vervolgactie leest het opgeslagen
+profiel, vergelijkt gewone DCA, Smart DCA en handmatig handelen met de doelen
+en ervaring van de gebruiker en vraagt naar de eerstvolgende ontbrekende keuze.
+Een profielvoorkeur wordt geen actieve handelsregel. De Smart DCA-brongrens
+herkent deze oriëntatievraag niet meer als een vraag naar een opgeslagen
+koopstaffel.
+
+De geïsoleerde lokale FastAPI/Celery/PostgreSQL/Redis-matrix op de kandidaat
+was **18/18 PASS** (artifact SHA-256
+`24d9f8af8fabf6e94769bcef8b7f24ef347f508024e1d4115945d786259c1b6e`):
+bevestigde profielopslag, ownercontrole, veilige replay en polling/SSE-pariteit.
+Geen productieverbinding, brokerorder, Live-call of Live-bot. De echte-provider
+selectie was **20/20** ontwikkeling en **109/109** regressie, zonder provider-,
+schema-, timeout-, parse- of validatiefout. De lokale post-confirm API-proef
+eindigde met een gelezen profiel en één concrete vervolgvraag, zonder
+Smart DCA-bronfout of handelsvoorstel. De volledige backend-suite had
+**5.792 passed, 8 skipped**, 47 waarschuwingen. PR-CI loopt nog; er is nog
+geen live of onafhankelijke QA-acceptatie.
+
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
 Phase: `QA_SCOPED_ACCEPTED`. Productbranch
