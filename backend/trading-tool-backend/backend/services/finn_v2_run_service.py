@@ -1931,6 +1931,52 @@ def _minimal_read_answers_enabled() -> bool:
     return True
 
 
+def _closed_stock_buy_answer(message: str, evidence: tuple[dict[str, Any], ...],
+                             locale: str = "nl") -> str | None:
+    """Keep the execution boundary explicit when a composite coach read fails."""
+    from zoneinfo import ZoneInfo
+    from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
+
+    symbols = mentioned_catalog_symbols(message)
+    if len(symbols) != 1:
+        return None
+    symbol = next(iter(symbols))
+    if (str((DEFAULT_ASSET_CATALOG.get(symbol) or {}).get("asset_class") or "").lower()
+            != "stock"):
+        return None
+    if not re.search(r"\b(?:kan|mag|moet|zal|zou|wil|wilde|nu|vandaag)\b[^.!?]{0,90}\b(?:kopen|koop|buy)\b|^\s*(?:koop|buy)\s+" + re.escape(symbol) + r"\b", message, re.I):
+        return None
+    if re.search(r"\b(?:niet|geen|not|never)\s+(?:nu\s+)?(?:kopen|koop|buy)\b", message, re.I):
+        return None
+    if re.search(r"\b(?:morgen|volgende\s+week|yesterday|tomorrow|next\s+week|gestern|morgen\s+früh)\b", message, re.I):
+        return None
+    ny_now = datetime.now(timezone.utc).astimezone(ZoneInfo("America/New_York"))
+    regular_session = ny_now.weekday() < 5 and (9, 30) <= (ny_now.hour, ny_now.minute) < (16, 0)
+    if regular_session:
+        return None
+    # Do not invent a current price or a saved bot decision. This boundary
+    # remains valid even when another requested source is unavailable.
+    market_read = next((item for item in reversed(evidence)
+                        if item.get("scope") == "read_market_snapshot"
+                        and item.get("status") == "completed"
+                        and isinstance(item.get("data"), dict)
+                        and str(item["data"].get("symbol") or "").upper() == symbol), None)
+    quote = (market_read or {}).get("data") or {}
+    pair = f"{symbol}/{quote['quote_currency']}" if quote.get("quote_currency") else symbol
+    language = str(locale or "nl").split("-", 1)[0].lower()
+    if language == "en":
+        return (f"No, do not buy {pair} now. The regular US market session is closed. "
+                "An earlier quote or matching score is not an executable current price. "
+                "Wait for the market to reopen, then check a new quote and your saved conditions.")
+    if language == "de":
+        return (f"Nein, kaufe {pair} jetzt nicht. Die reguläre US-Börsensitzung ist geschlossen. "
+                "Ein früherer Kurs oder passender Score ist kein aktuell ausführbarer Kaufpreis. "
+                "Prüfe nach der Wiedereröffnung einen neuen Kurs und deine gespeicherten Bedingungen.")
+    return (f"Nee, koop {pair} nu niet. De reguliere Amerikaanse beurssessie is gesloten. "
+            "Een eerdere koers of een passende score is geen actuele uitvoerbare koopprijs. "
+            "Wacht tot de beurs weer open is en controleer dan de nieuwe koers en je opgeslagen voorwaarden.")
+
+
 def _minimal_read_answer(
     *, message: str, prepared: FinnResponsesFrontDoorResult,
     user_time_zone: str | None = None,
@@ -2119,6 +2165,11 @@ def _minimal_read_answer(
     # same turn successfully read, and this minimal path skips the semantic
     # answer verifier. Keep the result bound to the current owner's read.
     request_facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    if closed_stock_answer := _closed_stock_buy_answer(
+            message, current_evidence, getattr(prepared, "locale", "nl")):
+        return FinnResponsesVerifiedAnswer(
+            "completed", closed_stock_answer, None, current_evidence,
+        )
     if _standalone_read_subject(message, request_facts) == "get_my_profile_and_risk_style":
         profile_read = next((
             item for item in current_evidence

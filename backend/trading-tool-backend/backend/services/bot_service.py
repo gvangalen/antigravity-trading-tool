@@ -417,6 +417,20 @@ class BotService:
                 "safe_next_step": "Controleer de gekoppelde strategie en setup voordat je een kooporder plaatst.",
             }
 
+        # A manual Paper buy still belongs to its saved calendar plan. The
+        # worker checks this cadence before proposing a DCA buy; the preview
+        # and locked confirmation must apply the same rule.
+        if (str(setup.get("setup_type") or "").lower() == "dca"
+                and setup.get("dca_trigger_mode") != "benchmark"
+                and not dca_due_on_date(
+                    setup, datetime.now(ZoneInfo("Europe/Amsterdam")).date(),
+                )):
+            return {
+                "allowed": False, "status": "dca_not_due", "setup_id": setup_id,
+                "message": "Vandaag is geen geplande koopdag voor deze DCA-setup.",
+                "safe_next_step": "Wacht op de opgeslagen koopdag of pas eerst bewust je plan aan.",
+            }
+
         has_score_conditions = any(
             setup.get(f"{limit}_{component}_score") is not None
             for component in ("benchmark", "market", "macro", "technical")
@@ -2128,7 +2142,9 @@ class BotService:
         if not paper_match["allowed"]:
             return {
                 "ok": False, "blocked": True, "code": ("PAPER_INDICATOR_ACK_REQUIRED"
-                    if paper_match["status"] == "indicator_confirmation_required" else "PAPER_SETUP_MATCH_REQUIRED"),
+                    if paper_match["status"] == "indicator_confirmation_required" else
+                    "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else
+                    "PAPER_SETUP_MATCH_REQUIRED"),
                 "message": paper_match["message"],
                 "safe_next_step": paper_match["safe_next_step"],
                 "setup_match_status": paper_match["status"],
@@ -2325,7 +2341,7 @@ class BotService:
         paper_match = await self._paper_manual_buy_match(user_id, bot, payload)
         if not paper_match["allowed"]:
             raise HTTPException(409, {
-                "code": "PAPER_SETUP_MATCH_REQUIRED",
+                "code": "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else "PAPER_SETUP_MATCH_REQUIRED",
                 "message": paper_match["message"],
                 "safe_next_step": paper_match["safe_next_step"],
                 "setup_match_status": paper_match["status"],
@@ -2406,7 +2422,7 @@ class BotService:
             paper_match = await self._paper_manual_buy_match(user_id, bot, payload)
             if not paper_match["allowed"]:
                 raise HTTPException(409, {
-                    "code": "PAPER_SETUP_MATCH_REQUIRED",
+                    "code": "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else "PAPER_SETUP_MATCH_REQUIRED",
                     "message": paper_match["message"],
                     "safe_next_step": paper_match["safe_next_step"],
                     "setup_match_status": paper_match["status"],

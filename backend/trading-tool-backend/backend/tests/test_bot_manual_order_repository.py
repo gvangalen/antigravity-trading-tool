@@ -19,7 +19,7 @@ def test_paper_order_insert_and_replay_use_canonical_bot_orders_columns():
         connection.execute(text("""
             CREATE TABLE bot_orders (
                 id INTEGER PRIMARY KEY, user_id INTEGER, bot_id INTEGER,
-                decision_id INTEGER, symbol TEXT, side TEXT, order_type TEXT,
+                decision_id INTEGER, symbol TEXT, market_id INTEGER, side TEXT, order_type TEXT,
                 quote_amount_eur NUMERIC, estimated_price_eur NUMERIC,
                 estimated_qty NUMERIC, executed_price_eur NUMERIC,
                 executed_qty NUMERIC, status TEXT, created_at TEXT,
@@ -27,6 +27,8 @@ def test_paper_order_insert_and_replay_use_canonical_bot_orders_columns():
                 execution_environment TEXT, exchange_name TEXT, exchange_order_id TEXT
             )
         """))
+        connection.execute(text("CREATE TABLE bot_configs (id INTEGER, user_id INTEGER, market_id INTEGER)"))
+        connection.execute(text("INSERT INTO bot_configs (id, user_id, market_id) VALUES (9, 7, 43)"))
         connection.execute(text("""
             CREATE UNIQUE INDEX uq_manual_order_owner_key
             ON bot_orders(user_id, idempotency_key)
@@ -58,6 +60,6 @@ def test_paper_order_insert_and_replay_use_canonical_bot_orders_columns():
         assert row["limit_price"] == 100
         assert row["quote_amount_eur"] == 100
         stored = connection.execute(text("""
-            SELECT executed_qty, executed_price_eur, status FROM bot_orders WHERE id=:id
+            SELECT executed_qty, executed_price_eur, status, market_id FROM bot_orders WHERE id=:id
         """), {"id": first[0]}).one()
-        assert tuple(stored) == (0.9975, 100, "filled")
+        assert tuple(stored) == (0.9975, 100, "filled", 43)

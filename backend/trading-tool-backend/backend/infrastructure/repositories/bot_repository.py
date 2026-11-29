@@ -302,12 +302,14 @@ class BotRepository:
     ) -> tuple[int, bool]:
         query = text("""
             INSERT INTO bot_orders (
-                user_id, bot_id, decision_id, symbol, side, order_type,
+                user_id, bot_id, decision_id, symbol, market_id, side, order_type,
                 estimated_qty, estimated_price_eur, quote_amount_eur,
                 executed_qty, executed_price_eur, status, idempotency_key,
                 execution_environment, exchange_name, created_at, updated_at
             )
-            VALUES (:user_id,:bot_id,NULL,:symbol,:side,'market',:quantity,:price,:quote_amount_eur,
+            VALUES (:user_id,:bot_id,NULL,:symbol,
+                    (SELECT market_id FROM bot_configs WHERE id=:bot_id AND user_id=:user_id),
+                    :side,'market',:quantity,:price,:quote_amount_eur,
                     CASE WHEN CAST(:status AS text)='filled' THEN CAST(:quantity AS numeric) ELSE NULL END,
                     CASE WHEN CAST(:status AS text)='filled' THEN CAST(:price AS numeric) ELSE NULL END,
                     :status,:idempotency_key,:execution_environment,:exchange_name,NOW(),NOW())
@@ -1009,6 +1011,32 @@ class BotRepository:
             "user_id": user_id, "limit": limit, "offset": offset,
         })
         return [dict(r._mapping) for r in result.fetchall()]
+
+    async def get_owner_paper_fills(self, user_id: int, *, asset: str | None = None,
+                                    quote_currency: str | None = None,
+                                    bot_id: int | None = None, limit: int = 30) -> List[dict]:
+        """Filter owner, market and fill state before limiting coach evidence."""
+        result = await self.session.execute(text("""
+            SELECT e.id AS execution_id, o.bot_id, b.name AS bot_name,
+                   o.symbol, tm.quote_currency, o.side, e.filled_qty,
+                   o.quote_amount_eur, o.execution_environment, e.status,
+                   e.created_at AS executed_at,
+                   CASE WHEN o.decision_id IS NULL THEN 'manual' ELSE 'decision' END AS source
+            FROM bot_executions e
+            JOIN bot_orders o ON o.id=e.bot_order_id AND o.user_id=e.user_id
+            JOIN bot_configs b ON b.id=o.bot_id AND b.user_id=e.user_id
+            LEFT JOIN trading_markets tm ON tm.id=o.market_id
+            WHERE e.user_id=:user_id AND o.execution_environment='paper'
+              AND e.status='filled'
+              AND (:asset IS NULL OR UPPER(SPLIT_PART(o.symbol, '/', 1))=:asset)
+              AND (:quote_currency IS NULL OR UPPER(tm.quote_currency)=:quote_currency)
+              AND (:bot_id IS NULL OR o.bot_id=:bot_id)
+            ORDER BY e.updated_at DESC, e.id DESC
+            LIMIT :limit
+        """), {"user_id": user_id, "asset": asset.upper() if asset else None,
+               "quote_currency": quote_currency.upper() if quote_currency else None,
+               "bot_id": bot_id, "limit": min(max(limit, 1), 30)})
+        return [dict(row) for row in result.mappings().all()]
 
     async def get_bot_decision(self, user_id: int, decision_id: int) -> bool:
         query = text("""

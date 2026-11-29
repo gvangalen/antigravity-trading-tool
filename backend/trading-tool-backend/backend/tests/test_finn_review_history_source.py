@@ -494,6 +494,19 @@ def test_review_history_separates_owner_bot_decisions_from_closed_trade_evidence
                      "action": "HOLD", "status": "completed", "decision_ts": instant},
                     {"bot_name": "AAPL Paper", "is_live": False, "symbol": "AAPL",
                      "action": "HOLD", "status": "completed", "decision_ts": instant}]
+        async def get_owner_paper_fills(self, user_id, *, asset, quote_currency, bot_id, limit):
+            assert (user_id, asset, quote_currency, bot_id, limit) == (42, "BTC", None, None, 30)
+            return [
+                {"execution_id": 81, "bot_id": 9, "bot_name": "BTC Paper", "symbol": "BTC",
+                 "quote_currency": "EUR",
+                 "side": "buy", "filled_qty": 0.0002, "quote_amount_eur": 10,
+                 "status": "filled", "execution_environment": "paper", "executed_at": instant,
+                 "source": "manual"},
+                {"execution_id": 82, "symbol": "BTC", "status": "filled",
+                 "execution_environment": "live"},
+                {"execution_id": 83, "symbol": "ETH", "status": "filled",
+                 "execution_environment": "paper"},
+            ]
     adapter.repository = LatestDecisions()
     from backend.domain.finn_v2_source_registry import FinnV2InformationSourceRegistry
     adapter.sources = FinnV2InformationSourceRegistry()
@@ -516,6 +529,12 @@ def test_review_history_separates_owner_bot_decisions_from_closed_trade_evidence
     assert result["data"].closed_trade_review_ids == []
     assert len(result["data"].latest_bot_decisions) == 1
     assert result["data"].latest_bot_decisions[0]["decision_at_amsterdam"] == "2026-10-09 14:00:00 CEST"
+    assert result["data"].paper_fills == [{
+        "execution_id": 81, "bot_id": 9, "bot_name": "BTC Paper", "symbol": "BTC",
+        "pair": "BTC/EUR",
+        "side": "buy", "filled_qty": 0.0002, "order_quote_amount_eur": 10,
+        "executed_at": instant.isoformat(), "source": "manual",
+    }]
 
 
 def test_review_history_keeps_newest_bot_decision_when_many_rows_exist():

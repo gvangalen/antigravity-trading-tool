@@ -1,5 +1,16 @@
 import { scoreSourceSnapshot } from './reportSourceSnapshot.mjs';
 
+export function reportV2PositionQuantity(value, locale = 'nl', unknown = 'Onbekend') {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return unknown;
+  const absolute = Math.abs(value);
+  if (absolute > 0 && absolute < 0.00000001) {
+    return `<${new Intl.NumberFormat(locale, { maximumFractionDigits: 8 }).format(0.00000001)}`;
+  }
+  return new Intl.NumberFormat(locale, {
+    maximumFractionDigits: absolute < 1 && absolute !== 0 ? 8 : 2,
+  }).format(value);
+}
+
 export function reportV2Locale(report, browserLocale) {
   const snapshot = scoreSourceSnapshot(report);
   // The report prose is a saved snapshot. Its labels must use that same language
