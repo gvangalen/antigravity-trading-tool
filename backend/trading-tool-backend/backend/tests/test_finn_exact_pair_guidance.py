@@ -105,6 +105,14 @@ def test_unique_verified_watchlist_pair_resolves_setup_quote():
     assert state["input_sources"]["quote_currency"] == "verified_watchlist"
 
 
+def test_euro_investment_amount_does_not_override_unique_usdt_market():
+    state = _proposal_with_watchlist(
+        "Maak een BTC DCA-setup, ik leg €200 per week in euro in.", ["USDT"]
+    )
+    assert state["collected_inputs"]["quote_currency"] == "USDT"
+    assert state["input_sources"]["quote_currency"] == "verified_watchlist"
+
+
 def test_ambiguous_watchlist_does_not_choose_pair_and_explicit_choice_wins():
     ambiguous = _proposal_with_watchlist("Maak een BTC DCA-setup", ["EUR", "USDT"])
     assert "quote_currency" not in ambiguous["collected_inputs"]

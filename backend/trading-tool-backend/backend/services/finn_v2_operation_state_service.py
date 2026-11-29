@@ -1366,8 +1366,7 @@ class FinnV2OperationStateService:
                 values["symbol"], values["quote_currency"] = pair
             elif market_variant := re.search(
                 r"\b(?:euro|eur|usdt|tether)(?:[ -]?(?:variant|paar|pair|notering))\b|"
-                r"\b(?:variant|paar|pair|notering)\s+(?:in\s+)?(?:euro|eur|usdt|tether)\b|"
-                r"\b(?:in|tegen)\s+(?:euro|eur|usdt|tether)\b",
+                r"\b(?:variant|paar|pair|notering)\s+(?:in\s+)?(?:euro|eur|usdt|tether)\b",
                 text, re.IGNORECASE,
             ):
                 # A named market variant is an explicit quote choice even if
