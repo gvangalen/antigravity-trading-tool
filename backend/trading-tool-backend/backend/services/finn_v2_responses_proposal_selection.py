@@ -394,6 +394,14 @@ class FinnResponsesProposalSelection:
             # A generated label is not an explicitly supplied user name.
             inputs.pop("name")
         verified_watchlist_quote = None
+        prior_pair = dict(context.get("last_setup_pair_choice") or {})
+        prior_explicit_quote = (
+            str(prior_pair.get("quote_currency") or "").upper()
+            if contract.operation_id == "create_setup"
+            and replacement_asset
+            and str(prior_pair.get("symbol") or "").upper() == replacement_asset
+            else None
+        )
         if contract.operation_id == "create_setup" and replacement_asset:
             matching_quotes = {
                 str(row.get("quote_currency") or "").upper()
@@ -423,6 +431,7 @@ class FinnResponsesProposalSelection:
             verified_action_inputs=verified_action_inputs,
             verified_target_inputs=verified_target_inputs,
             verified_watchlist_quote=verified_watchlist_quote,
+            prior_explicit_quote=prior_explicit_quote,
             model_tool_inputs=True,
         )
         inputs = dict(state.collected_inputs)

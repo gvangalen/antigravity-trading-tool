@@ -190,6 +190,7 @@ class FinnV2OperationStateService:
         verified_action_inputs: Optional[Mapping[str, object]] = None,
         verified_target_inputs: Optional[Mapping[str, object]] = None,
         verified_watchlist_quote: Optional[str] = None,
+        prior_explicit_quote: Optional[str] = None,
         model_tool_inputs: bool = False,
     ) -> FinnV2OperationState:
         existing = self._existing_state(contract, conversation_context or {})
@@ -827,6 +828,16 @@ class FinnV2OperationStateService:
                 collected[key] = self._canonical_input(key, value)
                 sources[key] = "default"
                 provenance[key] = {"source": "default", "state_revision": next_revision}
+        if (
+            contract.operation_id == "create_setup"
+            and not collected.get("quote_currency")
+            and str(prior_explicit_quote or "").upper() in {"EUR", "USDT"}
+        ):
+            collected["quote_currency"] = str(prior_explicit_quote).upper()
+            sources["quote_currency"] = "conversation_explicit"
+            provenance["quote_currency"] = {
+                "source": "conversation_explicit", "state_revision": next_revision,
+            }
         if (
             contract.operation_id == "create_setup"
             and not collected.get("quote_currency")

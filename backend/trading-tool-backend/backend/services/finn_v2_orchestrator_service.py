@@ -2045,6 +2045,21 @@ class FinnV2OrchestratorService:
                 "reason_codes": ["guided_operation_cancelled"],
             }
         elif operation_state:
+            collected_inputs = dict(operation_state.get("collected_inputs") or {})
+            input_sources = dict(operation_state.get("input_sources") or {})
+            if (
+                operation_state.get("operation_id") == "create_setup"
+                and input_sources.get("quote_currency") == "explicit"
+                and str(collected_inputs.get("symbol") or "").upper()
+                and str(collected_inputs.get("quote_currency") or "").upper() in {"EUR", "USDT"}
+            ):
+                # A completed draft may cease to be the active guided state.
+                # Retain only the user's explicit market choice for the same
+                # asset in this owner-scoped conversation.
+                context["last_setup_pair_choice"] = {
+                    "symbol": str(collected_inputs["symbol"]).upper(),
+                    "quote_currency": str(collected_inputs["quote_currency"]).upper(),
+                }
             previous_guided = dict(context.get("active_guided_operation") or {})
             if operation_state.get("operation_id") == "create_strategy" and operation_state.get("status") == "collecting":
                 if previous_guided.get("operation_id") == "create_strategy" and previous_guided.get("original_request"):

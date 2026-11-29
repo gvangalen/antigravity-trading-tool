@@ -81,7 +81,7 @@ def test_asset_correction_never_reuses_previous_quote():
     assert "quote_currency" in corrected.missing_required_inputs
 
 
-def _proposal_with_watchlist(message, pairs):
+def _proposal_with_watchlist(message, pairs, *, conversation_context=None):
     call = FinnResponsesToolCatalog().validate(
         "create_dca_plan_proposal",
         {"operation_id": "create_setup", "draft_intent": "new", "inputs": {
@@ -91,7 +91,7 @@ def _proposal_with_watchlist(message, pairs):
         }},
     )
     return FinnResponsesProposalSelection().from_call(
-        call=call, message=message, conversation_context={}, verified_asset="BTC",
+        call=call, message=message, conversation_context=conversation_context or {}, verified_asset="BTC",
         read_context=[{"status": "completed", "results": [{
             "scope": "read_watchlist", "status": "completed",
             "data": {"symbols": [{"symbol": "BTC", "quote_currency": quote} for quote in pairs]},
@@ -110,3 +110,22 @@ def test_ambiguous_watchlist_does_not_choose_pair_and_explicit_choice_wins():
     assert "quote_currency" not in ambiguous["collected_inputs"]
     explicit = _proposal_with_watchlist("Maak een BTC/USDT DCA-setup", ["EUR"])
     assert explicit["collected_inputs"]["quote_currency"] == "USDT"
+
+
+def test_prior_explicit_pair_wins_over_ambiguous_watchlist_in_later_chat_turn():
+    state = _proposal_with_watchlist(
+        "Maak nog een BTC DCA-setup", ["EUR", "USDT"],
+        conversation_context={"last_setup_pair_choice": {
+            "symbol": "BTC", "quote_currency": "EUR",
+        }},
+    )
+    assert state["collected_inputs"]["quote_currency"] == "EUR"
+    assert state["input_sources"]["quote_currency"] == "conversation_explicit"
+
+    other_asset_choice = _proposal_with_watchlist(
+        "Maak een BTC DCA-setup", ["EUR", "USDT"],
+        conversation_context={"last_setup_pair_choice": {
+            "symbol": "ETH", "quote_currency": "EUR",
+        }},
+    )
+    assert "quote_currency" not in other_asset_choice["collected_inputs"]
