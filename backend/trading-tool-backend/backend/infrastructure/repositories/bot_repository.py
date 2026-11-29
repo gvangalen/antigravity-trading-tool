@@ -1004,7 +1004,7 @@ class BotRepository:
             JOIN bot_configs b ON b.id=o.bot_id AND b.user_id=e.user_id
             LEFT JOIN bot_decisions d ON d.id=o.decision_id AND d.user_id=e.user_id AND d.bot_id=o.bot_id
             WHERE e.user_id=:user_id AND e.status IN ('filled', 'partial')
-            ORDER BY executed_at DESC, e.id DESC
+            ORDER BY e.updated_at DESC, e.id DESC
             LIMIT :limit OFFSET :offset
         """)
         result = await self.session.execute(query, {
@@ -1064,7 +1064,7 @@ class BotRepository:
               AND (:quote_currency IS NULL OR UPPER(tm.quote_currency)=:quote_currency)
               AND (:bot_id IS NULL OR o.bot_id=:bot_id)
               AND (:market_id IS NULL OR o.market_id=:market_id)
-            ORDER BY e.updated_at DESC, e.id DESC
+            ORDER BY executed_at DESC, e.id DESC
             LIMIT :limit
         """), {"user_id": user_id, "asset": asset.upper() if asset else None,
                "quote_currency": quote_currency.upper() if quote_currency else None,
