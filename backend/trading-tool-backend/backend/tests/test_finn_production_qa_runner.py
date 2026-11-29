@@ -2755,6 +2755,33 @@ def test_bot_lineage_diagnostic_uses_snapshot_database_loop(monkeypatch):
     assert observed[0] is observed[1] is module._DATABASE_LOOP is module._DIAGNOSTIC_LOOP
 
 
+def test_trader_profile_write_has_owner_database_evidence(monkeypatch):
+    module = _module()
+    assert "save_trader_profile" in module.DATABASE_EVIDENCE_WRITE_OPERATIONS
+    assert module._DATABASE_SCOPE_BY_OPERATION["save_trader_profile"] == (
+        "users", "trader_profile",
+    )
+
+    async def snapshot(*, operation_id, fixture_namespace, expected_linked_strategy=None):
+        assert operation_id == "save_trader_profile"
+        assert fixture_namespace == "qa-profile-scope-a1b2c3d4"
+        return {
+            "scope": "trader_profile", "owner_scoped": True, "row_count": 1,
+            "state_sha256": "profile-before", "owner_domain_state_sha256": "owner-before",
+            "broker_order_count": 0, "live_bot_count": 0,
+        }
+
+    monkeypatch.setattr(module, "_load_owner_scoped_database_snapshot", snapshot)
+    before = module.owner_scoped_database_snapshot(
+        operation_id="save_trader_profile", fixture_namespace="qa-profile-scope-a1b2c3d4",
+    )
+    assert before["scope"] == "trader_profile"
+    assert module.same_owner_database_state(before, before)
+    assert not module.same_owner_database_state(
+        before, {**before, "state_sha256": "profile-after"},
+    )
+
+
 def test_redaction_removes_credentials_and_fixture_identity():
     module = _module()
     report = module.redact({"access_token": "secret", "user_id": 7, "run_id": "safe", "nested": {"email": "x@example.test"}})

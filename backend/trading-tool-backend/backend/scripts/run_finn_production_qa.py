@@ -1189,6 +1189,7 @@ def bot_lineage_diagnostic(run_id: str, conversation_id: str) -> Dict[str, Any]:
 
 
 _DATABASE_SCOPE_BY_OPERATION = {
+    "save_trader_profile": ("users", "trader_profile"),
     "select_asset": ("users", "preferences"),
     "watchlist_add": ("watchlists", "watchlist"),
     "watchlist_remove": ("watchlists", "watchlist"),
@@ -1225,14 +1226,30 @@ async def _load_owner_scoped_database_snapshot(
     table, scope = _DATABASE_SCOPE_BY_OPERATION[operation_id]
     params = {"user_id": user_id, "namespace": f"%{fixture_namespace}%"}
     if table == "users":
-        statement = text("""
-            SELECT id,
-                   jsonb_build_object(
-                       'selected_asset', ai_preferences -> 'selected_asset',
-                       'active_asset', ai_preferences -> 'active_asset'
-                   ) AS state
-            FROM users WHERE id = :user_id
-        """)
+        if operation_id == "save_trader_profile":
+            statement = text("""
+                SELECT id,
+                       jsonb_build_object(
+                           'investment_goals_list', ai_preferences -> 'investment_goals_list',
+                           'experience_levels', ai_preferences -> 'experience_levels',
+                           'trader_types', ai_preferences -> 'trader_types',
+                           'risk_profiles', ai_preferences -> 'risk_profiles',
+                           'asset_focus', ai_preferences -> 'asset_focus',
+                           'primary_timeframes', ai_preferences -> 'primary_timeframes',
+                           'behavior_flags', ai_preferences -> 'behavior_flags',
+                           'trader_context', ai_preferences -> 'trader_context'
+                       ) AS state
+                FROM users WHERE id = :user_id
+            """)
+        else:
+            statement = text("""
+                SELECT id,
+                       jsonb_build_object(
+                           'selected_asset', ai_preferences -> 'selected_asset',
+                           'active_asset', ai_preferences -> 'active_asset'
+                       ) AS state
+                FROM users WHERE id = :user_id
+            """)
     else:
         namespace_filter = ""
         if table in {"setups", "strategies", "bot_configs"}:
