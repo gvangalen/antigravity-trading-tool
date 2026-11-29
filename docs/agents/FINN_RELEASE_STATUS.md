@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: automatische afgesloten periodeverslagen (29 november 2026)
 
-Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productcodehead
+Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Productcodehead
 `a69ae420302298dddb688621a9a979ce7621591b` in
 [PR #1449](https://github.com/gvangalen/antigravity-trading-tool/pull/1449),
 gemerged als `4333bded24c0ed5fa90a1b95b7ceb25ad7224787`. Week-, maand- en
@@ -36,16 +36,29 @@ slaagde. GitHub main, publieke backend `/api/health` en frontend
 De real-provider-proef voor nieuwe bevroren periodetekst is niet uitgevoerd;
 providerproza is niet als live groen afgetekend.
 
-Onafhankelijke QA-doelstelling na de definitieve statusdeploy: controleer de
-exacte publieke main-, backend- en frontend-SHA en authenticatie; lees
-eigenaargebonden rapportgeschiedenis, opgeslagen Report 2.0-brongegevens en
-coachingfeed zonder gewone accountdata te wijzigen. Als een natuurlijk
-verschuldigd rapport ontbreekt en dagbewijs bestaat, verifieer één nieuw
-afgesloten rapport, de eigenaar-lokale periode, opslag na de grens, alleen
-bevroren bronmomenten, en één corresponderende definitieve feedkaart. Als de
-natuurlijke trigger nog niet optreedt, rapporteer dat deel als `UNTESTED`.
-Er bestaat nog geen beschermd profiel voor een versnelde kalendertrigger of
-handmatig-naar-definitief conflict; claim die niet als live geaccepteerd.
+De status-[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46311933023)
+had vijf geslaagde jobs en de status-[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46312683129)
+slaagde. GitHub main, publieke backend en frontend meldden daarna alle
+`0f156ded349a2db8dda0fdf96db77361be8a23e1` met HTTP 200. Er kwam in
+deze statusdeploy geen nieuwe productcode bij.
+
+Onafhankelijke ingelogde, uitsluitend leesbare QA gaf op deze publieke SHA
+**beperkte acceptatie** voor opgeslagen afgesloten weekrapportdata en de
+zichtbare feedkaart. De kaart `Je weekrapport staat klaar` linkte naar één
+opgeslagen rapport over 16–22 november. De weekrij bevatte
+`scheduled_closed_period=true`, een afgesloten periode, zeven opgenomen
+meetdagen en een exact laatste bronmoment op 22 november; dit bronmoment en
+de paargebonden scores kwamen overeen met het opgeslagen dagrapport. De
+zichtbare weekkaart had het juiste rapportdoel en een concreet aandachtspunt.
+Geen gewone accountdata werd gewijzigd. Het weekrapport ontstond als
+inhaalrapport op de eerder gedeployde identieke productcode `4333bded` en
+werd op de status-SHA opnieuw gelezen. Een nieuwe schedulertrigger na die
+laatste SHA is dus **niet** gemeten.
+
+Maand- en kwartaalrapporten en de handmatig-naar-definitief-feedrevisie zijn
+live **UNTESTED**; er bestaat geen beschermd profiel om de periodegrens of
+die conflictvolgorde veilig te versnellen. QA zag een kleine weergavefout:
+`Rapport opgesteld: —` ondanks een aanwezig opslagmoment in de read-API.
 
 ## FINN 3.0: pairkeuze in setupchat (29 november 2026)
 
