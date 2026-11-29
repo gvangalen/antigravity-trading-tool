@@ -8,7 +8,23 @@ from backend.services.finn_v2_smart_dca_coach_answer import (
     render_asset_only_smart_dca_hypothetical_answer,
     render_saved_smart_dca_coach_answer, saved_smart_dca_identity_matched,
 )
-from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+from backend.services.finn_v2_responses_front_door import (
+    FinnResponsesFrontDoor, _personal_saved_smart_dca_question,
+)
+
+
+def test_profile_approach_followup_does_not_become_saved_smart_dca_read():
+    message = (
+        "Lees mijn zojuist opgeslagen traderprofiel. Leg kort uit welke aanpak "
+        "bij mijn doelen en ervaring kan passen, waaronder gewone DCA, Smart DCA "
+        "of een handmatige trade als relevant. Vraag alleen naar de eerstvolgende "
+        "ontbrekende keuze voor een concreet plan; gebruik geen profielvoorkeur "
+        "als actieve handelsregel."
+    )
+    assert not _personal_saved_smart_dca_question(message)
+    assert _personal_saved_smart_dca_question(
+        "Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT."
+    )
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_answer_verifier import FinnResponsesAnswerVerifier
 from backend.services.finn_v2_run_service import _responses_verifier_message
