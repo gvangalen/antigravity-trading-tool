@@ -66,6 +66,7 @@ TASK_QUEUE_ROUTES: Dict[str, str] = {
     "backend.celery_task.weekly_report_task.generate_weekly_report": "ai_generation",
     "backend.celery_task.monthly_report_task.generate_monthly_report": "ai_generation",
     "backend.celery_task.quarterly_report_task.generate_quarterly_report": "ai_generation",
+    "backend.celery_task.periodic_report_schedule.dispatch_due_periodic_reports": DEFAULT_QUEUE_LOGICAL,
     "backend.celery_task.system_task.probe_openai_runtime": "ai_generation",
     "backend.celery_task.global_ingestion_task.run_global_ingestion": "market_data",
     "backend.celery_task.asset_initialization.initialize_asset_data": "market_data",

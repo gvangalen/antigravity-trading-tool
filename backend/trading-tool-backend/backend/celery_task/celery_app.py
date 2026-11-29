@@ -274,6 +274,10 @@ celery_app.conf.beat_schedule = {
         "backend.celery_task.daily_report_task.generate_daily_report",
         crontab(hour=5, minute=20),
     ),
+    "dispatch_due_periodic_reports": build_task_schedule_entry(
+        "backend.celery_task.periodic_report_schedule.dispatch_due_periodic_reports",
+        crontab(minute="*/15"),
+    ),
 }
 
 logger.info("🚀 Celery Beat schedule geladen (OPTIMIZED)")
@@ -311,6 +315,7 @@ try:
         import backend.celery_task.weekly_report_task
         import backend.celery_task.monthly_report_task
         import backend.celery_task.quarterly_report_task
+        import backend.celery_task.periodic_report_schedule
     if CELERY_RUNTIME_PROFILE in {"full", "finn"}:
         import backend.celery_task.finn_v2_task
     logger.info("✅ Celery tasks imported for profile=%s", CELERY_RUNTIME_PROFILE)

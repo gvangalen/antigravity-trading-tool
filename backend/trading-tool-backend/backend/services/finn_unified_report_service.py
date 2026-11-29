@@ -232,7 +232,7 @@ def _saved_report_snapshot(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-async def _load_context(user_id: int, period: str = "daily") -> dict[str, Any]:
+async def _load_context(user_id: int, period: str = "daily", *, as_of_date: date | None = None) -> dict[str, Any]:
     # Celery invokes this from a short-lived event loop, while preview runs in
     # a thread beside live API requests. Give each invocation its own unpooled
     # connection; disposing the application's shared engines can interrupt a
@@ -272,15 +272,17 @@ async def _load_context(user_id: int, period: str = "daily") -> dict[str, Any]:
                 logger.warning("Report bot status unavailable for user=%s", user_id, exc_info=True)
                 context["report_bot_status"] = {"bots": [], "status": "unavailable"}
             try:
-                history_start = (date.today() - timedelta(days=7) if period == "daily"
-                                 else _period_start(period, date.today()) - timedelta(days=100))
+                report_day = as_of_date or date.today()
+                history_start = (report_day - timedelta(days=7) if period == "daily"
+                                 else _period_start(period, report_day) - timedelta(days=100))
                 rows = (await session.execute(text("""
                     SELECT report_date, score_source_snapshot
                     FROM daily_reports
-                    WHERE user_id = :user_id AND report_date < CURRENT_DATE
+                    WHERE user_id = :user_id AND report_date < :report_day
                       AND report_date >= :history_start
                     ORDER BY report_date DESC LIMIT 200
-                """), {"user_id": user_id, "history_start": history_start})).mappings().all()
+                """), {"user_id": user_id, "history_start": history_start,
+                         "report_day": report_day})).mappings().all()
                 context["report_previous"] = [
                     {"report_date": row["report_date"].isoformat(),
                      "snapshot": snapshot}
@@ -675,13 +677,13 @@ def _report_v2_comparison(context: dict[str, Any], facts: dict[str, Any]) -> dic
 
 
 def _report_v2_period_comparison(context: dict[str, Any], facts: dict[str, Any],
-                                 period: str) -> dict[str, Any]:
+                                 period: str, *, as_of_date: date | None = None) -> dict[str, Any]:
     """Compare pair-scoped saved snapshots from this period with its starting point.
 
     Daily report snapshots are evidence. A missing baseline leaves the change
     unknown; it must never become a zero score or an invented trend.
     """
-    today = date.today()
+    today = as_of_date or date.today()
     start = _period_start(period, today)
     previous = sorted((row for row in context.get("report_previous") or []
                        if isinstance(row.get("snapshot"), dict)),
@@ -1078,15 +1080,19 @@ def _report_v2_contradicts_facts(section: str, value: str, facts: dict[str, Any]
     return False
 
 
-def generate_unified_daily_report_sections(user_id: int, period: str = "daily") -> dict[str, Any]:
+def generate_unified_daily_report_sections(user_id: int, period: str = "daily",
+                                           *, as_of_date: date | None = None) -> dict[str, Any]:
     """Generate prose, preserving the report storage shape without old agent snapshots."""
-    context = asyncio.run(_load_context(user_id) if period == "daily"
-                          else _load_context(user_id, period))
+    context = asyncio.run(
+        _load_context(user_id) if period == "daily" and as_of_date is None
+        else _load_context(user_id, period) if as_of_date is None
+        else _load_context(user_id, period, as_of_date=as_of_date)
+    )
     assets = context.get("assets") or []
     facts = _report_facts(context)
     locale = str(context.get("locale") or "nl").lower()
     comparison = (_report_v2_comparison(context, facts) if period == "daily"
-                  else _report_v2_period_comparison(context, facts, period))
+                  else _report_v2_period_comparison(context, facts, period, as_of_date=as_of_date))
     report_v2_evidence = {
         "portfolio": context.get("report_portfolios") or {},
         "automation": _report_automation_evidence(context.get("report_bot_status")),
@@ -1571,11 +1577,12 @@ def _period_start(period: str, today: date) -> date:
     raise ValueError("unsupported_report_period")
 
 
-def generate_unified_period_report_sections(user_id: int, period: str) -> dict[str, Any]:
+def generate_unified_period_report_sections(user_id: int, period: str,
+                                            *, as_of_date: date | None = None) -> dict[str, Any]:
     """Use Report 2.0's frozen owner facts and six-section FINN writer for every period."""
     if period not in {"weekly", "monthly", "quarterly"}:
         raise ValueError("unsupported_report_period")
-    report = generate_unified_daily_report_sections(user_id, period=period)
+    report = generate_unified_daily_report_sections(user_id, period=period, as_of_date=as_of_date)
     snapshot = report["score_source_snapshot"]
     v2_sections = snapshot["report_v2"]["sections"]
     return {
@@ -1597,13 +1604,13 @@ def generate_unified_period_report_sections(user_id: int, period: str) -> dict[s
     }
 
 
-def generate_weekly_report_sections(user_id: int) -> dict[str, Any]:
-    return generate_unified_period_report_sections(user_id, "weekly")
+def generate_weekly_report_sections(user_id: int, *, as_of_date: date | None = None) -> dict[str, Any]:
+    return generate_unified_period_report_sections(user_id, "weekly", as_of_date=as_of_date)
 
 
-def generate_monthly_report_sections(user_id: int) -> dict[str, Any]:
-    return generate_unified_period_report_sections(user_id, "monthly")
+def generate_monthly_report_sections(user_id: int, *, as_of_date: date | None = None) -> dict[str, Any]:
+    return generate_unified_period_report_sections(user_id, "monthly", as_of_date=as_of_date)
 
 
-def generate_quarterly_report_sections(user_id: int) -> dict[str, Any]:
-    return generate_unified_period_report_sections(user_id, "quarterly")
+def generate_quarterly_report_sections(user_id: int, *, as_of_date: date | None = None) -> dict[str, Any]:
+    return generate_unified_period_report_sections(user_id, "quarterly", as_of_date=as_of_date)

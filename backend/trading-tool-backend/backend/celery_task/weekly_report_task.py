@@ -8,6 +8,7 @@ from backend.utils.db import get_db_connection
 from backend.services.finn_unified_report_service import generate_weekly_report_sections
 from backend.services.ai_usage_observability_service import ai_usage_context, get_user_email_snapshot
 from backend.celery_task.report_feed import publish_periodic_report_ready
+from backend.celery_task.periodic_report_schedule import run_scheduled_report
 
 # =====================================================
 # Logging
@@ -34,7 +35,16 @@ def _get_week_period(d: date):
 # 🧠 WEEKLY REPORT TASK — MATCHT DB SCHEMA
 # =====================================================
 @shared_task(name="backend.celery_task.weekly_report_task.generate_weekly_report")
-def generate_weekly_report(user_id: int):
+def generate_weekly_report(user_id: int, scheduled_report_date: str | None = None):
+    if scheduled_report_date is not None:
+        return run_scheduled_report(
+            user_id, "weekly", scheduled_report_date,
+            lambda day: _write_weekly_report(user_id, day),
+        )
+    return _write_weekly_report(user_id, date.today())
+
+
+def _write_weekly_report(user_id: int, today: date):
     """
     Genereert en slaat een weekly report op.
 
@@ -44,7 +54,6 @@ def generate_weekly_report(user_id: int):
 
     logger.info("🟢 Start weekly report generation (user_id=%s)", user_id)
 
-    today = date.today()
     period_start, period_end = _get_week_period(today)
 
     # -------------------------------------------------
@@ -59,7 +68,7 @@ def generate_weekly_report(user_id: int):
         entry_point="weekly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_weekly_report_sections(user_id=user_id)
+        report = generate_weekly_report_sections(user_id=user_id, as_of_date=today)
 
     if not report or not isinstance(report, dict):
         logger.error("❌ Weekly report agent gaf geen geldig resultaat")

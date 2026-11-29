@@ -8,6 +8,7 @@ from backend.utils.db import get_db_connection
 from backend.services.finn_unified_report_service import generate_monthly_report_sections
 from backend.services.ai_usage_observability_service import ai_usage_context, get_user_email_snapshot
 from backend.celery_task.report_feed import publish_periodic_report_ready
+from backend.celery_task.periodic_report_schedule import run_scheduled_report
 
 # =====================================================
 # Logging
@@ -40,7 +41,16 @@ def _get_month_period(d: date):
 # 🧠 MONTHLY REPORT TASK — CANONICAL
 # =====================================================
 @shared_task(name="backend.celery_task.monthly_report_task.generate_monthly_report")
-def generate_monthly_report(user_id: int):
+def generate_monthly_report(user_id: int, scheduled_report_date: str | None = None):
+    if scheduled_report_date is not None:
+        return run_scheduled_report(
+            user_id, "monthly", scheduled_report_date,
+            lambda day: _write_monthly_report(user_id, day),
+        )
+    return _write_monthly_report(user_id, date.today())
+
+
+def _write_monthly_report(user_id: int, today: date):
     """
     Genereert een monthly report voor één user.
 
@@ -50,7 +60,6 @@ def generate_monthly_report(user_id: int):
 
     logger.info("🟢 Start monthly report generation (user_id=%s)", user_id)
 
-    today = date.today()
     period_start, period_end = _get_month_period(today)
 
     # -------------------------------------------------
@@ -65,7 +74,7 @@ def generate_monthly_report(user_id: int):
         entry_point="monthly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_monthly_report_sections(user_id=user_id)
+        report = generate_monthly_report_sections(user_id=user_id, as_of_date=today)
 
     if not report or not isinstance(report, dict):
         logger.error("❌ FINN maandrapport gaf geen geldig resultaat")
