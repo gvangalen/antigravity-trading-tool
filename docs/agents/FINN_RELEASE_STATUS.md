@@ -4,6 +4,51 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: pairkeuze in setupchat (29 november 2026)
+
+Phase: `LOCAL_GATES_PASSED_AWAITING_DEPLOY`. Productcodehead
+`86e7ad092f96f91360c85ed93b1ec95234dbd660` in
+[PR #1451](https://github.com/gvangalen/antigravity-trading-tool/pull/1451).
+Dit is nog niet live en heeft nog geen onafhankelijk live QA-verdict.
+
+De setupflow herkent een expliciete eurovariant, bewaart de expliciete
+pairkeuze assetgebonden in dezelfde chat en gebruikt een owner-scoped
+watchlistread alleen als precies één notering voor die asset bestaat.
+Een bedragzin zoals `€200 per week in euro` kiest geen handelspaar.
+Expliciete huidige keuze gaat vóór de eerdere chatkeuze; die gaat vóór een
+eenduidige watchlistnotering. Een dubbelzinnige watchlist blijft een vraag.
+Locatie en profieltekst zijn geen handelsvaluta. Het profielcontract zelf is
+al live en op de eerdere productcode onafhankelijk **9/9 ACCEPTED** getest;
+zie de profielsectie hieronder en de
+[QA-matrixrun](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46255543109).
+
+Gemeten lokale buildgates op de productcodehead: volledige backend-suite
+**5.816 passed, 8 skipped**, 47 waarschuwingen; de geïsoleerde
+FastAPI/Celery/PostgreSQL/Redis-actiematrix **18/18 PASS** zonder brokerorder,
+Live-call of productieverbinding (artifact SHA-256
+`9a838a718413be2ead2628359c709a45195a8b42de7222a06ba712a562ba3804`).
+De echte-provider selectorontwikkeling was **20/20** (SHA-256
+`5314a7980c58656326d62a2decbf93a0bd0516d73e17b9eb77f9c7c9cb6f20ec`)
+en regressie **109/109** (SHA-256
+`13087da43f5dba824eaeb41c7d7de37f5a75f4f8abf695a829141d112515e0d9`),
+beide zonder provider-, schema-, timeout-, parse- of validatiefout.
+Een gerichte lokale worker/providertest met uitsluitend synthetische accounts
+zag een direct BTC/EUR-voorstel bij één watchlistnotering, BTC/USDT bij een
+unieke USDT-notering ondanks `€200 per week in euro`, een pairvraag bij twee
+noteringen, een BTC/EUR-voorstel na `De eurovariant graag`, één bevestigde
+en idempotent opgeslagen Paper/DCA-setup, en een nieuw BTC/EUR-voorstel bij een
+latere vraag in dezelfde chat. Run-IDs:
+`finn-v2-run-2f9352aa908d4d2fb2145441b644861b`,
+`finn-v2-run-91bb4d40ef6c427a9c435aaf7d386570`,
+`finn-v2-run-13ebe262bf7e43de86e53bb30ea79d3b`,
+`finn-v2-run-4f94b6b198df4a41beb0c05a8310880a` en
+`finn-v2-run-8fa76954faab47b28ddc8179c0fdd451`.
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46265971028)
+had vijf geslaagde jobs. Onafhankelijke QA vond en liet een fout met
+`in euro`-bedragtaal herstellen; de gerichte recheck was **9/9** zonder
+resterende codeblocker. Security vond geen blocker. De live runtime- en
+watchlistproef blijft voor QA na deployment.
+
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
 Phase: `QA_SCOPED_ACCEPTED`. Huidige reparatiebranch

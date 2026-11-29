@@ -393,6 +393,32 @@ class FinnResponsesProposalSelection:
         ):
             # A generated label is not an explicitly supplied user name.
             inputs.pop("name")
+        verified_watchlist_quote = None
+        prior_pair = dict(context.get("last_setup_pair_choice") or {})
+        prior_explicit_quote = (
+            str(prior_pair.get("quote_currency") or "").upper()
+            if contract.operation_id == "create_setup"
+            and replacement_asset
+            and str(prior_pair.get("symbol") or "").upper() == replacement_asset
+            else None
+        )
+        if contract.operation_id == "create_setup" and replacement_asset:
+            matching_quotes = {
+                str(row.get("quote_currency") or "").upper()
+                for read in read_context
+                for result in (read.get("results") or [])
+                if isinstance(result, Mapping)
+                and result.get("scope") == "read_watchlist"
+                and result.get("status") == "completed"
+                for data in (result.get("data") or {},)
+                if isinstance(data, Mapping)
+                for row in (data.get("symbols") or [])
+                if isinstance(row, Mapping)
+                and str(row.get("symbol") or "").upper() == replacement_asset
+                and str(row.get("quote_currency") or "").upper() in {"EUR", "USDT"}
+            }
+            if len(matching_quotes) == 1:
+                verified_watchlist_quote = next(iter(matching_quotes))
         state = self.states.resolve(
             contract=contract,
             message="" if awaiting_instrument and not replacement_asset else message,
@@ -404,6 +430,8 @@ class FinnResponsesProposalSelection:
             derived_inputs={**correction_inputs, **dict(verified_parent_setup or {})},
             verified_action_inputs=verified_action_inputs,
             verified_target_inputs=verified_target_inputs,
+            verified_watchlist_quote=verified_watchlist_quote,
+            prior_explicit_quote=prior_explicit_quote,
             model_tool_inputs=True,
         )
         inputs = dict(state.collected_inputs)

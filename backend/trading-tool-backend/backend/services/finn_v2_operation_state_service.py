@@ -189,6 +189,8 @@ class FinnV2OperationStateService:
         derived_inputs: Optional[Mapping[str, object]] = None,
         verified_action_inputs: Optional[Mapping[str, object]] = None,
         verified_target_inputs: Optional[Mapping[str, object]] = None,
+        verified_watchlist_quote: Optional[str] = None,
+        prior_explicit_quote: Optional[str] = None,
         model_tool_inputs: bool = False,
     ) -> FinnV2OperationState:
         existing = self._existing_state(contract, conversation_context or {})
@@ -826,6 +828,26 @@ class FinnV2OperationStateService:
                 collected[key] = self._canonical_input(key, value)
                 sources[key] = "default"
                 provenance[key] = {"source": "default", "state_revision": next_revision}
+        if (
+            contract.operation_id == "create_setup"
+            and not collected.get("quote_currency")
+            and str(prior_explicit_quote or "").upper() in {"EUR", "USDT"}
+        ):
+            collected["quote_currency"] = str(prior_explicit_quote).upper()
+            sources["quote_currency"] = "conversation_explicit"
+            provenance["quote_currency"] = {
+                "source": "conversation_explicit", "state_revision": next_revision,
+            }
+        if (
+            contract.operation_id == "create_setup"
+            and not collected.get("quote_currency")
+            and str(verified_watchlist_quote or "").upper() in {"EUR", "USDT"}
+        ):
+            collected["quote_currency"] = str(verified_watchlist_quote).upper()
+            sources["quote_currency"] = "verified_watchlist"
+            provenance["quote_currency"] = {
+                "source": "verified_watchlist", "state_revision": next_revision,
+            }
         if contract.operation_id == "create_setup" and self.remove_setup_score_filter_intent(message):
             # A cancelled proposal can donate its old eligibility range via
             # derived_inputs. An explicit removal must clear that range before
@@ -1342,6 +1364,19 @@ class FinnV2OperationStateService:
             pair = requested_catalog_trading_pair(text)
             if pair is not None:
                 values["symbol"], values["quote_currency"] = pair
+            elif market_variant := re.search(
+                r"\b(?:euro|eur|usdt|tether)(?:[ -]?(?:variant|paar|pair|notering))\b|"
+                r"\b(?:variant|paar|pair|notering)\s+(?:in\s+)?(?:euro|eur|usdt|tether)\b",
+                text, re.IGNORECASE,
+            ):
+                # A named market variant is an explicit quote choice even if
+                # the user does not spell the slash pair. A euro investment
+                # amount alone is intentionally excluded.
+                quote = self._requested_slot_value(
+                    field="quote_currency", text=market_variant.group(0), contract=contract,
+                )
+                if quote is not None:
+                    values["quote_currency"] = quote
         if contract.operation_id == "create_manual_trade_plan":
             values.update(self._manual_trade_inputs(text))
         if contract.operation_id in {"watchlist_add", "watchlist_remove"}:
@@ -2092,6 +2127,18 @@ class FinnV2OperationStateService:
             normalized = value.strip().upper()
             if normalized in ({"EUR", "USDT", "USD"} if contract.operation_id == "create_manual_trade_plan" else {"EUR", "USDT"}):
                 return normalized
+            # This is the answer to an explicit market question. People often
+            # say "de eurovariant" rather than spelling the exchange symbol.
+            # Keep amount-only replies out of this path: euros used for the
+            # investment amount do not establish a trading market.
+            if not re.search(r"\d|[€$]", normalized):
+                natural_quotes = set()
+                if re.search(r"\b(?:EUR|EURO(?:'S|S)?|EUROVARIANT)\b", normalized):
+                    natural_quotes.add("EUR")
+                if re.search(r"\b(?:USDT|TETHER|TETHERUS|DOLLARVARIANT)\b", normalized):
+                    natural_quotes.add("USDT")
+                if len(natural_quotes) == 1:
+                    return next(iter(natural_quotes))
             # A guided answer may restate the selected pair and label its
             # quote. Accept only one unambiguous quote; never guess between
             # two different currencies mentioned in the same reply.
