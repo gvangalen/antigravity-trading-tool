@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: pairkeuze in setupchat (29 november 2026)
 
-Phase: `DEPLOYED_AWAITING_INDEPENDENT_QA`. Productcodehead
+Phase: `QA_SCOPED_ACCEPTED`. Productcodehead
 `86e7ad092f96f91360c85ed93b1ec95234dbd660` in
 [PR #1451](https://github.com/gvangalen/antigravity-trading-tool/pull/1451).
 Gemerged als `2d33a7f086f70e16264451788bf4999704b98ebb`. De
@@ -54,8 +54,25 @@ en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/
 hadden elk vijf geslaagde jobs. De
 [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46277149528)
 slaagde; GitHub main, publieke backend `/api/health` en frontend
-`/build-info.json` meldden exact deze SHA met HTTP 200. De onafhankelijke
-beschermde pairjourney moet nog op de definitieve publieke SHA draaien.
+`/build-info.json` meldden exact deze SHA met HTTP 200. De statusupdate in
+[PR #1454](https://github.com/gvangalen/antigravity-trading-tool/pull/1454)
+is gemerged als `f9c3296f66eb5f400efc531be88d1b3f3c93034c`. De
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46278283947)
+had vijf geslaagde jobs, de
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46279002112)
+slaagde en GitHub main, publieke backend en frontend meldden exact die SHA
+met HTTP 200. Onafhankelijke QA testte precies deze publieke SHA: de
+[auth-preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46279304428)
+was PASS (artifact SHA-256
+`91451dc754059e449abec287116acde8bc51cabd2a8ed9c41508c5f6a59f376b`)
+en de [beschermde pairmatrix](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46279390213)
+was **4/4 PASS, ACCEPTED** (artifact SHA-256
+`7afb40a182a8b340fb39f69ba07cf69327be2fe4d05af0532e8fdb80b6c079d1`).
+Unieke EUR- en USDT-noteringen, expliciete EUR-override en dubbele notering
+met latere EUR-keuze in dezelfde chat werkten. Owner-scope, watchlistbron en
+polling/SSE-pariteit slaagden; alle vier child-fixtures zijn opgeruimd. Er
+waren nul bevestigingen, uitvoeringen of broker-/Live-calls. Deze QA-scope
+omvatte de eigenaargebonden API-route, niet browserweergave of orderuitvoering.
 
 De setupflow herkent een expliciete eurovariant, bewaart de expliciete
 pairkeuze assetgebonden in dezelfde chat en gebruikt een owner-scoped
