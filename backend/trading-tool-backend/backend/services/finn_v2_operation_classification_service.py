@@ -399,6 +399,15 @@ class FinnV2OperationClassificationService:
         normalized_message = str(message or "").casefold()
         if (
             facts.discourse_act == "operation_request"
+            and polarity == "update"
+            and facts.primary_entity == "profile"
+            and "profile" in facts.explicit_entities
+        ):
+            # The profile is an owner-scoped singleton. Its existing action
+            # contract still collects typed fields and requires confirmation.
+            return "save_trader_profile"
+        if (
+            facts.discourse_act == "operation_request"
             and polarity in {"add", "update"}
             and "setup" in entities
             and not ({"strategy", "bot"} & entities)
