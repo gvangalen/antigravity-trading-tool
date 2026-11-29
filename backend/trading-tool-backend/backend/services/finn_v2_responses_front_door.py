@@ -214,13 +214,26 @@ def _personal_saved_smart_dca_question(message: str) -> bool:
         re.search(
             r"\b(?:mijn|my|mein\w*)\s+"
             r"(?:(?:zojuist\s+)?(?:opgeslagen|bestaande|saved|existing)\b"
-            r"(?:(?!\b(?:profiel|traderprofiel)\b)[^.!?]){0,90}|"
+            r"(?:(?!\b(?:profiel|traderprofiel|profile|trader\s+profile|trading\s+profile)\b)[^.!?]){0,90}|"
             r"(?-i:[A-Z]{2,10})(?:/(?:EUR|USDT))?\s+|)"
             r"\bsmart[\s-]?dca\b",
             message, re.I,
         )
         or re.search(r"\bsmart[\s-]?dca\b\s+(?:die\s+ik|that\s+i)\b", message, re.I)
         or re.search(r"\bik\s+heb\b[^.!?]{0,90}\bsmart[\s-]?dca\b", message, re.I)
+        or (
+            re.search(r"\bsmart[\s-]?dca\b", message, re.I)
+            and re.search(
+                r"\b(?:mijn|my|mein\w*)\s+"
+                r"(?:(?-i:[A-Z]{2,10})/(?:EUR|USDT)|(?:opgeslagen\s+)?setup)\b",
+                message, re.I,
+            )
+            and re.search(
+                r"\b(?:score\w*|staffel\w*|bedrag\w*|instell\w*|setup\w*|"
+                r"benchmark\w*|voorwaard\w*|amount\w*|setting\w*|band\w*)\b",
+                message, re.I,
+            )
+        )
     )
 
 

@@ -22,9 +22,24 @@ def test_profile_approach_followup_does_not_become_saved_smart_dca_read():
         "als actieve handelsregel."
     )
     assert not _personal_saved_smart_dca_question(message)
+    assert not _personal_saved_smart_dca_question(
+        "Read my saved trader profile and explain Smart DCA."
+    )
+    for profile_question in (
+        "Lees mijn traderprofiel en leg uit of een Smart DCA score bij me past.",
+        "Read my saved trader profile and explain whether Smart DCA score bands fit me.",
+        "Welke Smart DCA scoreband past bij mijn risicoprofiel?",
+    ):
+        assert not _personal_saved_smart_dca_question(profile_question)
     assert _personal_saved_smart_dca_question(
         "Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT."
     )
+    for owned_plan_question in (
+        "Wat is de score van de Smart DCA in mijn BTC/USDT setup?",
+        "Welke scoreband gebruikt Smart DCA voor mijn BTC/USDT?",
+        "Lees de instellingen van Smart DCA die bij mijn BTC/USDT horen.",
+    ):
+        assert _personal_saved_smart_dca_question(owned_plan_question)
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_answer_verifier import FinnResponsesAnswerVerifier
 from backend.services.finn_v2_run_service import _responses_verifier_message
