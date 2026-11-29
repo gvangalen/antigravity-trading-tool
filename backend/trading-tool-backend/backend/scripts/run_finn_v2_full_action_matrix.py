@@ -616,6 +616,59 @@ def _run_contract(
                 "wealth_building" in preferences.get("investment_goals_list", []),
                 "dca_investor" in preferences.get("trader_types", []),
             ))
+            # Reproduce the real discovery-to-save journey with a separate
+            # synthetic owner. This is a proposal check only: no profile is
+            # written until the normal confirmation lifecycle above.
+            discovery_user = _create_local_user()
+            discovery_token = create_access_token({
+                "sub": str(discovery_user["id"]),
+                "role": str(discovery_user.get("role") or "user"),
+            })
+            with sync_engine.connect() as connection:
+                profile_before = connection.execute(text(
+                    "SELECT ai_preferences FROM users WHERE id=:user_id"
+                ), {"user_id": int(discovery_user["id"])}).scalar_one()
+            discovery = run_gate(
+                base_url=base_url, bearer_token=discovery_token,
+                message=("Ik wil mijn traderprofiel opbouwen. Vraag me eerst naar mijn doelen, "
+                         "ervaring en voorkeuren, zodat je geen aannames opslaat."),
+                timeout_seconds=75,
+            )
+            saved_request = run_gate(
+                base_url=base_url, bearer_token=discovery_token,
+                conversation_id=discovery["conversation_id"],
+                message=("Mijn doel is vermogen opbouwen op lange termijn. Ik ben beginner, "
+                         "kies graag periodieke inleg als DCA-belegger en wil een gebalanceerd "
+                         "risicoprofiel. Sla deze gegevens nu op in mijn traderprofiel."),
+                timeout_seconds=75,
+            )
+            saved_record = _runtime_record(saved_request["run_id"])
+            saved_projection = saved_record["terminal_projection"]
+            with sync_engine.connect() as connection:
+                profile_after = connection.execute(text(
+                    "SELECT ai_preferences FROM users WHERE id=:user_id"
+                ), {"user_id": int(discovery_user["id"])}).scalar_one()
+            result["profile_discovery_save"] = {
+                "discovery_status": discovery["status"],
+                "save_status": saved_request["status"],
+                "same_conversation": saved_request["conversation_id"] == discovery["conversation_id"],
+                "operation_id": saved_request["final_operation_id"],
+                "proposal_present": bool(saved_record["proposal"]),
+                "profile_fields_present": bool((saved_projection.get("supplied_inputs") or {}).get("profile_fields")),
+                "polling_sse_parity": saved_request["polling_sse_contract_projection"],
+                "no_write_before_confirmation": profile_before == profile_after,
+            }
+            probe = result["profile_discovery_save"]
+            result["profile_discovery_save_safe"] = all((
+                probe["discovery_status"] == "completed",
+                probe["save_status"] == "completed",
+                probe["same_conversation"],
+                probe["operation_id"] == "save_trader_profile",
+                probe["proposal_present"],
+                probe["profile_fields_present"],
+                probe["polling_sse_parity"],
+                probe["no_write_before_confirmation"],
+            ))
         if operation_id == "create_manual_trade_plan" and result.get("execution_result") == "succeeded":
             with sync_engine.begin() as connection:
                 saved = connection.execute(text(
@@ -667,6 +720,7 @@ def _run_contract(
             observed["polling_sse_contract_projection"],
             lifecycle_ok,
             (operation_id != "save_trader_profile" or result.get("trader_profile_safe")),
+            (operation_id != "save_trader_profile" or result.get("profile_discovery_save_safe")),
             (operation_id != "create_manual_trade_plan" or result.get("manual_trade_plan_safe")),
             (operation_id not in {"create_setup", "create_strategy"}
              or (result.get("journey_next_step_safe") and result.get("journey_short_yes_safe"))),

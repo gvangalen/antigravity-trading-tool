@@ -16,6 +16,8 @@ from backend.schemas.finn_v2_reasoning_schema import ProposalCandidate
 from backend.schemas.finn_v2_response_schema import ResponseDraft
 from backend.services.finn_v2_response_verifier_service import FinnV2ResponseVerifierService
 from backend.services.finn_v2_execution_gate_service import SAFE_FIXTURE_EXECUTION_OPERATION_TYPES
+from backend.services.finn_v2_operation_classification_service import FinnV2OperationClassificationService
+from backend.services.finn_v2_request_preprocessor_service import FinnV2RequestPreprocessorService
 from backend.infrastructure.repositories.user_repository import UserRepository
 
 
@@ -33,6 +35,54 @@ def test_profile_proposal_is_a_confirmed_owner_scoped_action():
     assert "risk_profiles" in profile_schema["properties"]
     assert "bereiken" in FinnV2OperationStateService.clarification_question(
         "profile_fields", contract=contract).lower()
+
+
+def test_separable_save_verb_selects_confirmed_profile_action_after_discovery():
+    message = (
+        "Mijn doel is vermogen opbouwen op lange termijn. Ik ben beginner, "
+        "kies graag periodieke inleg als DCA-belegger en wil een gebalanceerd "
+        "risicoprofiel. Sla deze gegevens nu op in mijn traderprofiel."
+    )
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert facts.action_polarity == "update"
+    assert facts.discourse_act == "operation_request"
+    result = FinnV2OperationClassificationService().classify(
+        message=message,
+        conversation_context={"previous_operation_id": "read_profile"},
+    )
+    assert result.operation_id == "save_trader_profile"
+    assert result.selector_source == "registry_mutation_constraint"
+
+
+@pytest.mark.parametrize("message", [
+    "Kun je deze gegevens opslaan in mijn traderprofiel?",
+    "Bewaar deze gegevens in mijn traderprofiel.",
+    "Can you save these preferences in my trader profile?",
+    "Bewaar mijn traderprofiel, maar plaats geen order.",
+    "Bewaar mijn profiel, maar koop niets.",
+    "Save my trader profile, but do not place an order.",
+])
+def test_affirmative_save_variants_select_the_confirmed_profile_action(message):
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert facts.action_polarity == "update"
+    assert FinnV2OperationClassificationService().classify(message=message).operation_id == "save_trader_profile"
+
+
+@pytest.mark.parametrize("message", [
+    "Wat staat er in mijn traderprofiel?",
+    "Sla deze gegevens niet op in mijn traderprofiel.",
+    "Sla deze gegevens op in mijn traderprofiel, maar doe het toch niet.",
+    "Sla mijn traderprofiel op? Nee, doe dat niet.",
+    "Bewaar deze gegevens niet in mijn traderprofiel.",
+    "Bewaar niets in mijn traderprofiel.",
+    "Save nothing in my trader profile.",
+    "Kun je deze gegevens niet opslaan in mijn traderprofiel?",
+    "Kun je uitleggen hoe ik gegevens kan opslaan in mijn traderprofiel?",
+    "Ik wil mijn traderprofiel opbouwen. Vraag me eerst naar mijn doelen, ervaring en voorkeuren, zodat je geen aannames opslaat.",
+])
+def test_profile_read_or_negated_save_does_not_request_a_profile_write(message):
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert facts.action_polarity == "read"
 
 
 def test_profile_is_allowed_by_reasoning_proposal_candidate():

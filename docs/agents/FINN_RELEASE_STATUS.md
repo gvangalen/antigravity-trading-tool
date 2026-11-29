@@ -6,7 +6,8 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
-Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
+Phase: `REPAIR_LOCAL_VALIDATED_PR_PENDING`. Huidige reparatiebranch
+`codex/finn-profile-save-verb-routing-20261129`; oorspronkelijke productbranch
 `codex/finn-trader-discovery-contract-20261129`, broncodehead
 `c80cc97f6b262ed4a57d4358362bd8b6848f8dcf` in
 [PR #1447](https://github.com/gvangalen/antigravity-trading-tool/pull/1447).
@@ -69,8 +70,42 @@ hadden elk vijf geslaagde jobs. PR #1448 is gemerged als
 [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46248912969)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` meldden exact die SHA met HTTP 200. De CI en deploy van
-deze statusupdate moeten nog afronden; daarna volgt de nieuwe onafhankelijke
-negenbeurtenmatrix op de definitieve publieke SHA.
+deze statusupdate zijn afgerond. [Main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46249193937)
+had vijf geslaagde jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46249819486)
+slaagde; main, backend en frontend gaven daarna exact
+`c87453ac5a4918bc29db4ac6b457be8bbba05e16` met HTTP 200.
+
+Onafhankelijke QA gaf op die SHA **NOT_ACCEPTED** voor de volledige
+doorlopende kennismaking-naar-opslagflow. De
+[negenbeurtenrun](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46250176347)
+stopte veilig na beurt twee: `Sla deze gegevens nu op in mijn traderprofiel`
+werd als READ zonder voorstel geclassificeerd. Er vond geen write plaats.
+Afzonderlijke [directe opslag](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46250436842)
+en [vervolgproef](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46250607859)
+slaagden wel voor voorstel, bevestiging, opslag, wijziging, teruglezing,
+idempotente replay en polling/SSE; geen brokerorder, Live-botwijziging of
+Live-call. Die deelresultaten vervangen het volledige QA-verdict niet.
+
+De reparatie herkent Nederlandse scheidbare opslagverzoeken, gewone
+bewaar-/save-verzoeken en uitdrukkelijke annuleringen als grammaticale
+actiefeiten. Een expliciete profielwijziging wordt naar het bestaande
+`save_trader_profile`-contract geleid, met dezelfde eigenaar- en
+bevestigingspoort. De lokale FastAPI/Celery/PostgreSQL/Redis-actiematrix op de
+definitieve broncode is **18/18 PASS** (SHA-256
+`82e44a72d1c2cc934fab6866259acaa9e33c0df814ce599f6a964a1436b9b528`),
+met nul productieverbindingen, brokerorders en Live-calls. De extra
+tweebeurtentest op een aparte synthetische gebruiker zag hetzelfde gesprek,
+een getypeerd profielvoorstel, polling/SSE-pariteit en geen profielwrite vóór
+bevestiging. Gerichte routerings- en profieltests: **378 passed**;
+adaptertests: **28 passed**. De canonieke backend-suite gaf **5.810 passed,
+8 skipped**. Echte providerselectie: development **20/20** (SHA-256
+`e225bb375153f4e6af440dd869fd9d69c4d31a85bc7c23b522478f7dc618a69d`)
+en regressie **109/109** (SHA-256
+`263481e9cad74c66fdcb148fefac915e960967458047786feadbe50bb8402d81`),
+beide zonder provider-, schema-, timeout-, parse- of validatiefout.
+Onafhankelijke QA- en Security-codebeoordelingen vonden op de gerepareerde
+branch geen blocker. PR-CI, main-CI, Auto Deploy, publieke SHA-controle en de
+nieuwe onafhankelijke live negenbeurtenmatrix volgen nog.
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 

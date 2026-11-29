@@ -761,6 +761,30 @@ class FinnV2RequestPreprocessorService:
         # a mutation act, not a bot-specific route.
         if re.search(r"\bwerk\b[^.!?]{0,160}\bbij\b", text):
             return "update"
+        # Saving is a generic persisted update, including Dutch separable
+        # imperatives and second-person requests. A later cancellation or a
+        # negated save never supplies consent for a proposal.
+        save_requests = list(re.finditer(
+            r"(?:^|[.!?]\s*)(?:sla\b(?P<between>[^.!?]{0,160}?)\bop\b|"
+            r"(?:bewaar|save|speichere)\b[^,;.!?]{0,160}|"
+            r"(?:kun|kan|wil|zou)\s+(?:je|jij|u)\b[^.!?]{0,160}?\b(?:opslaan|bewaren)\b|"
+            r"(?:can|could|would|will)\s+you\b[^.!?]{0,160}?\bsave\b)",
+            text,
+        ))
+        for save_request in save_requests:
+            clause = save_request.group(0)
+            if re.search(r"\b(?:niet|niets|niks|geen|not|nothing|no)\b", clause):
+                continue
+            if re.search(r"\b(?:uitleggen|vertellen|explain|tell)\b", clause):
+                continue
+            if re.search(
+                r"(?:[,;.!?]\s*)(?:(?:maar|nee|but|no)\s*[,;]?\s*)?"
+                r"(?:(?:doe|do)\s+(?:het|dit|dat|it|this|that)\s+(?:toch\s+)?niet|"
+                r"(?:toch\s+)?niet|laat\s+maar|never\s+mind|don't\s+do\s+it)\b",
+                text[save_request.end():],
+            ):
+                continue
+            return "update"
         # Selecting the active asset is an explicit state change, even when
         # the user does not use a generic create or update verb.
         if re.search(r"\b(?:selecteer|select|w[aä]hle)\b", text) and re.search(
