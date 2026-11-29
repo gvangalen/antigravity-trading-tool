@@ -414,6 +414,7 @@ def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
     from backend.celery_task import report_feed
 
     published = []
+    statements = []
     report = {"score_source_snapshot": {"assets": [
         {"symbol": "SPY", "score_status": "missing", "benchmark_score": None}]}}
 
@@ -426,6 +427,7 @@ def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
 
         def execute(self, sql):
             self.sql = sql
+            statements.append(sql)
 
         def fetchall(self):
             return [(7, 'weekly', date(2026, 11, 19), json.dumps(report), None)] if "FROM weekly_reports" in self.sql else []
@@ -449,6 +451,9 @@ def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
                         published.append((user_id, report_type, report_date, saved)))
     assert task_module.recover_coach_feed_events() == 1
     assert published == [(7, 'weekly', date(2026, 11, 19), report)]
+    assert "p.saved_at" in statements[3]
+    assert "to_jsonb(p)->'meta_json'->>'generated_at'" in statements[3]
+    assert "p.report_date >= CURRENT_DATE - 2" not in statements[3]
 
 
 def test_feed_recovery_dispatches_new_or_changed_paper_decisions(monkeypatch):

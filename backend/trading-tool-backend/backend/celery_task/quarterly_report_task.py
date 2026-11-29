@@ -1,6 +1,6 @@
 import logging
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from celery import shared_task
 
@@ -40,12 +40,12 @@ def generate_quarterly_report(user_id: int, scheduled_report_date: str | None = 
     if scheduled_report_date is not None:
         return run_scheduled_report(
             user_id, "quarterly", scheduled_report_date,
-            lambda day: _write_quarterly_report(user_id, day),
+            lambda day, snapshots: _write_quarterly_report(user_id, day, snapshots),
         )
     return _write_quarterly_report(user_id, date.today())
 
 
-def _write_quarterly_report(user_id: int, today: date):
+def _write_quarterly_report(user_id: int, today: date, daily_snapshots: list[dict] | None = None):
     logger.info("🟢 Start quarterly report generation (user_id=%s)", user_id)
 
     period_start, period_end = _get_quarter_period(today)
@@ -60,9 +60,13 @@ def _write_quarterly_report(user_id: int, today: date):
         entry_point="quarterly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_quarterly_report_sections(user_id=user_id, as_of_date=today)
+        report = generate_quarterly_report_sections(
+            user_id=user_id, as_of_date=today, daily_snapshots=daily_snapshots,
+        )
     if not isinstance(report, dict):
         raise RuntimeError("FINN quarterly report generation failed")
+
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
 
     logger.info("✅ FINN kwartaalrapport gegenereerd")
 

@@ -1,6 +1,6 @@
 import logging
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from celery import shared_task
 
@@ -45,12 +45,12 @@ def generate_monthly_report(user_id: int, scheduled_report_date: str | None = No
     if scheduled_report_date is not None:
         return run_scheduled_report(
             user_id, "monthly", scheduled_report_date,
-            lambda day: _write_monthly_report(user_id, day),
+            lambda day, snapshots: _write_monthly_report(user_id, day, snapshots),
         )
     return _write_monthly_report(user_id, date.today())
 
 
-def _write_monthly_report(user_id: int, today: date):
+def _write_monthly_report(user_id: int, today: date, daily_snapshots: list[dict] | None = None):
     """
     Genereert een monthly report voor één user.
 
@@ -74,11 +74,15 @@ def _write_monthly_report(user_id: int, today: date):
         entry_point="monthly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_monthly_report_sections(user_id=user_id, as_of_date=today)
+        report = generate_monthly_report_sections(
+            user_id=user_id, as_of_date=today, daily_snapshots=daily_snapshots,
+        )
 
     if not report or not isinstance(report, dict):
         logger.error("❌ FINN maandrapport gaf geen geldig resultaat")
         raise RuntimeError("FINN monthly report generation failed")
+
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
 
     logger.info("✅ FINN maandrapport gegenereerd")
 

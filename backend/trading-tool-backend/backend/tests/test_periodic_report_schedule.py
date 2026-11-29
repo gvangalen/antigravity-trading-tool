@@ -20,11 +20,18 @@ def test_unknown_owner_zone_does_not_fall_back_to_server_zone(zone):
 
 
 def test_period_boundaries_and_no_early_report():
-    assert schedule.due_report_types(date(2026, 11, 29), 21) == ()
-    assert schedule.due_report_types(date(2026, 11, 29), 22) == ("weekly",)
-    assert schedule.due_report_types(date(2026, 11, 30), 22) == ("monthly",)
-    assert schedule.due_report_types(date(2026, 12, 31), 22) == ("monthly", "quarterly")
-    assert schedule.due_report_types(date(2027, 1, 3), 22) == ("weekly",)
+    assert schedule.due_periods(date(2026, 11, 30), 0) == ()
+    assert schedule.due_periods(date(2026, 11, 30), 1) == (
+        ("weekly", date(2026, 11, 29)),
+        ("monthly", date(2026, 10, 31)),
+        ("quarterly", date(2026, 9, 30)),
+    )
+    # A missed Sunday run remains due throughout the following week.
+    assert schedule.due_periods(date(2026, 12, 5), 23)[0] == ("weekly", date(2026, 11, 29))
+    assert schedule.due_periods(date(2027, 1, 1), 1)[1:] == (
+        ("monthly", date(2026, 12, 31)),
+        ("quarterly", date(2026, 12, 31)),
+    )
 
 
 class Cursor:
@@ -68,7 +75,7 @@ def test_scheduled_generation_reuses_existing_report(monkeypatch):
     cursor = Cursor(exists=True)
     conn = Connection(cursor)
     monkeypatch.setattr(schedule, "get_db_connection", lambda: conn)
-    monkeypatch.setattr(schedule, "owner_local_date", lambda *_: (date(2026, 11, 29), 22))
+    monkeypatch.setattr(schedule, "owner_local_date", lambda *_: (date(2026, 11, 30), 1))
     called = []
     result = schedule.run_scheduled_report(7, "weekly", "2026-11-29", called.append)
     assert result == {"status": "already_exists"}
@@ -77,10 +84,11 @@ def test_scheduled_generation_reuses_existing_report(monkeypatch):
 
 
 @pytest.mark.parametrize("owner,local,lock", [
-    ((False, "user", "Europe/Amsterdam"), (date(2026, 11, 29), 22), True),
-    ((True, "guest", "Europe/Amsterdam"), (date(2026, 11, 29), 22), True),
-    ((True, "user", "Europe/Amsterdam"), (date(2026, 11, 30), 22), True),
-    ((True, "user", "Europe/Amsterdam"), (date(2026, 11, 29), 22), False),
+    ((False, "user", "Europe/Amsterdam"), (date(2026, 11, 30), 1), True),
+    ((True, "guest", "Europe/Amsterdam"), (date(2026, 11, 30), 1), True),
+    ((True, "user", "Europe/Amsterdam"), (date(2026, 11, 29), 22), True),
+    ((True, "user", "Europe/Amsterdam"), (date(2026, 11, 30), 0), True),
+    ((True, "user", "Europe/Amsterdam"), (date(2026, 11, 30), 1), False),
 ])
 def test_scheduled_generation_fails_closed_before_ai(monkeypatch, owner, local, lock):
     cursor = Cursor(owner=owner, lock=lock)
@@ -98,14 +106,60 @@ def test_scheduled_generation_passes_local_date_and_holds_lock(monkeypatch):
     cursor = Cursor()
     conn = Connection(cursor)
     monkeypatch.setattr(schedule, "get_db_connection", lambda: conn)
-    monkeypatch.setattr(schedule, "owner_local_date", lambda *_: (date(2026, 11, 29), 23))
+    monkeypatch.setattr(schedule, "owner_local_date", lambda *_: (date(2026, 11, 30), 1))
+    snapshots = [{"report_date": "2026-11-29", "snapshot": {"assets": []}}]
+    monkeypatch.setattr(schedule, "_closed_daily_snapshots", lambda *_args, **_kwargs: snapshots)
 
-    def generate(day):
+    def generate(day, evidence):
         assert not conn.closed
         assert day == date(2026, 11, 29)
+        assert evidence == snapshots
         return {"status": "ok"}
 
     assert schedule.run_scheduled_report(7, "weekly", "2026-11-29", generate) == {"status": "ok"}
+    assert conn.closed
+
+
+def test_closed_evidence_uses_observed_local_date_not_server_report_date():
+    class DailyCursor:
+        def execute(self, sql, args):
+            assert "FROM daily_reports" in sql
+            assert args == (7, date(2026, 11, 22), date(2026, 11, 30))
+
+        def fetchall(self):
+            def saved(instant, score):
+                return {"observed_at": instant, "report_v2": {
+                    "version": 2, "plans": [{"symbol": "BTC", "pair": "BTC/USDT", "market_id": 2}],
+                    "portfolio": {}, "automation": {},
+                }, "assets": [{"symbol": "BTC", "pair": "BTC/USDT", "market_id": 2,
+                              "benchmark_score": score}]}
+
+            return [
+                (date(2026, 11, 30), saved("2026-11-30T05:20:00+00:00", 51)),
+                (date(2026, 11, 29), saved("2026-11-29T05:20:00+00:00", 49)),
+                (date(2026, 11, 28), saved("2026-11-28T05:20:00+00:00", 47)),
+                (date(2026, 11, 27), {"observed_at": "2026-11-27T05:20:00+00:00",
+                                       "report_v2": {"version": 2}, "assets": [{"symbol": "BTC"}]}),
+            ]
+
+    rows = schedule._closed_daily_snapshots(
+        DailyCursor(), user_id=7, report_type="weekly",
+        report_date=date(2026, 11, 29), zone_name="America/Los_Angeles",
+    )
+    assert [row["report_date"] for row in rows] == ["2026-11-27", "2026-11-28", "2026-11-29"]
+    assert rows[-1]["snapshot"]["assets"][0]["benchmark_score"] == 51
+
+
+def test_missing_daily_evidence_waits_for_later_catchup(monkeypatch):
+    conn = Connection(Cursor())
+    monkeypatch.setattr(schedule, "get_db_connection", lambda: conn)
+    monkeypatch.setattr(schedule, "owner_local_date", lambda *_: (date(2026, 11, 30), 1))
+    monkeypatch.setattr(schedule, "_closed_daily_snapshots", lambda *_args, **_kwargs: [])
+    called = []
+    assert schedule.run_scheduled_report(7, "weekly", "2026-11-29", called.append) == {
+        "status": "waiting_for_daily_evidence",
+    }
+    assert called == []
     assert conn.closed
 
 
@@ -122,6 +176,7 @@ def test_dispatch_only_missing_due_report_with_owner_date(monkeypatch):
 
         def execute(self, sql, _args=None):
             self.sql = sql
+            self.args = _args
 
         def fetchall(self):
             assert "is_active = TRUE" in self.sql
@@ -129,7 +184,8 @@ def test_dispatch_only_missing_due_report_with_owner_date(monkeypatch):
             return [(7, "Europe/Amsterdam"), (8, "America/Los_Angeles"), (9, None)]
 
         def fetchone(self):
-            return None
+            return (1,) if ("monthly_reports" in self.sql or "quarterly_reports" in self.sql
+                            or self.args[0] == 8) else None
 
     class Broker:
         def __init__(self):
@@ -154,8 +210,8 @@ def test_dispatch_only_missing_due_report_with_owner_date(monkeypatch):
     monkeypatch.setattr(schedule, "get_db_connection", lambda: conn)
     monkeypatch.setattr(schedule, "_broker_client", lambda: broker)
     monkeypatch.setattr(schedule, "owner_local_date", lambda _now, zone: {
-        "Europe/Amsterdam": (date(2026, 11, 29), 22),
-        "America/Los_Angeles": (date(2026, 11, 29), 21),
+        "Europe/Amsterdam": (date(2026, 11, 30), 1),
+        "America/Los_Angeles": (date(2026, 11, 29), 23),
     }.get(zone))
     monkeypatch.setattr(schedule.current_app, "send_task",
                         lambda name, **kwargs: sent.append((name, kwargs)))

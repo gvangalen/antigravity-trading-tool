@@ -690,7 +690,10 @@ def recover_coach_feed_events():
             existing = cur.fetchone() or (None, None, None)
             sources = [
                 f"SELECT p.user_id, '{kind}' AS report_type, p.report_date, "
-                f"to_jsonb(p)->'meta_json' AS saved_meta FROM {table} p"
+                f"to_jsonb(p)->'meta_json' AS saved_meta, "
+                f"COALESCE(to_jsonb(p)->'meta_json'->>'generated_at', "
+                f"to_jsonb(p)->>'created_at', "
+                f"to_jsonb(p)->>'generated_at') AS saved_at FROM {table} p"
                 for kind, table, present in zip(
                     ('weekly', 'monthly', 'quarterly'),
                     ('weekly_reports', 'monthly_reports', 'quarterly_reports'),
@@ -710,7 +713,11 @@ def recover_coach_feed_events():
                       AND f.event_key=p.report_type || '-report:' || p.report_date::TEXT
                     ORDER BY f.created_at DESC, f.id DESC LIMIT 1
                 ) f ON TRUE
-                WHERE p.report_date >= CURRENT_DATE - 2
+                -- A recovered report can describe an older closed period.
+                -- Its insertion time, not its historical report_date, bounds
+                -- feed recovery after a transient publication failure.
+                WHERE COALESCE(NULLIF(p.saved_at, '')::timestamptz,
+                               p.report_date::timestamptz) >= NOW() - INTERVAL '2 days'
                   AND (f.evidence IS NULL OR (f.status IN ('unread','read')
                        AND f.evidence->>'attention_kind' IS NULL))
                 ORDER BY p.report_date DESC LIMIT 12

@@ -386,7 +386,7 @@ def _report_facts(context: dict[str, Any]) -> dict[str, Any]:
             "display_symbol": item.get("pair") or item.get("symbol"),
             "asset_class": item.get("asset_class"),
             "market_timezone": item.get("market_timezone"),
-            "market_session_at_report": _regular_session_at(
+            "market_session_at_report": item.get("frozen_market_session_at_report") or _regular_session_at(
                 context.get("observed_at"), item.get("asset_class"),
                 item.get("market_timezone"),
             ),
@@ -677,7 +677,8 @@ def _report_v2_comparison(context: dict[str, Any], facts: dict[str, Any]) -> dic
 
 
 def _report_v2_period_comparison(context: dict[str, Any], facts: dict[str, Any],
-                                 period: str, *, as_of_date: date | None = None) -> dict[str, Any]:
+                                 period: str, *, as_of_date: date | None = None,
+                                 closed_period: bool = False) -> dict[str, Any]:
     """Compare pair-scoped saved snapshots from this period with its starting point.
 
     Daily report snapshots are evidence. A missing baseline leaves the change
@@ -708,9 +709,10 @@ def _report_v2_period_comparison(context: dict[str, Any], facts: dict[str, Any],
     # The report hierarchy is built from dated daily evidence, rather than
     # reusing another report's prose or assuming a missing report means zero.
     # Month groups its days into calendar weeks; quarter groups them into
-    # calendar months. The current, unfinished day is a separate observation.
+    # calendar months. The last frozen observation stays separately dated.
+    current_day = context.get("frozen_observed_date") if closed_period else today.isoformat()
     current = [{
-        "date": today.isoformat(),
+        "date": current_day,
         "asset": asset.get("pair") or asset.get("symbol") or asset.get("market_id"),
         "benchmark_score": asset.get("benchmark_score"),
         "scores": asset.get("scores") or {},
@@ -765,16 +767,18 @@ def _report_v2_period_comparison(context: dict[str, Any], facts: dict[str, Any],
             "assets": asset_summaries,
         })
         cursor = end + timedelta(days=1)
-    # A report generated during the current calendar day is still a snapshot,
-    # including on Sunday or the final day of a month or quarter.
-    period_complete = False
+    # The calendar can be closed while its last saved daily observation covers
+    # only part of the final day. Preserve that distinct coverage date.
+    period_complete = closed_period
     comparison.update({
         "period": period,
         "period_start": start.isoformat(),
         "period_end": today.isoformat(),
-        "observation_days": len(within),
-        "included_dates": [str(row.get("report_date")) for row in within],
+        "observation_days": len(within) + (1 if closed_period else 0),
+        "included_dates": [str(row.get("report_date")) for row in within]
+                          + ([current_day] if closed_period and current_day else []),
         "period_complete": period_complete,
+        "coverage_through": current_day if closed_period else None,
         "baseline_date": baseline.get("report_date") if baseline else None,
         "period_observations": observations[:150],
         "subperiods": subperiods,
@@ -809,7 +813,15 @@ def _report_v2_factual_fallbacks(context: dict[str, Any], facts: dict[str, Any],
         "en": {"daily": "the past seven days", "weekly": "this week", "monthly": "this month", "quarterly": "this quarter"},
         "de": {"daily": "der letzten sieben Tage", "weekly": "dieser Woche", "monthly": "dieses Monats", "quarterly": "dieses Quartals"},
     }
-    period_label = period_labels.get(locale, period_labels["en"]).get(period, period)
+    closed_labels = {
+        "nl": {"weekly": "de afgelopen week", "monthly": "de afgelopen maand", "quarterly": "het afgelopen kwartaal"},
+        "en": {"weekly": "the past week", "monthly": "the past month", "quarterly": "the past quarter"},
+        "de": {"weekly": "der vergangenen Woche", "monthly": "des vergangenen Monats",
+               "quarterly": "des vergangenen Quartals"},
+    }
+    period_label = ((closed_labels.get(locale, closed_labels["en"]).get(period)
+                     if comparison.get("period_complete") else None)
+                    or period_labels.get(locale, period_labels["en"]).get(period, period))
     change_labels = {
         "nl": {"benchmark_score": "benchmarkscore", "market_score": "marktscore",
                "macro_score": "macroscore", "technical_score": "technische score",
@@ -1081,9 +1093,11 @@ def _report_v2_contradicts_facts(section: str, value: str, facts: dict[str, Any]
 
 
 def generate_unified_daily_report_sections(user_id: int, period: str = "daily",
-                                           *, as_of_date: date | None = None) -> dict[str, Any]:
+                                           *, as_of_date: date | None = None,
+                                           frozen_context: dict[str, Any] | None = None,
+                                           closed_period: bool = False) -> dict[str, Any]:
     """Generate prose, preserving the report storage shape without old agent snapshots."""
-    context = asyncio.run(
+    context = frozen_context if frozen_context is not None else asyncio.run(
         _load_context(user_id) if period == "daily" and as_of_date is None
         else _load_context(user_id, period) if as_of_date is None
         else _load_context(user_id, period, as_of_date=as_of_date)
@@ -1092,7 +1106,9 @@ def generate_unified_daily_report_sections(user_id: int, period: str = "daily",
     facts = _report_facts(context)
     locale = str(context.get("locale") or "nl").lower()
     comparison = (_report_v2_comparison(context, facts) if period == "daily"
-                  else _report_v2_period_comparison(context, facts, period, as_of_date=as_of_date))
+                  else _report_v2_period_comparison(context, facts, period,
+                                                     as_of_date=as_of_date,
+                                                     closed_period=closed_period))
     report_v2_evidence = {
         "portfolio": context.get("report_portfolios") or {},
         "automation": _report_automation_evidence(context.get("report_bot_status")),
@@ -1156,12 +1172,14 @@ def generate_unified_daily_report_sections(user_id: int, period: str = "daily",
             "For historical component scores, never use unlabeled slash-separated triples. "
             "Always name each value from its own dated record explicitly as Market, Macro and "
             "Technical (or their requested-language equivalents); do not swap Market and Macro. "
-            "Name gaps in coverage; a subperiod with no observations is unknown. The current "
-            "day is an unfinished snapshot, not a completed day. A trend requires at least two "
+            "Name gaps in coverage; a subperiod with no observations is unknown. A saved daily "
+            "snapshot may cover only part of its day. A trend requires at least two "
             "comparable dated observations. The retrospective may compare only the supplied "
             "prior observations; never claim a prior forecast was correct without evidence. "
             "When comparison.period_complete is false, call the period ongoing and name the "
             "comparison.included_dates rather than presenting a completed week or month. "
+            "When period_complete is true, the calendar period is closed, but do not claim "
+            "measurements after comparison.coverage_through or for unobserved days. "
             "Portfolio distinguishes Paper from Live and unknown balances from zero. "
             "Analysis explains the benchmark for each relevant pair, including absent components. "
             "Plan explains saved cadence, conditions and amount rule. For every saved weekly "
@@ -1577,12 +1595,82 @@ def _period_start(period: str, today: date) -> date:
     raise ValueError("unsupported_report_period")
 
 
+def _frozen_period_context(daily_snapshots: list[dict[str, Any]]) -> dict[str, Any]:
+    """Rebuild only the facts saved in dated daily reports; never read today's state."""
+    if not daily_snapshots:
+        raise ValueError("closed_period_daily_evidence_missing")
+    latest = daily_snapshots[-1]
+    snapshot = latest["snapshot"]
+    report_v2 = snapshot["report_v2"]
+    plans = report_v2.get("plans") or []
+    saved_bots = (report_v2.get("automation") or {}).get("bots") or []
+    symbol_counts = {}
+    for asset in snapshot.get("assets") or []:
+        if isinstance(asset, dict) and asset.get("symbol"):
+            symbol_counts[asset["symbol"]] = symbol_counts.get(asset["symbol"], 0) + 1
+    assets = []
+    for item in snapshot.get("assets") or []:
+        if not isinstance(item, dict):
+            continue
+        matching = next((plan for plan in plans if isinstance(plan, dict)
+                         and plan.get("symbol") == item.get("symbol")
+                         and plan.get("pair") == item.get("pair")
+                         and plan.get("market_id") == item.get("market_id")), {})
+        configured = item.get("configured_indicators")
+        assets.append({
+            "symbol": item.get("symbol"), "pair": item.get("pair"),
+            "market_id": item.get("market_id"),
+            "frozen_market_session_at_report": item.get("market_session_at_report"),
+            "benchmark": {
+                "source_status": item.get("score_status"),
+                "as_of": item.get("score_report_date"),
+                "component_source_status": item.get("component_source_status") or {},
+                "component_source_observed_at": item.get("component_source_observed_at") or {},
+                "reported_scores": item.get("reported_scores") or {},
+                "benchmark_score": item.get("benchmark_score"),
+                "matches": matching.get("matches") or item.get("matches") or [],
+            },
+            "market_snapshot": item.get("market_snapshot") or {},
+            "verified_indicator_evidence": item.get("verified_indicator_evidence") or {},
+            "indicator_configuration": {
+                category: [{"indicator": name, "enabled": True} for name in names]
+                for category, names in configured.items() if isinstance(names, list)
+            } if isinstance(configured, dict) else None,
+            "setups": matching.get("setups") or [],
+            "strategies": matching.get("strategies") or [],
+            "bots": [{"id": bot.get("bot_id"), "name": bot.get("bot_name"),
+                      "is_live": bot.get("is_live"), "is_active": bot.get("is_active")}
+                     for bot in saved_bots if isinstance(bot, dict)
+                     and (bot.get("trading_pair") == item.get("pair") if item.get("pair")
+                          else bot.get("symbol") == item.get("symbol")
+                          and symbol_counts.get(item.get("symbol")) == 1
+                          and (bot.get("trading_pair") is None or
+                               item.get("market_session_at_report") != "not_applicable"))],
+        })
+    return {
+        "locale": snapshot.get("content_locale") or "nl",
+        "observed_at": snapshot.get("observed_at"),
+        "frozen_observed_date": latest["report_date"],
+        "assets": assets,
+        "report_portfolios": report_v2.get("portfolio") or {},
+        "report_bot_status": report_v2.get("automation") or {},
+        "report_previous": daily_snapshots[:-1],
+    }
+
+
 def generate_unified_period_report_sections(user_id: int, period: str,
-                                            *, as_of_date: date | None = None) -> dict[str, Any]:
+                                            *, as_of_date: date | None = None,
+                                            daily_snapshots: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Use Report 2.0's frozen owner facts and six-section FINN writer for every period."""
     if period not in {"weekly", "monthly", "quarterly"}:
         raise ValueError("unsupported_report_period")
-    report = generate_unified_daily_report_sections(user_id, period=period, as_of_date=as_of_date)
+    if daily_snapshots is not None and as_of_date is None:
+        raise ValueError("closed_period_end_missing")
+    report = generate_unified_daily_report_sections(
+        user_id, period=period, as_of_date=as_of_date,
+        frozen_context=_frozen_period_context(daily_snapshots) if daily_snapshots is not None else None,
+        closed_period=daily_snapshots is not None,
+    )
     snapshot = report["score_source_snapshot"]
     v2_sections = snapshot["report_v2"]["sections"]
     return {
@@ -1604,13 +1692,19 @@ def generate_unified_period_report_sections(user_id: int, period: str,
     }
 
 
-def generate_weekly_report_sections(user_id: int, *, as_of_date: date | None = None) -> dict[str, Any]:
-    return generate_unified_period_report_sections(user_id, "weekly", as_of_date=as_of_date)
+def generate_weekly_report_sections(user_id: int, *, as_of_date: date | None = None,
+                                    daily_snapshots: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return generate_unified_period_report_sections(user_id, "weekly", as_of_date=as_of_date,
+                                                   daily_snapshots=daily_snapshots)
 
 
-def generate_monthly_report_sections(user_id: int, *, as_of_date: date | None = None) -> dict[str, Any]:
-    return generate_unified_period_report_sections(user_id, "monthly", as_of_date=as_of_date)
+def generate_monthly_report_sections(user_id: int, *, as_of_date: date | None = None,
+                                     daily_snapshots: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return generate_unified_period_report_sections(user_id, "monthly", as_of_date=as_of_date,
+                                                   daily_snapshots=daily_snapshots)
 
 
-def generate_quarterly_report_sections(user_id: int, *, as_of_date: date | None = None) -> dict[str, Any]:
-    return generate_unified_period_report_sections(user_id, "quarterly", as_of_date=as_of_date)
+def generate_quarterly_report_sections(user_id: int, *, as_of_date: date | None = None,
+                                       daily_snapshots: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return generate_unified_period_report_sections(user_id, "quarterly", as_of_date=as_of_date,
+                                                   daily_snapshots=daily_snapshots)

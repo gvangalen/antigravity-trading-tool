@@ -1,6 +1,6 @@
 import logging
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from celery import shared_task
 
@@ -39,12 +39,12 @@ def generate_weekly_report(user_id: int, scheduled_report_date: str | None = Non
     if scheduled_report_date is not None:
         return run_scheduled_report(
             user_id, "weekly", scheduled_report_date,
-            lambda day: _write_weekly_report(user_id, day),
+            lambda day, snapshots: _write_weekly_report(user_id, day, snapshots),
         )
     return _write_weekly_report(user_id, date.today())
 
 
-def _write_weekly_report(user_id: int, today: date):
+def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] | None = None):
     """
     Genereert en slaat een weekly report op.
 
@@ -68,7 +68,9 @@ def _write_weekly_report(user_id: int, today: date):
         entry_point="weekly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_weekly_report_sections(user_id=user_id, as_of_date=today)
+        report = generate_weekly_report_sections(
+            user_id=user_id, as_of_date=today, daily_snapshots=daily_snapshots,
+        )
 
     if not report or not isinstance(report, dict):
         logger.error("❌ Weekly report agent gaf geen geldig resultaat")
@@ -78,6 +80,8 @@ def _write_weekly_report(user_id: int, today: date):
         "✅ Weekly report agent OK, sections=%s",
         list(report.keys()),
     )
+
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
 
     # Fallback summary (vereist veld in tabel)
     summary = report.get("executive_summary") or report.get("outlook") or "Weekly market summary"
