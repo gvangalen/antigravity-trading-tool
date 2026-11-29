@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
-Phase: `QA_NOT_ACCEPTED_RUNNER_REPAIR_PENDING`. Productbranch
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
 `codex/finn-trader-discovery-contract-20261129`, broncodehead
 `c80cc97f6b262ed4a57d4358362bd8b6848f8dcf` in
 [PR #1447](https://github.com/gvangalen/antigravity-trading-tool/pull/1447).
@@ -56,6 +56,21 @@ owner-scoped databasesnapshot, waardoor de voorstelcontrole ten onrechte zou
 falen. [PR #1448](https://github.com/gvangalen/antigravity-trading-tool/pull/1448)
 repareert die bewijsketen; de beschermde profielwrite wordt pas op een nieuwe
 exact-SHA QA-goal getest.
+
+De runnerreparatie projecteert uitsluitend de acht toegestane profielvelden
+voor een eigenaargebonden staatshash; de brede eigenaarhash en de bestaande
+order- en Live-botcontroles blijven deel van de bewijsvergelijking. De gerichte
+runner-suite had **153 passed, 1 skipped** en de volledige lokale backendsuite
+**5.793 passed, 8 skipped**. Onafhankelijke QA- en Security-codebeoordelingen
+vonden geen blocker. [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46247565635)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46248261543)
+hadden elk vijf geslaagde jobs. PR #1448 is gemerged als
+`aef2aa3c308b2b1cd0de1db981273b4063923038`; de
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46248912969)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` meldden exact die SHA met HTTP 200. De CI en deploy van
+deze statusupdate moeten nog afronden; daarna volgt de nieuwe onafhankelijke
+negenbeurtenmatrix op de definitieve publieke SHA.
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
