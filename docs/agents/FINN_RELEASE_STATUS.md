@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
-Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Huidige reparatiebranch
+Phase: `QA_SCOPED_ACCEPTED`. Huidige reparatiebranch
 `codex/finn-profile-save-verb-routing-20261129`; oorspronkelijke productbranch
 `codex/finn-trader-discovery-contract-20261129`, broncodehead
 `c80cc97f6b262ed4a57d4358362bd8b6848f8dcf` in
@@ -112,8 +112,26 @@ hadden elk vijf geslaagde jobs. De
 [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46254295180)
 slaagde; GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` gaven exact de merge-SHA met HTTP 200. De CI en deploy van
-deze statusupdate volgen nog. Daarna gaat de definitieve publieke SHA naar
-onafhankelijke QA voor de volledige negenbeurtenmatrix.
+deze statusupdate slaagden eveneens: vijf groene jobs in
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46254479597)
+en geslaagde [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46255181162).
+GitHub main, publieke backend en frontend gaven daarna exact
+`3c7d67198b1f79efe510c13c7f436dfb22ca7f96` met HTTP 200.
+
+Onafhankelijke QA gaf op die publieke SHA **ACCEPTED** voor de afgesproken
+beschermde negenbeurtenmatrix. De
+[auth-preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46255362361)
+slaagde; de [matrixrun](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46255543109)
+gaf **9/9 PASS**, nul fouten of overgeslagen beurten (artifact SHA-256
+`aa72e13eb7dbf14711fd92fca2de6c5b71be7d347d7c49b7199960578a0fd35d`).
+De eerdere kennismaking-naar-`Sla ... op`-fout is hersteld. Twee bevestigde
+profielwijzigingen en hun idempotente replay hadden de verwachte eigenaargebonden
+database-effecten; vóór bevestiging was er geen write. Alle beurten hadden
+polling/SSE-pariteit, brokerorders en Live-bots bleven gelijk en er waren nul
+Live-calls. De gesaneerde tekstcontrole bewijst niet dat het hypothetische
+Smart DCA-antwoord nergens impliciet een opgeslagen setup claimt; browserweergave
+viel buiten deze matrix. Deze verdictregistratie is uitsluitend documentatie
+en verandert de door QA geteste productcode niet.
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
