@@ -19,6 +19,7 @@ PolicyClass = Literal[
     "unsupported_action",
 ]
 OperationType = Literal[
+    "save_trader_profile",
     "select_asset",
     "create_indicator_configuration",
     "create_setup",

@@ -28,6 +28,7 @@ _READ_SCOPES: dict[str, tuple[str, ...]] = {
 }
 
 _PROPOSAL_OPERATIONS: dict[str, tuple[str, ...]] = {
+    "save_trader_profile_proposal": ("save_trader_profile",),
     "create_manual_trade_plan_proposal": ("create_manual_trade_plan",),
     "create_or_update_trade_plan_proposal": (
         "create_setup", "update_setup", "delete_setup",
@@ -525,6 +526,26 @@ class FinnResponsesToolCatalog:
                         "additionalProperties": False,
                     },
                 }
+                if contract.operation_id == "save_trader_profile":
+                    from backend.domain.finn_trader_profile_action_contract import PROFILE_FIELD_OPTIONS
+
+                    properties["inputs"]["description"] = (
+                        "Use only preferences the user has stated in this conversation or explicitly "
+                        "confirmed from their saved profile. Do not infer risk tolerance, experience, "
+                        "asset focus, or a trading rule from a broad goal. Ask for missing details; "
+                        "a confirmed profile is not a saved setup or an order."
+                    )
+                    properties["inputs"]["properties"]["profile_fields"] = {
+                        "type": "object",
+                        "description": "Only the exact preferences the user wants to save or change.",
+                        "properties": {
+                            key: {"type": "array", "items": {"type": "string", "enum": values},
+                                  "minItems": 0, "maxItems": 3}
+                            for key, values in PROFILE_FIELD_OPTIONS.items()
+                        } | {"trader_context": {"type": "string", "maxLength": 1000}},
+                        "minProperties": 1,
+                        "additionalProperties": False,
+                    }
                 required = ["operation_id", "inputs", "draft_intent"]
                 if contract.operation_id == "create_bot":
                     properties["target_reference"] = {

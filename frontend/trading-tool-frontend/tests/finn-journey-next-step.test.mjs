@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { affirmativeJourneyReply, journeyNextStepAfterConfirmedWrite } from '../lib/finnJourneyNextStep.mjs';
 
+test('confirmed trader profile offers a guided choice without selecting an asset or executing a trade', () => {
+  const guidance = journeyNextStepAfterConfirmedWrite('save_trader_profile', { step: 'choose_approach' });
+  assert.match(guidance.question, /traderprofiel is opgeslagen/);
+  assert.match(guidance.choices[0].reply, /gewone DCA, Smart DCA/);
+  assert.match(guidance.choices[0].reply, /Vraag alleen naar de eerstvolgende ontbrekende keuze/);
+});
+
 test('confirmed setup asks about a strategy for the exact saved pair', () => {
   const guidance = journeyNextStepAfterConfirmedWrite('create_setup', {
     step: 'strategy', setup_id: 42, pair: 'BTC/USDT',

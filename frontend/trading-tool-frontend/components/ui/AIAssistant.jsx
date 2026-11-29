@@ -1942,7 +1942,7 @@ function AIAssistantContent({
         const operationId = execution.operation_type || displayContext.operation_id || "";
         const suppliedInputs = displayContext.supplied_inputs || {};
         const canonicalEntity = execution.action_result?.canonical_entity || {};
-        const operationLabel = operationId === "create_manual_trade_plan" ? "Handmatig tradeplan" : operationId.includes("bot") ? "Paper-bot" : operationId.includes("strategy") ? "Strategie" : operationId.includes("setup") ? "Setup" : operationId.includes("indicator_configuration") ? "Indicator" : operationId.startsWith("watchlist_") ? "Watchlist" : "Actie";
+        const operationLabel = operationId === "save_trader_profile" ? "Traderprofiel" : operationId === "create_manual_trade_plan" ? "Handmatig tradeplan" : operationId.includes("bot") ? "Paper-bot" : operationId.includes("strategy") ? "Strategie" : operationId.includes("setup") ? "Setup" : operationId.includes("indicator_configuration") ? "Indicator" : operationId.startsWith("watchlist_") ? "Watchlist" : "Actie";
         const resultName = execution.action_result?.canonical_name
           || canonicalEntity.name
           || suppliedInputs.name
@@ -1954,7 +1954,9 @@ function AIAssistantContent({
         const watchlistQuote = suppliedInputs.quote_currency || execution.action_result?.quote_currency;
         const watchlistName = watchlistQuote ? `${watchlistAsset}/${watchlistQuote}` : watchlistAsset;
         const savedTradePlan = displayContext.requested_state || {};
-        const analysisResultText = operationId.startsWith("watchlist_")
+        const analysisResultText = operationId === "save_trader_profile"
+          ? at("draftCards.traderProfileSaved", "Je traderprofiel is opgeslagen.")
+          : operationId.startsWith("watchlist_")
           ? `${watchlistName} is ${operationId === "watchlist_remove" ? "uit je watchlist verwijderd" : "aan je watchlist toegevoegd"}.`
           : operationId === "create_manual_trade_plan"
             ? at("draftCards.manualTradeSaved", "Tradeplan {asset}/{quote} opgeslagen (plan {id}). Instap {entry}, hoeveelheid {quantity}, stop {stop}, doelen {targets}. Gepland verlies bij stop: {loss} {quote}. Er is geen order geplaatst of bot geactiveerd.", {
@@ -2430,6 +2432,38 @@ function AIAssistantContent({
     const isWatchlistAction = ["watchlist_add", "watchlist_remove"].includes(operationId);
     const isIndicatorAction = ["create_indicator_configuration", "update_indicator_configuration", "delete_indicator_configuration"].includes(operationId);
     const suppliedInputs = displayContext.supplied_inputs || {};
+    if (operationId === "save_trader_profile") {
+      const fields = suppliedInputs.profile_fields || {};
+      const labels = t?.traderProfile?.options || {};
+      const rows = [
+        ["investment_goals_list", t?.traderProfile?.groups?.goals?.title, labels.goals],
+        ["experience_levels", t?.traderProfile?.groups?.experience?.title, labels.experienceLevels],
+        ["trader_types", t?.traderProfile?.groups?.traderTypes?.title, labels.traderTypes],
+        ["risk_profiles", t?.traderProfile?.groups?.risk?.title, labels.riskProfiles],
+        ["asset_focus", t?.traderProfile?.groups?.assetFocus?.title, labels.assetFocus],
+        ["primary_timeframes", t?.traderProfile?.groups?.timeframes?.title, labels.timeframes],
+        ["behavior_flags", t?.traderProfile?.groups?.behavior?.title, labels.behaviorFlags],
+        ["trader_context", t?.traderProfile?.groups?.traderContext?.title, {}],
+      ].filter(([key]) => fields[key] !== undefined).map(([key, title, options]) => ({
+        key, title: title || key,
+        value: Array.isArray(fields[key])
+          ? fields[key].length ? fields[key].map((value) => options?.[value] || value).join(", ") : at("draftCards.traderProfileClear", "Verwijderen")
+          : String(fields[key]).trim() || at("draftCards.traderProfileClear", "Verwijderen"),
+      }));
+      return (
+        <div className="mt-4 min-w-0 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-900 dark:bg-blue-950/20">
+          <h3 className="text-sm font-bold text-slate-950 dark:text-white">{at("draftCards.traderProfileTitle", "Jouw traderprofiel")}</h3>
+          <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">{at("draftCards.traderProfileReview", "Controleer deze keuzes. Na bevestiging gebruiken we ze om je volgende plan concreter te maken.")}</p>
+          <dl className="mt-3 divide-y divide-blue-100 text-xs dark:divide-blue-900/50">
+            {rows.map((row) => <div key={row.key} className="flex justify-between gap-3 py-1.5"><dt className="text-slate-600 dark:text-slate-300">{row.title}</dt><dd className="break-words text-right font-semibold text-slate-950 dark:text-white">{row.value}</dd></div>)}
+          </dl>
+          <div className="mt-4 flex gap-2">
+            <button type="button" onClick={() => void handleExecuteAction(actionOnly[0])} disabled={!rows.length || loading || executingAction || message.confirmationSuspended} className={actionButtonStyles({ variant: "primary", className: "rounded-xl px-4 py-2.5 text-xs" })}>{at("draftCards.traderProfileSave", "Profiel opslaan")}</button>
+            <button type="button" onClick={() => void handleCancelDraft(messages.indexOf(message))} disabled={executingAction} className="rounded-xl px-3 py-2 text-xs text-slate-600 dark:text-slate-300">{at("draftCards.cancel", "Annuleren")}</button>
+          </div>
+        </div>
+      );
+    }
     if (operationId === "create_manual_trade_plan") {
       const plan = displayContext.requested_state || {};
       const quote = plan.quote_currency || "";

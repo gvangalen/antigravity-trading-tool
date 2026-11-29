@@ -15,6 +15,7 @@ ProposalStatus = Literal["draft", "pending_confirmation", "confirmed", "invalida
 
 class ProposalTarget(BaseModel):
     target_type: Literal[
+        "profile",
         "indicator_configuration",
         "asset",
         "setup",
@@ -59,6 +60,18 @@ class AssetSelectionChange(BaseModel):
         if not normalized:
             raise ValueError("asset_required")
         return normalized
+
+    class Config:
+        extra = "forbid"
+
+
+class TraderProfileChange(BaseModel):
+    profile_fields: Dict[str, Any]
+
+    @validator("profile_fields")
+    def _validate_fields(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        from backend.domain.finn_trader_profile_action_contract import validate_profile_fields
+        return validate_profile_fields(value)
 
     class Config:
         extra = "forbid"
@@ -244,6 +257,7 @@ class ManualOrderChange(BaseModel):
 
 
 ProposalChangeUnion = Union[
+    TraderProfileChange,
     AssetSelectionChange,
     IndicatorConfigurationChange,
     SetupCreateChange,
@@ -283,6 +297,7 @@ class ValidatedProposalInput(BaseModel):
         operation = values.get("operation_type")
         change = values.get("change")
         expected = {
+            "save_trader_profile": TraderProfileChange,
             "select_asset": AssetSelectionChange,
             "create_indicator_configuration": IndicatorConfigurationChange,
             "update_indicator_configuration": IndicatorConfigurationChange,

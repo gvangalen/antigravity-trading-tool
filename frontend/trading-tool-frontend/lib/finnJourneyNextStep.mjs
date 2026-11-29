@@ -2,6 +2,14 @@ const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
 const pairName = (value) => /^[A-Z0-9][A-Z0-9._/-]{0,30}$/.test(value || '');
 
 export function journeyNextStepAfterConfirmedWrite(operationId, nextStep, locale = 'nl') {
+  if (operationId === 'save_trader_profile' && nextStep?.step === 'choose_approach') {
+    const copy = {
+      nl: ['Je traderprofiel is opgeslagen. Wil je nu samen een passende aanpak kiezen en die uitwerken tot een concreet plan?', 'Kies mijn aanpak', 'Lees mijn zojuist opgeslagen traderprofiel. Leg kort uit welke aanpak bij mijn doelen en ervaring kan passen, waaronder gewone DCA, Smart DCA of een handmatige trade als relevant. Vraag alleen naar de eerstvolgende ontbrekende keuze voor een concreet plan; gebruik geen profielvoorkeur als actieve handelsregel.'],
+      en: ['Your trader profile is saved. Would you like to choose an approach and turn it into a concrete plan?', 'Choose my approach', 'Read my saved trader profile. Briefly explain which approach could fit my goals and experience, including regular DCA, Smart DCA or a manual trade where relevant. Ask only for the next missing choice for a concrete plan; do not treat a profile preference as an active trading rule.'],
+      de: ['Dein Traderprofil ist gespeichert. Möchtest du einen Ansatz wählen und daraus einen konkreten Plan machen?', 'Ansatz wählen', 'Lies mein gespeichertes Traderprofil. Erkläre kurz, welcher Ansatz zu meinen Zielen und meiner Erfahrung passen könnte, einschließlich normalem DCA, Smart DCA oder einem manuellen Trade, falls relevant. Frage nur nach der nächsten fehlenden Entscheidung für einen konkreten Plan; behandle eine Profilpräferenz nicht als aktive Handelsregel.'],
+    }[String(locale).split('-')[0]];
+    return copy ? { question: copy[0], choices: [{ label: copy[1], reply: copy[2] }] } : null;
+  }
   if (!['create_setup', 'create_strategy'].includes(operationId) ||
       !positiveId(nextStep?.setup_id) || !pairName(nextStep?.pair)) return null;
   const language = String(locale).split('-')[0];

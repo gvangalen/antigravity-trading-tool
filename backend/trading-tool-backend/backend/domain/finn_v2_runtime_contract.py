@@ -631,6 +631,7 @@ def record_guided_draft(state: Dict[str, Any], *, guided_state: Dict[str, Any]) 
     state = dict(state)
     operation_id = str(state.get("final_operation_id") or state.get("initial_operation_id") or "")
     if operation_id not in {
+        "save_trader_profile",
         "create_setup",
         "update_setup",
         "delete_setup",
