@@ -52,6 +52,7 @@ class FinnV2ActionAdapterRegistry:
 
     def get(self, operation_type: str) -> Optional[AdapterFn]:
         mapping = {
+            "save_trader_profile": self._save_trader_profile,
             "select_asset": self._select_asset,
             "create_indicator_configuration": self._create_indicator_configuration,
             "update_indicator_configuration": self._update_indicator_configuration,
@@ -86,12 +87,31 @@ class FinnV2ActionAdapterRegistry:
             raise LookupError("user_not_found")
         return {"ok": True, "asset": asset, "operation": "select_asset"}
 
+    async def _save_trader_profile(self, user_id: int, payload: dict) -> dict:
+        from backend.domain.finn_trader_profile_action_contract import validate_profile_fields
+
+        change = payload.get("change") or {}
+        fields = validate_profile_fields(change.get("profile_fields") or {})
+        user = await self.users.update_ai_preferences(user_id, fields, commit=False)
+        if user is None:
+            raise LookupError("user_not_found")
+        return {"ok": True, "operation": "save_trader_profile", "profile_fields": fields}
+
     async def _create_indicator_configuration(self, user_id: int, payload: dict) -> dict:
         return await self._apply_indicator_configuration(user_id, payload, default_operation="add")
 
     async def postcondition_hash(self, operation_type: str, *, user_id: int, payload: dict) -> str:
         observed: dict[str, Any] = {"operation_type": operation_type}
-        if operation_type == "create_manual_trade_plan":
+        if operation_type == "save_trader_profile":
+            user = await self.users.get_by_id(user_id)
+            if user is None:
+                raise ValueError("profile_postcondition_failed")
+            saved = dict(getattr(user, "ai_preferences", {}) or {})
+            fields = dict(payload.get("profile_fields") or {})
+            if not fields or any(saved.get(key) != value for key, value in fields.items()):
+                raise ValueError("profile_postcondition_failed")
+            observed["profile_fields"] = {key: saved[key] for key in sorted(fields)}
+        elif operation_type == "create_manual_trade_plan":
             row = await self.session.execute(text(
                 "SELECT id,plan_json FROM finn_manual_trade_plans "
                 "WHERE user_id=:user_id AND id=:plan_id"

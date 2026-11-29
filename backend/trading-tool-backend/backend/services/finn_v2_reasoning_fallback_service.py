@@ -1127,6 +1127,7 @@ class FinnV2ReasoningFallbackService:
             None,
         )
         target_type = {
+            "profile": "profile",
             "asset": "asset",
             "watchlist": "watchlist",
             "indicators": "indicator_configuration",
@@ -1221,6 +1222,17 @@ class FinnV2ReasoningFallbackService:
             verb = proposal_copy["watchlist_verbs"][contract.operation_id]
             direct_answer = proposal_copy["watchlist_direct"].format(target=display_target, verb=verb)
             impact_summary = proposal_copy["watchlist_impact"].format(target=display_target, verb=verb)
+        elif contract.operation_id == "save_trader_profile":
+            labels = {
+                "nl": ("Ik heb je profielkeuzes in een voorstel gezet. Controleer ze hieronder.", "Na bevestiging slaan we alleen deze profielkeuzes op. Daarna kunnen we een passende aanpak en een concreet plan voor een gekozen asset uitwerken.", "Profiel controleren", "Controleer je doel, ervaring en stijl; bevestig daarna het profiel.", "Een profielvoorkeur activeert geen setup, bot of order."),
+                "en": ("I have prepared your profile choices for review below.", "Confirmation saves only these profile choices. We can then choose an approach and build a concrete plan for an asset you select.", "Review profile", "Review your goal, experience and style, then confirm.", "A profile preference does not activate a setup, bot or order."),
+                "de": ("Ich habe deine Profilangaben unten zur Prüfung vorbereitet.", "Die Bestätigung speichert nur diese Profilangaben. Danach können wir einen Ansatz und einen konkreten Plan für eine von dir gewählte Anlage ausarbeiten.", "Profil prüfen", "Prüfe Ziel, Erfahrung und Stil und bestätige dann.", "Eine Profilpräferenz aktiviert weder Setup noch Bot oder Order."),
+            }[language]
+            direct_answer = labels[0]
+            impact_summary = labels[1]
+            proposal_copy["next_title"] = labels[2]
+            proposal_copy["next_instruction"] = labels[3]
+            proposal_copy["risk"] = labels[4]
         elif contract.operation_id == "create_manual_trade_plan":
             plan = changes.get("plan_fields") or {}
             pair = f"{plan.get('asset')}/{plan.get('quote_currency')}"
@@ -1292,6 +1304,8 @@ class FinnV2ReasoningFallbackService:
         base = {"proposal_status": "draft", "generation_source": "deterministic_validated"}
         if operation_id == "create_setup":
             return {**base, "setup_fields": fields}
+        if operation_id == "save_trader_profile":
+            return {**base, "profile_fields": fields["profile_fields"]}
         if operation_id == "create_manual_trade_plan":
             from backend.domain.finn_manual_trade_plan_contract import validate_manual_trade_plan
 

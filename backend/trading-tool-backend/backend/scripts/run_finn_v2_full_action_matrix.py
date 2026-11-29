@@ -26,6 +26,7 @@ from backend.utils.auth_utils import create_access_token
 
 
 ACTION_SPECS = (
+    ("save_trader_profile", "Maak mijn traderprofiel: ik ben beginner, wil vermogen opbouwen en wil periodiek beleggen met gewone DCA. Toon eerst wat je wilt opslaan.", "Help me mijn traderprofiel te maken.", "Ik ben beginner en wil vermogen opbouwen met periodieke inleg."),
     ("select_asset", "Selecteer SOL als mijn actieve asset.", "Selecteer een asset als mijn actieve asset.", "SOL."),
     ("watchlist_add", "Voeg ETH/EUR toe aan mijn watchlist.", "Voeg een asset toe aan mijn watchlist.", "ETH/EUR."),
     ("watchlist_remove", "Verwijder mijn oude basisnotering XRP zonder handelspaar uit mijn watchlist.", "Verwijder mijn oude basisnotering uit mijn watchlist.", "XRP zonder handelspaar."),
@@ -49,6 +50,7 @@ ACTION_SPECS = (
 # This is certification data, not a second action schema: the runner compares
 # every transition to ``OperationContract.required_inputs`` at runtime.
 GUIDED_SLOT_ANSWERS = {
+    "save_trader_profile": ("Ik ben beginner en wil vermogen opbouwen met periodieke inleg.",),
     "select_asset": ("SOL.",),
     "watchlist_add": {"asset": "ETH.", "quote_currency": "ETH/EUR."},
     "watchlist_remove": ("XRP zonder handelspaar.",),
@@ -603,6 +605,17 @@ def _run_contract(
                         detail["dispatch_count"] == 1,
                         detail["attempt_count"] == 1,
                     ))
+        if operation_id == "save_trader_profile" and result.get("execution_result") == "succeeded":
+            with sync_engine.connect() as connection:
+                saved_profile = connection.execute(text(
+                    "SELECT ai_preferences FROM users WHERE id=:user_id"
+                ), {"user_id": user_id}).scalar_one()
+            preferences = dict(saved_profile or {})
+            result["trader_profile_safe"] = all((
+                "beginner" in preferences.get("experience_levels", []),
+                "wealth_building" in preferences.get("investment_goals_list", []),
+                "dca_investor" in preferences.get("trader_types", []),
+            ))
         if operation_id == "create_manual_trade_plan" and result.get("execution_result") == "succeeded":
             with sync_engine.begin() as connection:
                 saved = connection.execute(text(
@@ -653,6 +666,7 @@ def _run_contract(
             result.get("attempt_count") == 1,
             observed["polling_sse_contract_projection"],
             lifecycle_ok,
+            (operation_id != "save_trader_profile" or result.get("trader_profile_safe")),
             (operation_id != "create_manual_trade_plan" or result.get("manual_trade_plan_safe")),
             (operation_id not in {"create_setup", "create_strategy"}
              or (result.get("journey_next_step_safe") and result.get("journey_short_yes_safe"))),

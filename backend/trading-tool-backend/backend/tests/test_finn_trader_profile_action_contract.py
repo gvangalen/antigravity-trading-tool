@@ -1,0 +1,171 @@
+import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from backend.domain.finn_trader_profile_action_contract import validate_profile_fields
+from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
+from backend.services.finn_v2_action_adapter_registry import FinnV2ActionAdapterRegistry
+from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService
+from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
+from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
+from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+from backend.schemas.finn_v2_proposal_schema import TraderProfileChange
+from backend.schemas.finn_v2_reasoning_schema import ProposalCandidate
+from backend.schemas.finn_v2_response_schema import ResponseDraft
+from backend.services.finn_v2_response_verifier_service import FinnV2ResponseVerifierService
+from backend.services.finn_v2_execution_gate_service import SAFE_FIXTURE_EXECUTION_OPERATION_TYPES
+from backend.infrastructure.repositories.user_repository import UserRepository
+
+
+def test_profile_proposal_is_a_confirmed_owner_scoped_action():
+    contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
+    assert contract.required_inputs == ("profile_fields",)
+    assert contract.required_scopes == ("profile",)
+    assert contract.confirmation_required
+    assert contract.execution_adapter == "save_trader_profile"
+    assert "save_trader_profile" in SAFE_FIXTURE_EXECUTION_OPERATION_TYPES
+    tool = next(item for item in FinnResponsesToolCatalog().definitions()
+                if item["name"] == "save_trader_profile_proposal")
+    profile_schema = tool["parameters"]["properties"]["payload"]["properties"]["inputs"]["properties"]["profile_fields"]
+    assert profile_schema["additionalProperties"] is False
+    assert "risk_profiles" in profile_schema["properties"]
+    assert "bereiken" in FinnV2OperationStateService.clarification_question(
+        "profile_fields", contract=contract).lower()
+
+
+def test_profile_is_allowed_by_reasoning_proposal_candidate():
+    candidate = ProposalCandidate(
+        operation_type="save_trader_profile", target_type="profile",
+        proposed_changes={"profile_fields": {"experience_levels": ["beginner"]}},
+        impact_summary="Het profiel wordt na bevestiging opgeslagen.",
+        risk_summary="Dit plaatst geen order.", confirmation_required=True,
+    )
+    assert candidate.operation_type.value == "save_trader_profile"
+
+
+def test_profile_proposal_has_an_owner_scoped_target_without_entity_id():
+    candidate = ProposalCandidate(
+        operation_type="save_trader_profile", target_type="profile",
+        proposed_changes={"profile_fields": {"experience_levels": ["beginner"]}},
+        impact_summary="Profiel opslaan.", risk_summary="Geen order.",
+        confirmation_required=True,
+    )
+    draft = ResponseDraft(
+        draft_id="profile-draft", run_id="profile-run", user_id=7,
+        mode="CREATE_PROPOSAL", direct_answer="Ik heb je profielvoorstel klaarstaan.",
+        main_observation="Controleer je gegevens.", proposal_candidate=candidate,
+        evidence_set_hash="profile-hash", created_at=datetime.now(timezone.utc),
+    )
+    service = FinnV2ResponseVerifierService(session=object())
+    policy = SimpleNamespace(operation_type="save_trader_profile", confirmation_required=True)
+    assert service._proposal_ok(draft, policy, {})
+    other_target = draft.copy(update={"proposal_candidate": candidate.copy(update={"target_type": "bot"})})
+    assert not service._proposal_ok(other_target, policy, {})
+
+
+@pytest.mark.parametrize("fields", [
+    {"risk_profiles": ["extreme"]},
+    {"selected_asset": "BTC"},
+    {"trader_context": "x" * 1001},
+])
+def test_profile_contract_rejects_unapproved_values(fields):
+    with pytest.raises(ValueError):
+        validate_profile_fields(fields)
+
+
+def test_profile_action_can_clear_an_explicit_preference():
+    assert validate_profile_fields({"behavior_flags": [], "trader_context": ""}) == {
+        "behavior_flags": [], "trader_context": "",
+    }
+
+
+def test_natural_profile_request_uses_the_typed_guided_proposal():
+    fields = {
+        "investment_goals_list": ["wealth_building"],
+        "experience_levels": ["beginner"],
+        "trader_types": ["dca_investor"],
+    }
+    call = FinnResponsesToolCall(
+        name="save_trader_profile_proposal", operation_id="save_trader_profile",
+        inputs={"profile_fields": fields}, read_tools=(),
+        required_inputs=("profile_fields",), missing_inputs=(), draft_intent="new",
+    )
+    analysis = FinnResponsesProposalSelection().from_call(
+        call=call,
+        message="Ik ben beginner en wil vermogen opbouwen door periodiek in te leggen. Maak mijn traderprofiel.",
+        conversation_context={}, verified_asset=None,
+    )
+    assert analysis.request_plan.operation_id == "save_trader_profile"
+    assert analysis.request_plan.referenced_entities["profile_fields"] == fields
+    assert TraderProfileChange(profile_fields=fields).profile_fields == fields
+
+
+def test_profile_discovery_asks_for_user_choices_before_proposing():
+    call = FinnResponsesToolCall(
+        name="save_trader_profile_proposal", operation_id="save_trader_profile",
+        inputs={}, read_tools=(), required_inputs=("profile_fields",),
+        missing_inputs=("profile_fields",), draft_intent="new",
+    )
+    analysis = FinnResponsesProposalSelection().from_call(
+        call=call, message="Help me mijn traderprofiel te maken.",
+        conversation_context={}, verified_asset=None,
+    )
+    assert analysis.request_plan.operation_id == "save_trader_profile"
+    assert analysis.request_plan.referenced_entities == {}
+
+
+def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readback():
+    class _Users:
+        def __init__(self):
+            self.saved = {"risk_profiles": ["balanced"], "selected_asset": "BTC"}
+
+        async def update_ai_preferences(self, user_id, preferences, *, commit):
+            assert user_id == 390
+            assert commit is False
+            self.saved.update(preferences)
+            return SimpleNamespace(ai_preferences=self.saved)
+
+        async def get_by_id(self, user_id):
+            assert user_id == 390
+            return SimpleNamespace(ai_preferences=self.saved)
+
+    users = _Users()
+    registry = FinnV2ActionAdapterRegistry(session=object())
+    registry.users = users
+    fields = {"investment_goals_list": ["wealth_building"], "trader_types": ["dca_investor"]}
+    result = asyncio.run(registry._save_trader_profile(390, {"change": {"profile_fields": fields}}))
+    assert result["profile_fields"] == fields
+    assert users.saved["risk_profiles"] == ["balanced"]
+    assert users.saved["selected_asset"] == "BTC"
+    assert asyncio.run(registry.postcondition_hash("save_trader_profile", user_id=390, payload=result))
+
+
+def test_profile_repository_patch_stays_in_execution_transaction():
+    user = SimpleNamespace(ai_preferences={"risk_profiles": ["balanced"]})
+
+    class _Session:
+        commits = 0
+        flushes = 0
+
+        async def execute(self, statement):
+            assert statement._for_update_arg is not None
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: user))
+
+        async def commit(self):
+            self.commits += 1
+
+        async def flush(self):
+            self.flushes += 1
+
+    session = _Session()
+    updated = asyncio.run(UserRepository(session).update_ai_preferences(
+        390, {"trader_types": ["dca_investor"]}, commit=False,
+    ))
+    assert updated is user
+    assert session.flushes == 1
+    assert session.commits == 0
+    assert user.ai_preferences == {
+        "risk_profiles": ["balanced"], "trader_types": ["dca_investor"],
+    }

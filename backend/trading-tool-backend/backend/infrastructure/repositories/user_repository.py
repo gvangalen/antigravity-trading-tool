@@ -53,7 +53,8 @@ class UserRepository:
             await self.db.commit()
 
     async def update_ai_preferences(self, user_id: int, preferences: dict,
-                                    *, detected_time_zone: str | None = None) -> Optional[User]:
+                                    *, detected_time_zone: str | None = None,
+                                    commit: bool = True) -> Optional[User]:
         # Preference patches can arrive together (locale and browser zone).
         # Lock and refresh the row before merging JSON so neither patch drops
         # fields written by the other request.
@@ -70,8 +71,11 @@ class UserRepository:
             if detected_time_zone and not current_prefs.get("time_zone"):
                 current_prefs["time_zone"] = detected_time_zone
             user.ai_preferences = current_prefs
-            await self.db.commit()
-            await self.db.refresh(user)
+            if commit:
+                await self.db.commit()
+                await self.db.refresh(user)
+            else:
+                await self.db.flush()
         return user
 
     async def update_ai_usage(self, user_id: int, requests: int, cost: float, tokens: int) -> None:

@@ -20,6 +20,7 @@ from backend.services.finn_v2_risk_classification_service import FinnV2RiskClass
 
 class FinnV2PolicyEngineService:
     _ACTION_MATRIX = {
+        "save_trader_profile": ("proposal", ["identity_context"]),
         "select_asset": ("proposal", ["identity_context"]),
         "create_indicator_configuration": ("proposal", ["identity_context", "market_context"]),
         "update_indicator_configuration": ("proposal", ["identity_context", "market_context"]),

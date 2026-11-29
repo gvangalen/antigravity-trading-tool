@@ -8,7 +8,44 @@ from backend.services.finn_v2_smart_dca_coach_answer import (
     render_asset_only_smart_dca_hypothetical_answer,
     render_saved_smart_dca_coach_answer, saved_smart_dca_identity_matched,
 )
-from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+from backend.services.finn_v2_responses_front_door import (
+    FinnResponsesFrontDoor, _personal_saved_smart_dca_question,
+)
+
+
+def test_profile_approach_followup_does_not_become_saved_smart_dca_read():
+    message = (
+        "Lees mijn zojuist opgeslagen traderprofiel. Leg kort uit welke aanpak "
+        "bij mijn doelen en ervaring kan passen, waaronder gewone DCA, Smart DCA "
+        "of een handmatige trade als relevant. Vraag alleen naar de eerstvolgende "
+        "ontbrekende keuze voor een concreet plan; gebruik geen profielvoorkeur "
+        "als actieve handelsregel."
+    )
+    assert not _personal_saved_smart_dca_question(message)
+    assert not _personal_saved_smart_dca_question(
+        "Read my saved trader profile and explain Smart DCA."
+    )
+    for profile_question in (
+        "Lees mijn traderprofiel en leg uit of een Smart DCA score bij me past.",
+        "Read my saved trader profile and explain whether Smart DCA score bands fit me.",
+        "Welke Smart DCA scoreband past bij mijn risicoprofiel?",
+        "Ik heb mijn traderprofiel opgeslagen en wil Smart DCA als mogelijke aanpak bespreken.",
+        "Ik heb een profiel en wil weten of Smart DCA past.",
+        "Smart DCA die ik overweeg, past dat bij mijn profiel?",
+        "Ik heb Smart DCA nog niet gebruikt; past het bij mijn profiel?",
+        "Ik heb Smart DCA alleen overwogen, past het bij me?",
+        "Ik heb mijn Smart DCA setup nog niet gemaakt; wat vind je van het idee?",
+    ):
+        assert not _personal_saved_smart_dca_question(profile_question)
+    assert _personal_saved_smart_dca_question(
+        "Lees mijn zojuist opgeslagen Smart DCA voor BTC/USDT."
+    )
+    for owned_plan_question in (
+        "Wat is de score van de Smart DCA in mijn BTC/USDT setup?",
+        "Welke scoreband gebruikt Smart DCA voor mijn BTC/USDT?",
+        "Lees de instellingen van Smart DCA die bij mijn BTC/USDT horen.",
+    ):
+        assert _personal_saved_smart_dca_question(owned_plan_question)
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_answer_verifier import FinnResponsesAnswerVerifier
 from backend.services.finn_v2_run_service import _responses_verifier_message

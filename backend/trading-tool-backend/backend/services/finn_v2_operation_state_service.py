@@ -1065,6 +1065,12 @@ class FinnV2OperationStateService:
         collected = collected_inputs or {}
         operation_id = contract.operation_id if contract is not None else None
         language = str(locale or "nl").split("-")[0].lower()
+        if operation_id == "save_trader_profile" and field == "profile_fields":
+            return {
+                "nl": "Wat wil je met beleggen bereiken, hoeveel ervaring heb je en wil je vooral periodiek inleggen of actief handelen?",
+                "en": "What do you want to achieve, how much trading experience do you have, and do you prefer periodic investing or active trades?",
+                "de": "Was möchtest du erreichen, wie viel Handelserfahrung hast du und bevorzugst du regelmäßiges Investieren oder aktive Trades?",
+            }.get(language, "Wat wil je met beleggen bereiken, hoeveel ervaring heb je en wil je vooral periodiek inleggen of actief handelen?")
         if operation_id == "create_manual_trade_plan":
             asset = str(collected.get("asset") or "").upper()
             manual_questions = {
@@ -3154,6 +3160,13 @@ class FinnV2OperationStateService:
 
     @staticmethod
     def _canonical_input(field: str, value: object) -> object:
+        if field == "profile_fields":
+            from backend.domain.finn_trader_profile_action_contract import validate_profile_fields
+
+            try:
+                return validate_profile_fields(value)
+            except ValueError:
+                return None
         if field == "benchmark_zone_percents":
             if not isinstance(value, (list, tuple)) or len(value) != 5:
                 return None

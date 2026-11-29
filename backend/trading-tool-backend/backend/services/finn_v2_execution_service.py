@@ -173,6 +173,15 @@ class FinnV2ExecutionService:
             event="execution_started",
             execution_id=execution.id,
         )
+        # Profile preferences must share the terminal execution transaction.
+        # Their owner-locked repository update flushes without committing; a
+        # savepoint lets the failure record commit without that failed write.
+        profile_savepoint = (
+            await self.session.begin_nested()
+            if proposal.operation_type == "save_trader_profile" else None
+        )
+        profile_write_released = False
+        terminal_committed = False
         try:
             prior_entity = await self._owned_entity_reference(proposal=proposal)
             self._assert_reviewed_target_name(
@@ -218,11 +227,15 @@ class FinnV2ExecutionService:
                 event="execution_succeeded",
                 execution_id=execution.id,
             )
+            if profile_savepoint is not None:
+                await profile_savepoint.commit()
+                profile_write_released = True
             # The execute endpoint can return before FastAPI closes its
             # request-scoped session. Commit the execution, action result and
             # terminal lifecycle together here so an immediate replay observes
             # ``already_executed`` rather than a transient ``started`` row.
             await self._commit_terminal_execution()
+            terminal_committed = True
             await self._reconcile_journey_feed_after_commit(
                 user_id=user_id,
                 operation_type=proposal.operation_type,
@@ -290,6 +303,14 @@ class FinnV2ExecutionService:
                 continuation_run_id=continuation_run_id,
             )
         except Exception as exc:
+            if terminal_committed or profile_write_released:
+                # A post-commit delivery failure cannot undo the confirmed
+                # profile write or turn its durable success into a failed run.
+                raise
+            if profile_savepoint is not None and profile_savepoint.is_active:
+                await profile_savepoint.rollback()
+                await self.session.refresh(execution)
+                await self.session.refresh(proposal)
             execution.status = "failed"
             await self.proposals.update_status(proposal, status="failed")
             execution.error_codes_json = [str(exc)]
@@ -326,6 +347,8 @@ class FinnV2ExecutionService:
         self, user_id: int, operation_type: str, result: dict | None,
     ) -> Optional[dict]:
         """Read the committed owner's setup before offering an optional chat step."""
+        if operation_type == "save_trader_profile" and isinstance(result, dict) and result.get("ok"):
+            return {"step": "choose_approach"}
         if operation_type not in {"create_setup", "create_strategy"} or not isinstance(result, dict):
             return None
         setup_id = result.get("setup_id") or (result.get("setup") or {}).get("id")

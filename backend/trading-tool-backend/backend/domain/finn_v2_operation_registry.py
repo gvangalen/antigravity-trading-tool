@@ -59,6 +59,7 @@ _RESPONSE_FIELDS = frozenset(
 # Tool exposure reads these types from the same action contracts; it does not
 # define an independent set of required fields or execution rules.
 _MODEL_TOOL_INPUT_TYPES: dict[str, tuple[tuple[str, str], ...]] = {
+    "save_trader_profile": (("profile_fields", "object"),),
     "select_asset": (("asset", "string"),),
     "watchlist_add": (("asset", "string"), ("quote_currency", "string")),
     "watchlist_remove": (("asset", "string"), ("quote_currency", "string"), ("legacy_market_only", "boolean")),
@@ -614,6 +615,15 @@ def _gap(operation_id: str, domain: str, mode: str, aliases: tuple[str, ...], re
 # contract.  They intentionally describe concepts and discourse, rather than
 # encoding a list of production prompt strings in the runtime selector.
 _OPERATION_SELECTION_METADATA: Mapping[str, dict] = {
+    "save_trader_profile": {
+        "semantic_description": "Guide a user who wants to define or revise their own trader profile before building an asset plan. Ask about their goal, experience and preferred way of participating; use the verified saved profile for existing answers. Prepare only explicitly supplied preferences as an editable, confirmed profile proposal. Explain which supported route (regular DCA, score-based Smart DCA or a manual trade plan) could be explored next, without assuming that a preference is an executable trading rule or choosing an asset or amount for the user. Do not select this for a question merely asking to read the existing profile.",
+        "any_entities": ("profile",),
+        "required_discourse_acts": ("operation_request",),
+        "allowed_action_polarities": ("create", "update"),
+        "selection_priority": 85,
+        "selection_focus_entities": ("profile",),
+        "positive_examples": ("Help me mijn traderprofiel op te bouwen voordat we een plan maken.", "Update my trader profile with my goals and experience."),
+    },
     "clarify_request": {
         "semantic_description": "Ask one focused clarification for an ambiguous request about the user's FINN trading workspace only when the requested object or supported operation itself is not identifiable. A vague request to improve, change or optimize the user's trading approach without saying what should change is ambiguous and must be clarified, not treated as an unsupported financial operation. Missing inputs for an identifiable typed operation belong to that operation's guided flow, not clarify_request. Never classify a trading-workspace request as off-topic merely because details are missing.",
         "positive_examples": (
@@ -1108,6 +1118,7 @@ _OPERATION_SELECTION_METADATA: Mapping[str, dict] = {
 
 
 _CONTRACTS: tuple[OperationContract, ...] = (
+    OperationContract("save_trader_profile", FinnV2OperationRegistry.VERSION, "profile", "CREATE_PROPOSAL", ("maak mijn traderprofiel", "werk mijn traderprofiel bij", "save my trader profile"), action_polarity=ActionPolarity.UPDATE, required_inputs=("profile_fields",), required_scopes=("profile",), optional_scopes=("preferences",), model_policy="optional", response_strategy="proposal_draft", policy_class="proposal", proposal_type="save_trader_profile", confirmation_required=True, execution_adapter="save_trader_profile", idempotency_rule="proposal_payload_hash", postcondition="owner_profile_fields_saved"),
     OperationContract("capability", FinnV2OperationRegistry.VERSION, "system", "CAPABILITY", ("wat kun je", "what can you", "capabilities"), required_scopes=("capability",), response_strategy="deterministic_template", context_policy="minimal"),
     OperationContract("clarify_request", FinnV2OperationRegistry.VERSION, "system", "CLARIFICATION", (), action_polarity=ActionPolarity.CLARIFY, required_inputs=("requested_change",), response_strategy="clarification", context_policy="minimal"),
     OperationContract("unavailable", FinnV2OperationRegistry.VERSION, "system", "UNAVAILABLE", (), response_strategy="unavailable", context_policy="minimal"),

@@ -29,6 +29,7 @@ class ReasoningConfidence(str, Enum):
 
 
 class ProposalOperationType(str, Enum):
+    SAVE_TRADER_PROFILE = "save_trader_profile"
     SELECT_ASSET = "select_asset"
     CREATE_INDICATOR_CONFIGURATION = "create_indicator_configuration"
     UPDATE_INDICATOR_CONFIGURATION = "update_indicator_configuration"

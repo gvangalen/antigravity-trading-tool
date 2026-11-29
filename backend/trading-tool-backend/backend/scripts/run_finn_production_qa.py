@@ -895,8 +895,9 @@ LINEAGE_DEPENDENT_FIXTURE_OPERATIONS = {
     "delete_setup",
 }
 ACTION_CONTRACT_ACCEPTANCE_PROFILE = "action_contract_acceptance"
-ACTION_CONTRACT_ACCEPTANCE_CASE_COUNT = 49
+ACTION_CONTRACT_ACCEPTANCE_CASE_COUNT = 50
 ACTION_CONTRACT_ACCEPTANCE_WRITE_OPERATIONS = frozenset({
+    "save_trader_profile",
     "select_asset",
     "watchlist_add",
     "watchlist_remove",
