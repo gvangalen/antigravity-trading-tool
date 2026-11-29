@@ -368,10 +368,12 @@ class ReviewToolAdapter:
             requested_asset, _, requested_quote = requested.partition("/")
             requested_bot = (selector or {}).get("bot_id")
             requested_bot = requested_bot if type(requested_bot) is int and requested_bot > 0 else None
+            requested_market = (selector or {}).get("market_id")
+            requested_market = requested_market if type(requested_market) is int and requested_market > 0 else None
             recent = await self.repository.get_owner_paper_fills(
                 user_id, asset=requested_asset or None,
                 quote_currency=requested_quote or None,
-                bot_id=requested_bot, limit=30,
+                bot_id=requested_bot, market_id=requested_market, limit=30,
             )
             for fill in recent:
                 if (str(fill.get("execution_environment") or "").lower() != "paper"
@@ -380,12 +382,14 @@ class ReviewToolAdapter:
                             != requested_asset)
                         or (requested_quote and str(fill.get("quote_currency") or "").upper()
                             != requested_quote)
-                        or (requested_bot and fill.get("bot_id") != requested_bot)):
+                        or (requested_bot and fill.get("bot_id") != requested_bot)
+                        or (requested_market and fill.get("market_id") != requested_market)):
                     continue
                 at = fill.get("executed_at")
                 paper_fills.append({
                     "execution_id": fill.get("execution_id"),
                     "bot_id": fill.get("bot_id"),
+                    "market_id": fill.get("market_id"),
                     "bot_name": fill.get("bot_name"),
                     "symbol": fill.get("symbol"),
                     "pair": f"{fill['symbol']}/{fill['quote_currency']}"

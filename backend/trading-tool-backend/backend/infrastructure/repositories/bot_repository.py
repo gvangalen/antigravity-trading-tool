@@ -1004,7 +1004,7 @@ class BotRepository:
             JOIN bot_configs b ON b.id=o.bot_id AND b.user_id=e.user_id
             LEFT JOIN bot_decisions d ON d.id=o.decision_id AND d.user_id=e.user_id AND d.bot_id=o.bot_id
             WHERE e.user_id=:user_id AND e.status IN ('filled', 'partial')
-            ORDER BY e.updated_at DESC, e.id DESC
+            ORDER BY executed_at DESC, e.id DESC
             LIMIT :limit OFFSET :offset
         """)
         result = await self.session.execute(query, {
@@ -1012,30 +1012,64 @@ class BotRepository:
         })
         return [dict(r._mapping) for r in result.fetchall()]
 
+    async def has_dca_period_buy(self, user_id: int, bot_id: int,
+                                 period_start: date, period_end: date) -> bool:
+        """A manual and an automatic Paper buy share one saved DCA period.
+
+        The caller holds the bot_configs row lock when confirming a purchase.
+        """
+        result = await self.session.execute(text("""
+            SELECT 1 FROM bot_orders o
+            WHERE o.user_id=:user_id AND o.bot_id=:bot_id
+              AND o.execution_environment='paper' AND o.side='buy'
+              AND o.status IN ('ready', 'pending', 'sending', 'sent',
+                               'unknown_exchange_state', 'filled', 'partial')
+              AND (CASE WHEN pg_typeof(o.created_at)::text='timestamp with time zone'
+                    THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
+                    ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
+                   END) >= :period_start
+              AND (CASE WHEN pg_typeof(o.created_at)::text='timestamp with time zone'
+                    THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
+                    ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
+                   END) < :period_end
+            LIMIT 1
+        """), {"user_id": user_id, "bot_id": bot_id,
+               "period_start": period_start, "period_end": period_end})
+        return result.first() is not None
+
     async def get_owner_paper_fills(self, user_id: int, *, asset: str | None = None,
                                     quote_currency: str | None = None,
-                                    bot_id: int | None = None, limit: int = 30) -> List[dict]:
+                                    bot_id: int | None = None, market_id: int | None = None,
+                                    limit: int = 30) -> List[dict]:
         """Filter owner, market and fill state before limiting coach evidence."""
         result = await self.session.execute(text("""
-            SELECT e.id AS execution_id, o.bot_id, b.name AS bot_name,
+            SELECT e.id AS execution_id, o.bot_id, b.name AS bot_name, o.market_id,
                    o.symbol, tm.quote_currency, o.side, e.filled_qty,
                    o.quote_amount_eur, o.execution_environment, e.status,
-                   e.created_at AS executed_at,
+                   COALESCE(fill_ledger.ts, CASE WHEN o.decision_id IS NULL
+                     THEN e.created_at ELSE e.updated_at END) AS executed_at,
                    CASE WHEN o.decision_id IS NULL THEN 'manual' ELSE 'decision' END AS source
             FROM bot_executions e
             JOIN bot_orders o ON o.id=e.bot_order_id AND o.user_id=e.user_id
             JOIN bot_configs b ON b.id=o.bot_id AND b.user_id=e.user_id
             LEFT JOIN trading_markets tm ON tm.id=o.market_id
+            LEFT JOIN LATERAL (
+              SELECT ts FROM bot_ledger l
+              WHERE l.user_id=e.user_id AND l.order_id=o.id AND l.entry_type='execute'
+              ORDER BY l.id LIMIT 1
+            ) fill_ledger ON TRUE
             WHERE e.user_id=:user_id AND o.execution_environment='paper'
               AND e.status='filled'
               AND (:asset IS NULL OR UPPER(SPLIT_PART(o.symbol, '/', 1))=:asset)
               AND (:quote_currency IS NULL OR UPPER(tm.quote_currency)=:quote_currency)
               AND (:bot_id IS NULL OR o.bot_id=:bot_id)
+              AND (:market_id IS NULL OR o.market_id=:market_id)
             ORDER BY e.updated_at DESC, e.id DESC
             LIMIT :limit
         """), {"user_id": user_id, "asset": asset.upper() if asset else None,
                "quote_currency": quote_currency.upper() if quote_currency else None,
-               "bot_id": bot_id, "limit": min(max(limit, 1), 30)})
+               "bot_id": bot_id, "market_id": market_id,
+               "limit": min(max(limit, 1), 30)})
         return [dict(row) for row in result.mappings().all()]
 
     async def get_bot_decision(self, user_id: int, decision_id: int) -> bool:

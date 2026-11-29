@@ -16341,6 +16341,8 @@ def test_closed_stock_buy_question_keeps_explicit_no_when_other_coach_sources_fa
     assert "199" not in result.text
     assert "order" not in result.text.lower()
     assert run_module._closed_stock_buy_answer("Ik wil AAPL niet kopen", ()) is None
+    assert "do not buy AAPL" in run_module._closed_stock_buy_answer(
+        "Should I buy AAPL now?", (), "en")
 
 
 def test_open_position_question_reads_owner_portfolio_without_bot_page(monkeypatch):

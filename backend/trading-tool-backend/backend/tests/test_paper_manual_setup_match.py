@@ -23,6 +23,7 @@ def _service(monkeypatch, *, setup, match_status="insufficient_data", match_comp
     service.repository.get_bot_ledger_stats = AsyncMock(return_value={})
     service.repository.get_asset_quote_currencies = AsyncMock(return_value={"BTC": "EUR"})
     service.repository.create_manual_order = AsyncMock()
+    service.repository.has_dca_period_buy = AsyncMock(return_value=False)
     get_setup = AsyncMock(return_value=setup)
     for_asset = AsyncMock(return_value={
         "matches": [{"setup_id": 7, "status": match_status,
@@ -140,7 +141,8 @@ def test_matching_setup_allows_paper_buy_check(monkeypatch):
 def test_score_free_dca_and_sell_do_not_require_setup_match(monkeypatch):
     service, _, for_asset = _service(
         monkeypatch,
-        setup={"id": 7, "symbol": "BTC", "setup_type": "dca"},
+        setup={"id": 7, "symbol": "BTC", "setup_type": "dca",
+               "dca_frequency": "daily"},
     )
     unbounded = asyncio.run(service._paper_manual_buy_match(3, {
         "setup_id": 7, "is_live": False,
@@ -150,6 +152,23 @@ def test_score_free_dca_and_sell_do_not_require_setup_match(monkeypatch):
     }, _payload("sell")))
     assert unbounded["allowed"] is True
     assert sell["allowed"] is True
+    for_asset.assert_not_awaited()
+
+
+def test_existing_buy_blocks_another_manual_dca_buy_in_same_period(monkeypatch):
+    service, _, for_asset = _service(
+        monkeypatch,
+        setup={"id": 7, "symbol": "BTC", "setup_type": "dca",
+               "dca_frequency": "weekly", "dca_trigger_mode": "benchmark"},
+    )
+    service.repository.has_dca_period_buy.return_value = True
+    result = asyncio.run(service._paper_manual_buy_match(
+        3, {"setup_id": 7, "is_live": False}, _payload(),
+    ))
+    assert result["status"] == "dca_period_already_used"
+    args = service.repository.has_dca_period_buy.await_args.args
+    assert args[:2] == (3, 9)
+    assert (args[3] - args[2]).days == 7
     for_asset.assert_not_awaited()
 
 

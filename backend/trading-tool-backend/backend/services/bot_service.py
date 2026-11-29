@@ -26,7 +26,8 @@ from backend.services.exchange_service import ExchangeService
 from backend.services.bot_live_reconciliation import reconcile_live_orders
 from backend.services.finn_coach_feed_service import FinnCoachFeedService
 from backend.domain.finn_dca_plan_contract import (
-    confirmed_dca_amount_bounds, dca_due_on_date, is_confirmed_dca_amount_rule,
+    confirmed_dca_amount_bounds, dca_due_on_date, dca_execution_period,
+    is_confirmed_dca_amount_rule,
 )
 
 logger = logging.getLogger(__name__)
@@ -420,16 +421,21 @@ class BotService:
         # A manual Paper buy still belongs to its saved calendar plan. The
         # worker checks this cadence before proposing a DCA buy; the preview
         # and locked confirmation must apply the same rule.
-        if (str(setup.get("setup_type") or "").lower() == "dca"
-                and setup.get("dca_trigger_mode") != "benchmark"
-                and not dca_due_on_date(
-                    setup, datetime.now(ZoneInfo("Europe/Amsterdam")).date(),
-                )):
-            return {
-                "allowed": False, "status": "dca_not_due", "setup_id": setup_id,
-                "message": "Vandaag is geen geplande koopdag voor deze DCA-setup.",
-                "safe_next_step": "Wacht op de opgeslagen koopdag of pas eerst bewust je plan aan.",
-            }
+        if str(setup.get("setup_type") or "").lower() == "dca":
+            today = datetime.now(ZoneInfo("Europe/Amsterdam")).date()
+            if not dca_due_on_date(setup, today):
+                return {
+                    "allowed": False, "status": "dca_not_due", "setup_id": setup_id,
+                    "message": "Vandaag is geen geplande koopdag voor deze DCA-setup.",
+                    "safe_next_step": "Wacht op de opgeslagen koopdag of pas eerst bewust je plan aan.",
+                }
+            period_start, period_end = dca_execution_period(setup, today)
+            if await self.repository.has_dca_period_buy(user_id, payload.bot_id, period_start, period_end):
+                return {
+                    "allowed": False, "status": "dca_period_already_used", "setup_id": setup_id,
+                    "message": "Voor deze DCA-periode is al een koop gestart of uitgevoerd.",
+                    "safe_next_step": "Bekijk de bestaande order; de volgende koop wordt in de volgende periode beoordeeld.",
+                }
 
         has_score_conditions = any(
             setup.get(f"{limit}_{component}_score") is not None
@@ -2144,6 +2150,7 @@ class BotService:
                 "ok": False, "blocked": True, "code": ("PAPER_INDICATOR_ACK_REQUIRED"
                     if paper_match["status"] == "indicator_confirmation_required" else
                     "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else
+                    "PAPER_DCA_PERIOD_ALREADY_USED" if paper_match["status"] == "dca_period_already_used" else
                     "PAPER_SETUP_MATCH_REQUIRED"),
                 "message": paper_match["message"],
                 "safe_next_step": paper_match["safe_next_step"],
@@ -2338,10 +2345,35 @@ class BotService:
             raise HTTPException(409, "Deze bot is gepauzeerd. Hervat de bot voordat je een order plaatst.")
         self._require_manual_order_bot_symbol(bot, payload)
 
+        # A replay of a confirmed Paper order is an idempotent read. Check it
+        # before the period guard, which correctly blocks a *new* weekly buy.
+        if not bot.get("is_live") and payload.idempotency_key:
+            existing = await self.repository.get_manual_order_by_idempotency_key(
+                user_id, payload.idempotency_key,
+            )
+            if existing:
+                if (int(existing["bot_id"]) != payload.bot_id
+                        or existing["symbol"] != payload.symbol or existing["side"] != payload.side
+                        or abs(float(existing["quantity"]) - payload.quantity) > 1e-8
+                        or abs(float(existing["limit_price"]) - payload.price) > 1e-8
+                        or existing["execution_environment"] != "paper"):
+                    raise HTTPException(409, "Idempotency key hoort bij een andere order.")
+                return {
+                    "ok": True, "duplicate": True, "order_id": existing["id"],
+                    "symbol": existing["symbol"], "side": existing["side"],
+                    "quantity": float(existing["quantity"]),
+                    "price": float(existing["limit_price"]),
+                    "notional_eur": float(existing["quote_amount_eur"] or 0),
+                    "mode": "manual", "status": existing["status"],
+                    "trace_id": trace_id,
+                }
+
         paper_match = await self._paper_manual_buy_match(user_id, bot, payload)
         if not paper_match["allowed"]:
             raise HTTPException(409, {
-                "code": "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else "PAPER_SETUP_MATCH_REQUIRED",
+                "code": ("PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else
+                         "PAPER_DCA_PERIOD_ALREADY_USED" if paper_match["status"] == "dca_period_already_used" else
+                         "PAPER_SETUP_MATCH_REQUIRED"),
                 "message": paper_match["message"],
                 "safe_next_step": paper_match["safe_next_step"],
                 "setup_match_status": paper_match["status"],
@@ -2422,7 +2454,9 @@ class BotService:
             paper_match = await self._paper_manual_buy_match(user_id, bot, payload)
             if not paper_match["allowed"]:
                 raise HTTPException(409, {
-                    "code": "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else "PAPER_SETUP_MATCH_REQUIRED",
+                    "code": ("PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else
+                             "PAPER_DCA_PERIOD_ALREADY_USED" if paper_match["status"] == "dca_period_already_used" else
+                             "PAPER_SETUP_MATCH_REQUIRED"),
                     "message": paper_match["message"],
                     "safe_next_step": paper_match["safe_next_step"],
                     "setup_match_status": paper_match["status"],

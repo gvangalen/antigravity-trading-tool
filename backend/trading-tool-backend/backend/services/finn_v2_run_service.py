@@ -1944,7 +1944,7 @@ def _closed_stock_buy_answer(message: str, evidence: tuple[dict[str, Any], ...],
     if (str((DEFAULT_ASSET_CATALOG.get(symbol) or {}).get("asset_class") or "").lower()
             != "stock"):
         return None
-    if not re.search(r"\b(?:kan|mag|moet|zal|zou|wil|wilde|nu|vandaag)\b[^.!?]{0,90}\b(?:kopen|koop|buy)\b|^\s*(?:koop|buy)\s+" + re.escape(symbol) + r"\b", message, re.I):
+    if not re.search(r"\b(?:kan|mag|moet|zal|zou|wil|wilde|nu|vandaag|can|should|could|want|today|now|kann|soll|möchte|heute|jetzt)\b[^.!?]{0,90}\b(?:kopen|koop|buy|kaufen)\b|^\s*(?:koop|buy|kaufe)\s+" + re.escape(symbol) + r"\b", message, re.I):
         return None
     if re.search(r"\b(?:niet|geen|not|never)\s+(?:nu\s+)?(?:kopen|koop|buy)\b", message, re.I):
         return None
