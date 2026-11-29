@@ -7,7 +7,8 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
 Phase: `BUILD_LOCAL_VERIFIED_CI_PENDING`. Productbranch
-`codex/finn-trader-discovery-contract-20261129` in
+`codex/finn-trader-discovery-contract-20261129`, broncodehead
+`c80cc97f6b262ed4a57d4358362bd8b6848f8dcf` in
 [PR #1447](https://github.com/gvangalen/antigravity-trading-tool/pull/1447).
 
 FINN kan na gerichte profielvragen een traderprofiel ter bevestiging voorstellen
@@ -18,17 +19,20 @@ Een profielvoorkeur wordt geen actieve handelsregel. De Smart DCA-brongrens
 herkent deze oriëntatievraag niet meer als een vraag naar een opgeslagen
 koopstaffel.
 
-De geïsoleerde lokale FastAPI/Celery/PostgreSQL/Redis-matrix op de kandidaat
-was **18/18 PASS** (artifact SHA-256
-`24d9f8af8fabf6e94769bcef8b7f24ef347f508024e1d4115945d786259c1b6e`):
+De geïsoleerde lokale FastAPI/Celery/PostgreSQL/Redis-matrix op de definitieve
+broncodehead was **18/18 PASS** (artifact SHA-256
+`de87ac6a7c12e84f7fbbcfa3a76faa096ce0e14b88864b40187c085ff4907c96`):
 bevestigde profielopslag, ownercontrole, veilige replay en polling/SSE-pariteit.
 Geen productieverbinding, brokerorder, Live-call of Live-bot. De echte-provider
 selectie was **20/20** ontwikkeling en **109/109** regressie, zonder provider-,
 schema-, timeout-, parse- of validatiefout. De lokale post-confirm API-proef
 eindigde met een gelezen profiel en één concrete vervolgvraag, zonder
-Smart DCA-bronfout of handelsvoorstel. De volledige backend-suite had
-**5.792 passed, 8 skipped**, 47 waarschuwingen. PR-CI loopt nog; er is nog
-geen live of onafhankelijke QA-acceptatie.
+Smart DCA-bronfout of handelsvoorstel. De volledige lokale backend-suite had
+**5.792 passed, 8 skipped**, 47 waarschuwingen. De
+[broncode-PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46242947095)
+had vijf geslaagde jobs; onafhankelijke QA- en Security-codebeoordelingen
+vonden geen materiële blocker. De CI van deze statuscommit moet nog afronden;
+er is nog geen live of onafhankelijke productie-QA-acceptatie.
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
