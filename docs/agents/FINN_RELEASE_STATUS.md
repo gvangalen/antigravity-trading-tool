@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: pairkeuze in setupchat (29 november 2026)
 
-Phase: `DEPLOYED_AWAITING_INDEPENDENT_QA`. Productcodehead
+Phase: `QA_NOT_ACCEPTED_FIXTURE_REPAIR_LOCAL`. Productcodehead
 `86e7ad092f96f91360c85ed93b1ec95234dbd660` in
 [PR #1451](https://github.com/gvangalen/antigravity-trading-tool/pull/1451).
 Gemerged als `2d33a7f086f70e16264451788bf4999704b98ebb`. De
@@ -16,7 +16,37 @@ hadden elk vijf geslaagde jobs. De
 [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46268939577)
 slaagde; GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` meldden exact de merge-SHA met HTTP 200. De onafhankelijke
-ingelogde pair- en watchlistproef staat nog open.
+pair- en watchlistproef gaf op de uiteindelijke publieke SHA
+`0285de52ba945cffe4e27297e8477b7b1cdef592` **NOT_ACCEPTED wegens
+ontbrekende veilige fixturedekking**, zonder aangetoonde productfout. De
+[auth-preflight](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46271070396)
+slaagde. Een
+[read-only probe](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46271470242)
+zag een afgeronde `read_watchlist`-route en polling/SSE-pariteit zonder writes
+of Live-calls. De extra woordassertie op `BTC` was niet geldig bij een
+onbekende beschermde watchlist. De
+[owner-bound audit](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46271577389)
+slaagde, maar dit profiel meet de directe pre-read van de pairflow niet.
+
+De reparatiebatch voegt een afgeschermde `pair_context_journey` toe met vier
+inactieve child-fixtures: unieke BTC/EUR, unieke BTC/USDT ondanks eurobedrag,
+expliciet BTC/EUR tegenover een USDT-watchlist, en dubbele notering gevolgd
+door een expliciete eurovariant en later chatgeheugen. De kandidaat bevestigt
+geen voorstel en voert geen trade uit. Iedere case controleert eigenaargebonden
+watchlistbron, voorstelpair, polling/SSE, owner-scope en ongewijzigde
+watchlistidentiteit. PASS-fixtures worden veilig verwijderd; FAIL-fixtures
+blijven in quarantaine voor een exact-SHA-audit en apart geautoriseerde
+opruiming. De lokale echte-provider proef was **4/4 PASS**, nul bevestigingen,
+uitvoeringen of Live-calls; ook een kunstmatige FAIL gevolgd door quarantaine,
+audit en opruiming slaagde. De volledige lokale backend-suite was **5.821
+passed, 8 skipped**; gerichte QA-runner-/workflowtests **163 passed, 1 skipped**.
+De complete lokale actiematrix was **18/18 PASS** (SHA-256
+`b3c2da7ec3a35dad78ffb807f3db5141b8fd810d49fb4254fdb4e9e26f22bb68`),
+adaptertests **28 passed** en de Smart DCA-/kalendercontroles slaagden.
+Echte-provider selectorontwikkeling was **20/20**, regressie **109/109**,
+zonder provider-, schema-, timeout-, parse- of validatiefouten. De
+geïsoleerde QA-harnasreparatie is nog niet op productie gepubliceerd of daar
+onafhankelijk uitgevoerd.
 
 De setupflow herkent een expliciete eurovariant, bewaart de expliciete
 pairkeuze assetgebonden in dezelfde chat en gebruikt een owner-scoped

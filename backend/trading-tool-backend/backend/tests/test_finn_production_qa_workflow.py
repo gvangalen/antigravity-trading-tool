@@ -62,3 +62,19 @@ def test_account_fixture_authorization_survives_runner_reconnect():
     assert "export FINN_QA_ALLOW_TRADER_ACCOUNT_FIXTURE=1" in text
     run_script = text.split('cat > "$state_dir/run.sh" <<RUNNER', 1)[1].split('\n          RUNNER', 1)[0]
     assert 'export FINN_QA_ALLOW_TRADER_ACCOUNT_FIXTURE=$(printf \'%q\' "$FINN_QA_ALLOW_TRADER_ACCOUNT_FIXTURE")' in run_script
+
+
+def test_pair_context_fixture_requires_explicit_flag_after_runner_reconnect():
+    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    choices = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["qa_profile"]
+    assert "pair_context_journey" in choices["options"]
+    source = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "export FINN_QA_ALLOW_PAIR_CONTEXT_JOURNEY=0" in source
+    assert "export FINN_QA_ALLOW_PAIR_CONTEXT_JOURNEY=1" in source
+    run_script = source.split('cat > "$state_dir/run.sh" <<RUNNER', 1)[1].split('\n          RUNNER', 1)[0]
+    assert 'export FINN_QA_ALLOW_PAIR_CONTEXT_JOURNEY=$(printf \'%q\' "$FINN_QA_ALLOW_PAIR_CONTEXT_JOURNEY")' in run_script
+    assert "pair_context_journey_fixture_audit" in choices["options"]
+    assert "pair_context_journey_fixture_cleanup" in choices["options"]
+    assert "export FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY=0" in source
+    assert "export FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY=1" in source
+    assert 'export FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY=$(printf \'%q\' "$FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY")' in run_script
