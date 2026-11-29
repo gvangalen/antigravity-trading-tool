@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: pairkeuze in setupchat (29 november 2026)
 
-Phase: `QA_NOT_ACCEPTED_FIXTURE_REPAIR_LOCAL`. Productcodehead
+Phase: `DEPLOYED_AWAITING_INDEPENDENT_QA`. Productcodehead
 `86e7ad092f96f91360c85ed93b1ec95234dbd660` in
 [PR #1451](https://github.com/gvangalen/antigravity-trading-tool/pull/1451).
 Gemerged als `2d33a7f086f70e16264451788bf4999704b98ebb`. De
@@ -28,7 +28,9 @@ onbekende beschermde watchlist. De
 [owner-bound audit](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46271577389)
 slaagde, maar dit profiel meet de directe pre-read van de pairflow niet.
 
-De reparatiebatch voegt een afgeschermde `pair_context_journey` toe met vier
+De reparatiebatch in
+[PR #1453](https://github.com/gvangalen/antigravity-trading-tool/pull/1453)
+voegt een afgeschermde `pair_context_journey` toe met vier
 inactieve child-fixtures: unieke BTC/EUR, unieke BTC/USDT ondanks eurobedrag,
 expliciet BTC/EUR tegenover een USDT-watchlist, en dubbele notering gevolgd
 door een expliciete eurovariant en later chatgeheugen. De kandidaat bevestigt
@@ -45,8 +47,15 @@ De complete lokale actiematrix was **18/18 PASS** (SHA-256
 adaptertests **28 passed** en de Smart DCA-/kalendercontroles slaagden.
 Echte-provider selectorontwikkeling was **20/20**, regressie **109/109**,
 zonder provider-, schema-, timeout-, parse- of validatiefouten. De
-geïsoleerde QA-harnasreparatie is nog niet op productie gepubliceerd of daar
-onafhankelijk uitgevoerd.
+geïsoleerde QA-harnasreparatie is gemerged als
+`a563040467cec1afaa23f78c23e649de52f236cc`. De
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46275500290)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46276365669)
+hadden elk vijf geslaagde jobs. De
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46277149528)
+slaagde; GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` meldden exact deze SHA met HTTP 200. De onafhankelijke
+beschermde pairjourney moet nog op de definitieve publieke SHA draaien.
 
 De setupflow herkent een expliciete eurovariant, bewaart de expliciete
 pairkeuze assetgebonden in dezelfde chat en gebruikt een owner-scoped
