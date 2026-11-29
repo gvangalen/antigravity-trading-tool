@@ -21,6 +21,7 @@ from backend.services.finn_v2_flag_service import FinnV2FlagService
 # Kept here so every execution caller, including the protected QA fixture
 # runner, applies the same non-financial operation boundary.
 SAFE_FIXTURE_EXECUTION_OPERATION_TYPES = frozenset({
+    "save_trader_profile",
     "select_asset",
     "create_indicator_configuration",
     "update_indicator_configuration",

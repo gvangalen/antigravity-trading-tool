@@ -2033,6 +2033,11 @@ class FinnV2ResponseVerifierService:
         # database object id. Their adapters perform the owner-scoped lookup
         # and the postcondition re-reads the resulting row. Requiring a scalar
         # target_id here incorrectly rejected these otherwise typed actions.
+        if operation.domain == "profile":
+            # The authenticated owner's profile has no separate entity id.
+            # The typed change and required profile scope are checked by the
+            # proposal schema and evidence coverage before execution.
+            return candidate.target_type == "profile" and bool(candidate.proposed_changes)
         if operation.domain in {"asset", "watchlist", "indicators"}:
             return bool(candidate.asset and candidate.proposed_changes)
         # A targetless CREATE is grounded in the validated typed payload. All

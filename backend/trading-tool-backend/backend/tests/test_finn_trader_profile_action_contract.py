@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +12,10 @@ from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCat
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
 from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
 from backend.schemas.finn_v2_proposal_schema import TraderProfileChange
+from backend.schemas.finn_v2_reasoning_schema import ProposalCandidate
+from backend.schemas.finn_v2_response_schema import ResponseDraft
+from backend.services.finn_v2_response_verifier_service import FinnV2ResponseVerifierService
+from backend.services.finn_v2_execution_gate_service import SAFE_FIXTURE_EXECUTION_OPERATION_TYPES
 from backend.infrastructure.repositories.user_repository import UserRepository
 
 
@@ -20,6 +25,7 @@ def test_profile_proposal_is_a_confirmed_owner_scoped_action():
     assert contract.required_scopes == ("profile",)
     assert contract.confirmation_required
     assert contract.execution_adapter == "save_trader_profile"
+    assert "save_trader_profile" in SAFE_FIXTURE_EXECUTION_OPERATION_TYPES
     tool = next(item for item in FinnResponsesToolCatalog().definitions()
                 if item["name"] == "save_trader_profile_proposal")
     profile_schema = tool["parameters"]["properties"]["payload"]["properties"]["inputs"]["properties"]["profile_fields"]
@@ -27,6 +33,36 @@ def test_profile_proposal_is_a_confirmed_owner_scoped_action():
     assert "risk_profiles" in profile_schema["properties"]
     assert "bereiken" in FinnV2OperationStateService.clarification_question(
         "profile_fields", contract=contract).lower()
+
+
+def test_profile_is_allowed_by_reasoning_proposal_candidate():
+    candidate = ProposalCandidate(
+        operation_type="save_trader_profile", target_type="profile",
+        proposed_changes={"profile_fields": {"experience_levels": ["beginner"]}},
+        impact_summary="Het profiel wordt na bevestiging opgeslagen.",
+        risk_summary="Dit plaatst geen order.", confirmation_required=True,
+    )
+    assert candidate.operation_type.value == "save_trader_profile"
+
+
+def test_profile_proposal_has_an_owner_scoped_target_without_entity_id():
+    candidate = ProposalCandidate(
+        operation_type="save_trader_profile", target_type="profile",
+        proposed_changes={"profile_fields": {"experience_levels": ["beginner"]}},
+        impact_summary="Profiel opslaan.", risk_summary="Geen order.",
+        confirmation_required=True,
+    )
+    draft = ResponseDraft(
+        draft_id="profile-draft", run_id="profile-run", user_id=7,
+        mode="CREATE_PROPOSAL", direct_answer="Ik heb je profielvoorstel klaarstaan.",
+        main_observation="Controleer je gegevens.", proposal_candidate=candidate,
+        evidence_set_hash="profile-hash", created_at=datetime.now(timezone.utc),
+    )
+    service = FinnV2ResponseVerifierService(session=object())
+    policy = SimpleNamespace(operation_type="save_trader_profile", confirmation_required=True)
+    assert service._proposal_ok(draft, policy, {})
+    other_target = draft.copy(update={"proposal_candidate": candidate.copy(update={"target_type": "bot"})})
+    assert not service._proposal_ok(other_target, policy, {})
 
 
 @pytest.mark.parametrize("fields", [
