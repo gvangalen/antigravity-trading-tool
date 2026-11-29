@@ -210,6 +210,12 @@ def _saved_smart_dca_coach_question(message: str) -> bool:
 
 def _personal_saved_smart_dca_question(message: str) -> bool:
     """Require owner evidence for any read about a user's own Smart DCA."""
+    if re.search(
+        r"\bsmart[\s-]?dca\b[^.!?]{0,45}\b(?:nog\s+niet|niet|never|not\s+yet)\s+"
+        r"(?:gemaakt|opgeslagen|gebruikt|created|saved|used)\b",
+        message, re.I,
+    ):
+        return False
     return bool(
         re.search(
             r"\b(?:mijn|my|mein\w*)\s+"
@@ -219,8 +225,17 @@ def _personal_saved_smart_dca_question(message: str) -> bool:
             r"\bsmart[\s-]?dca\b",
             message, re.I,
         )
-        or re.search(r"\bsmart[\s-]?dca\b\s+(?:die\s+ik|that\s+i)\b", message, re.I)
-        or re.search(r"\bik\s+heb\b[^.!?]{0,90}\bsmart[\s-]?dca\b", message, re.I)
+        or re.search(
+            r"\bsmart[\s-]?dca\b\s+(?:die\s+ik|that\s+i)\s+"
+            r"(?:(?:zojuist\s+)?(?:heb\s+)?opgeslagen|saved|gebruik|use)\b",
+            message, re.I,
+        )
+        or re.search(
+            r"\bik\s+heb\s+(?:(?:een|mijn)\s+)?"
+            r"(?:zojuist\s+)?(?:opgeslagen|bestaande)\s+"
+            r"smart[\s-]?dca\b",
+            message, re.I,
+        )
         or (
             re.search(r"\bsmart[\s-]?dca\b", message, re.I)
             and re.search(

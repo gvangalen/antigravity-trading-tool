@@ -29,6 +29,12 @@ def test_profile_approach_followup_does_not_become_saved_smart_dca_read():
         "Lees mijn traderprofiel en leg uit of een Smart DCA score bij me past.",
         "Read my saved trader profile and explain whether Smart DCA score bands fit me.",
         "Welke Smart DCA scoreband past bij mijn risicoprofiel?",
+        "Ik heb mijn traderprofiel opgeslagen en wil Smart DCA als mogelijke aanpak bespreken.",
+        "Ik heb een profiel en wil weten of Smart DCA past.",
+        "Smart DCA die ik overweeg, past dat bij mijn profiel?",
+        "Ik heb Smart DCA nog niet gebruikt; past het bij mijn profiel?",
+        "Ik heb Smart DCA alleen overwogen, past het bij me?",
+        "Ik heb mijn Smart DCA setup nog niet gemaakt; wat vind je van het idee?",
     ):
         assert not _personal_saved_smart_dca_question(profile_question)
     assert _personal_saved_smart_dca_question(
