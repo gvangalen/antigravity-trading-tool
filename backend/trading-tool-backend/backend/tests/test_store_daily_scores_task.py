@@ -4,6 +4,7 @@ import json
 import threading
 from datetime import datetime, timezone
 from types import SimpleNamespace
+import pytest
 
 
 def test_owner_only_score_rebuild_can_skip_downstream_feed(monkeypatch):
@@ -408,7 +409,11 @@ def test_feed_recovery_upgrades_recent_generic_report_but_skips_missing_attentio
     assert published == [(7, date(2026, 11, 20), {"score_source_snapshot": with_attention})]
 
 
-def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
+@pytest.mark.parametrize("closed,existing_evidence", [
+    (False, None),
+    (True, {"scheduled_closed_period": False}),
+])
+def test_feed_recovery_republishes_saved_periodic_report(monkeypatch, closed, existing_evidence):
     from datetime import date
     import backend.celery_task.store_daily_scores_task as task_module
     from backend.celery_task import report_feed
@@ -417,6 +422,8 @@ def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
     statements = []
     report = {"score_source_snapshot": {"assets": [
         {"symbol": "SPY", "score_status": "missing", "benchmark_score": None}]}}
+    if closed:
+        report["scheduled_closed_period"] = True
 
     class Cursor:
         def __enter__(self):
@@ -430,7 +437,7 @@ def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
             statements.append(sql)
 
         def fetchall(self):
-            return [(7, 'weekly', date(2026, 11, 19), json.dumps(report), None)] if "FROM weekly_reports" in self.sql else []
+            return [(7, 'weekly', date(2026, 11, 19), json.dumps(report), existing_evidence)] if "FROM weekly_reports" in self.sql else []
 
         def fetchone(self):
             return ('weekly_reports', None, None)
@@ -452,7 +459,8 @@ def test_feed_recovery_republishes_saved_periodic_report(monkeypatch):
     assert task_module.recover_coach_feed_events() == 1
     assert published == [(7, 'weekly', date(2026, 11, 19), report)]
     assert "p.saved_at" in statements[3]
-    assert "to_jsonb(p)->'meta_json'->>'generated_at'" in statements[3]
+    assert "(to_jsonb(p)->>'meta_json')::jsonb->>'generated_at'" in statements[3]
+    assert "p.saved_meta->>'scheduled_closed_period' = 'true'" in statements[3]
     assert "p.report_date >= CURRENT_DATE - 2" not in statements[3]
 
 
