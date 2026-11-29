@@ -6,10 +6,17 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: pairkeuze in setupchat (29 november 2026)
 
-Phase: `LOCAL_GATES_PASSED_AWAITING_DEPLOY`. Productcodehead
+Phase: `DEPLOYED_AWAITING_INDEPENDENT_QA`. Productcodehead
 `86e7ad092f96f91360c85ed93b1ec95234dbd660` in
 [PR #1451](https://github.com/gvangalen/antigravity-trading-tool/pull/1451).
-Dit is nog niet live en heeft nog geen onafhankelijk live QA-verdict.
+Gemerged als `2d33a7f086f70e16264451788bf4999704b98ebb`. De
+[definitieve PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46267420583)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46268186716)
+hadden elk vijf geslaagde jobs. De
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46268939577)
+slaagde; GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` meldden exact de merge-SHA met HTTP 200. De onafhankelijke
+ingelogde pair- en watchlistproef staat nog open.
 
 De setupflow herkent een expliciete eurovariant, bewaart de expliciete
 pairkeuze assetgebonden in dezelfde chat en gebruikt een owner-scoped
