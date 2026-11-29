@@ -16,6 +16,13 @@ def publish_periodic_report_ready(user_id: int, report_type: str, report_date: d
     from backend.services.finn_report_attention import report_attention
 
     attention = report_attention(report)
+    closed = bool(isinstance(report, dict) and report.get("scheduled_closed_period") is True)
+    revision = (f"{report_date.isoformat()}:{attention.get('attention_kind', '')}:"
+                f"{attention.get('attention_pair', '')}")
+    if closed:
+        # A final report replaces a manual in-progress report for this date.
+        # Keep the suffix stable so recovery never creates another card.
+        revision += ":closed"
 
     async def publish(session):
         await FinnCoachFeedService(session).publish(
@@ -27,10 +34,11 @@ def publish_periodic_report_ready(user_id: int, report_type: str, report_date: d
             subject=report_type,
             symbol=None,
             evidence={"report_type": report_type, "report_date": report_date.isoformat(),
+                      "scheduled_closed_period": closed,
                       **attention},
             source_observed_at=datetime.now(timezone.utc),
             priority=2,
-            revision=f"{report_date.isoformat()}:{attention.get('attention_kind', '')}:{attention.get('attention_pair', '')}",
+            revision=revision,
         )
         await session.commit()
 

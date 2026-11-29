@@ -25,6 +25,8 @@ ALLOWED_LEGACY_SYNC_BOUNDARIES = {
     "backend/trading-tool-backend/backend/celery_task/market_task.py",
     "backend/trading-tool-backend/backend/celery_task/monthly_report_task.py",
     "backend/trading-tool-backend/backend/celery_task/onboarding_task.py",
+    # Scheduled report selection and its per-owner advisory lock run only in Celery.
+    "backend/trading-tool-backend/backend/celery_task/periodic_report_schedule.py",
     "backend/trading-tool-backend/backend/celery_task/quarterly_report_task.py",
     "backend/trading-tool-backend/backend/celery_task/store_daily_scores_task.py",
     "backend/trading-tool-backend/backend/celery_task/technical_task.py",

@@ -1,6 +1,6 @@
 import logging
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from celery import shared_task
 
@@ -8,6 +8,7 @@ from backend.utils.db import get_db_connection
 from backend.services.finn_unified_report_service import generate_weekly_report_sections
 from backend.services.ai_usage_observability_service import ai_usage_context, get_user_email_snapshot
 from backend.celery_task.report_feed import publish_periodic_report_ready
+from backend.celery_task.periodic_report_schedule import run_scheduled_report, lock_active_owner_for_report
 
 # =====================================================
 # Logging
@@ -34,7 +35,16 @@ def _get_week_period(d: date):
 # 🧠 WEEKLY REPORT TASK — MATCHT DB SCHEMA
 # =====================================================
 @shared_task(name="backend.celery_task.weekly_report_task.generate_weekly_report")
-def generate_weekly_report(user_id: int):
+def generate_weekly_report(user_id: int, scheduled_report_date: str | None = None):
+    if scheduled_report_date is not None:
+        return run_scheduled_report(
+            user_id, "weekly", scheduled_report_date,
+            lambda day, snapshots: _write_weekly_report(user_id, day, snapshots),
+        )
+    return _write_weekly_report(user_id, date.today())
+
+
+def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] | None = None):
     """
     Genereert en slaat een weekly report op.
 
@@ -44,7 +54,6 @@ def generate_weekly_report(user_id: int):
 
     logger.info("🟢 Start weekly report generation (user_id=%s)", user_id)
 
-    today = date.today()
     period_start, period_end = _get_week_period(today)
 
     # -------------------------------------------------
@@ -59,7 +68,9 @@ def generate_weekly_report(user_id: int):
         entry_point="weekly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_weekly_report_sections(user_id=user_id)
+        report = generate_weekly_report_sections(
+            user_id=user_id, as_of_date=today, daily_snapshots=daily_snapshots,
+        )
 
     if not report or not isinstance(report, dict):
         logger.error("❌ Weekly report agent gaf geen geldig resultaat")
@@ -69,6 +80,9 @@ def generate_weekly_report(user_id: int):
         "✅ Weekly report agent OK, sections=%s",
         list(report.keys()),
     )
+
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    report["scheduled_closed_period"] = daily_snapshots is not None
 
     # Fallback summary (vereist veld in tabel)
     summary = report.get("executive_summary") or report.get("outlook") or "Weekly market summary"
@@ -82,6 +96,8 @@ def generate_weekly_report(user_id: int):
 
     try:
         with conn.cursor() as cur:
+            if daily_snapshots is not None and not lock_active_owner_for_report(cur, user_id):
+                return {"status": "owner_inactive"}
             cur.execute(
                 """
                 INSERT INTO weekly_reports (
@@ -147,7 +163,8 @@ def generate_weekly_report(user_id: int):
                     technical_score     = EXCLUDED.technical_score,
                     setup_score         = EXCLUDED.setup_score,
 
-                    meta_json           = EXCLUDED.meta_json;
+                    meta_json           = EXCLUDED.meta_json
+                WHERE %s OR COALESCE(weekly_reports.meta_json::jsonb ->> 'scheduled_closed_period', '') <> 'true';
                 """,
                 (
                     user_id,
@@ -170,8 +187,10 @@ def generate_weekly_report(user_id: int):
                     report.get("setup_score"),
 
                     json.dumps(report),
+                    daily_snapshots is not None,
                 ),
             )
+            persisted = cur.rowcount != 0
 
         conn.commit()
 
@@ -186,6 +205,8 @@ def generate_weekly_report(user_id: int):
     finally:
         conn.close()
 
+    if not persisted:
+        return {"status": "already_closed"}
     publish_periodic_report_ready(user_id, "weekly", today, report)
 
     return {

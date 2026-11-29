@@ -1,6 +1,6 @@
 import logging
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from celery import shared_task
 
@@ -8,6 +8,7 @@ from backend.utils.db import get_db_connection
 from backend.services.finn_unified_report_service import generate_monthly_report_sections
 from backend.services.ai_usage_observability_service import ai_usage_context, get_user_email_snapshot
 from backend.celery_task.report_feed import publish_periodic_report_ready
+from backend.celery_task.periodic_report_schedule import run_scheduled_report, lock_active_owner_for_report
 
 # =====================================================
 # Logging
@@ -40,7 +41,16 @@ def _get_month_period(d: date):
 # 🧠 MONTHLY REPORT TASK — CANONICAL
 # =====================================================
 @shared_task(name="backend.celery_task.monthly_report_task.generate_monthly_report")
-def generate_monthly_report(user_id: int):
+def generate_monthly_report(user_id: int, scheduled_report_date: str | None = None):
+    if scheduled_report_date is not None:
+        return run_scheduled_report(
+            user_id, "monthly", scheduled_report_date,
+            lambda day, snapshots: _write_monthly_report(user_id, day, snapshots),
+        )
+    return _write_monthly_report(user_id, date.today())
+
+
+def _write_monthly_report(user_id: int, today: date, daily_snapshots: list[dict] | None = None):
     """
     Genereert een monthly report voor één user.
 
@@ -50,7 +60,6 @@ def generate_monthly_report(user_id: int):
 
     logger.info("🟢 Start monthly report generation (user_id=%s)", user_id)
 
-    today = date.today()
     period_start, period_end = _get_month_period(today)
 
     # -------------------------------------------------
@@ -65,11 +74,16 @@ def generate_monthly_report(user_id: int):
         entry_point="monthly_report_task",
         symbol="WATCHLIST",
     ):
-        report = generate_monthly_report_sections(user_id=user_id)
+        report = generate_monthly_report_sections(
+            user_id=user_id, as_of_date=today, daily_snapshots=daily_snapshots,
+        )
 
     if not report or not isinstance(report, dict):
         logger.error("❌ FINN maandrapport gaf geen geldig resultaat")
         raise RuntimeError("FINN monthly report generation failed")
+
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    report["scheduled_closed_period"] = daily_snapshots is not None
 
     logger.info("✅ FINN maandrapport gegenereerd")
 
@@ -82,6 +96,8 @@ def generate_monthly_report(user_id: int):
 
     try:
         with conn.cursor() as cur:
+            if daily_snapshots is not None and not lock_active_owner_for_report(cur, user_id):
+                return {"status": "owner_inactive"}
             cur.execute(
                 """
                 INSERT INTO monthly_reports (
@@ -134,7 +150,8 @@ def generate_monthly_report(user_id: int):
                     strategic_lessons   = EXCLUDED.strategic_lessons,
                     outlook             = EXCLUDED.outlook,
 
-                    meta_json           = EXCLUDED.meta_json;
+                    meta_json           = EXCLUDED.meta_json
+                WHERE %s OR COALESCE(monthly_reports.meta_json::jsonb ->> 'scheduled_closed_period', '') <> 'true';
                 """,
                 (
                     user_id,
@@ -152,8 +169,10 @@ def generate_monthly_report(user_id: int):
                     report.get("outlook"),
 
                     json.dumps(report),
+                    daily_snapshots is not None,
                 ),
             )
+            persisted = cur.rowcount != 0
 
         conn.commit()
 
@@ -167,6 +186,8 @@ def generate_monthly_report(user_id: int):
     finally:
         conn.close()
 
+    if not persisted:
+        return {"status": "already_closed"}
     publish_periodic_report_ready(user_id, "monthly", today, report)
 
     return {

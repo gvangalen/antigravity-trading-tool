@@ -690,7 +690,10 @@ def recover_coach_feed_events():
             existing = cur.fetchone() or (None, None, None)
             sources = [
                 f"SELECT p.user_id, '{kind}' AS report_type, p.report_date, "
-                f"to_jsonb(p)->'meta_json' AS saved_meta FROM {table} p"
+                f"(to_jsonb(p)->>'meta_json')::jsonb AS saved_meta, "
+                f"COALESCE((to_jsonb(p)->>'meta_json')::jsonb->>'generated_at', "
+                f"to_jsonb(p)->>'created_at', "
+                f"to_jsonb(p)->>'generated_at') AS saved_at FROM {table} p"
                 for kind, table, present in zip(
                     ('weekly', 'monthly', 'quarterly'),
                     ('weekly_reports', 'monthly_reports', 'quarterly_reports'),
@@ -710,9 +713,15 @@ def recover_coach_feed_events():
                       AND f.event_key=p.report_type || '-report:' || p.report_date::TEXT
                     ORDER BY f.created_at DESC, f.id DESC LIMIT 1
                 ) f ON TRUE
-                WHERE p.report_date >= CURRENT_DATE - 2
+                -- A recovered report can describe an older closed period.
+                -- Its insertion time, not its historical report_date, bounds
+                -- feed recovery after a transient publication failure.
+                WHERE COALESCE(NULLIF(p.saved_at, '')::timestamptz,
+                               p.report_date::timestamptz) >= NOW() - INTERVAL '2 days'
                   AND (f.evidence IS NULL OR (f.status IN ('unread','read')
-                       AND f.evidence->>'attention_kind' IS NULL))
+                       AND f.evidence->>'attention_kind' IS NULL)
+                       OR (p.saved_meta->>'scheduled_closed_period' = 'true'
+                           AND COALESCE(f.evidence->>'scheduled_closed_period', '') <> 'true'))
                 ORDER BY p.report_date DESC LIMIT 12
                 """)
                 periodic_reports = cur.fetchall()
@@ -796,7 +805,12 @@ def recover_coach_feed_events():
     for user_id, report_type, report_date, raw_meta, existing_evidence in periodic_reports:
         try:
             report = saved_report(raw_meta)
-            if existing_evidence is not None and not report_attention(report):
+            closed_replaces_manual = (
+                isinstance(report, dict) and report.get("scheduled_closed_period") is True
+                and isinstance(existing_evidence, dict)
+                and existing_evidence.get("scheduled_closed_period") is not True
+            )
+            if existing_evidence is not None and not report_attention(report) and not closed_replaces_manual:
                 continue
             publish_periodic_report_ready(user_id, report_type, report_date, report)
             dispatched += 1
