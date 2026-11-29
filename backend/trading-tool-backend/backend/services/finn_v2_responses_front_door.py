@@ -6685,6 +6685,28 @@ class FinnResponsesFrontDoor:
                     # Unclear wording or a provider failure never binds the
                     # strategy. Ask for an explicit owner-scoped choice.
                     immediate_target_choice_required = True
+            if (
+                call.operation_id == "create_setup"
+                and requested_catalog_trading_pair(message) is None
+                and not any(
+                    result.get("scope") == "read_watchlist"
+                    for read in read_context
+                    for result in (read.get("results") or [])
+                    if isinstance(result, dict)
+                )
+            ):
+                # A single saved market can resolve an otherwise ambiguous
+                # crypto asset. The owner-scoped read is evidence; a model or
+                # locale must not manufacture the trading quote.
+                watchlist_call = FinnResponsesToolCall(
+                    name="get_active_asset_context", operation_id=None,
+                    inputs={}, read_tools=("read_watchlist",),
+                    required_inputs=(), missing_inputs=(),
+                )
+                try:
+                    read_context.append(await self.reads(watchlist_call))
+                except Exception:
+                    logger.warning("FINN setup watchlist pair read failed", exc_info=True)
             analysis = self.proposals.from_call(
                 call=call,
                 message=message,

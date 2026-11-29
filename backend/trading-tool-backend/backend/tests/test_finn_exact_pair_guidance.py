@@ -1,5 +1,7 @@
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
 from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService
+from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
 
 
 def _setup(message, *, previous=None, explicit_asset="ETH"):
@@ -43,6 +45,30 @@ def test_explicit_crypto_pair_is_preserved_in_first_turn():
     assert state.collected_inputs["quote_currency"] == "USDT"
 
 
+def test_named_euro_variant_is_explicit_even_with_euro_investment_amount():
+    state = _setup(
+        "Maak een ETH-setup voor de eurovariant met naam ETH maandag, "
+        "1D, wekelijks op maandag, vast €100 per aankoop."
+    )
+    assert state.collected_inputs["quote_currency"] == "EUR"
+    assert state.input_sources["quote_currency"] == "explicit"
+
+
+def test_natural_euro_pair_answer_survives_later_setup_turns():
+    first = _setup(
+        "Maak een ETH DCA-setup met 1D, wekelijks op maandag, vast €100 per aankoop."
+    )
+    assert first.next_missing_input == "name"
+
+    named = _setup("Noem het ETH maandag", previous=first, explicit_asset=None)
+    assert named.next_missing_input == "quote_currency"
+
+    chosen = _setup("De eurovariant graag", previous=named, explicit_asset=None)
+    assert chosen.collected_inputs["quote_currency"] == "EUR"
+    assert chosen.input_sources["quote_currency"] == "explicit"
+    assert chosen.status == "complete"
+
+
 def test_asset_correction_never_reuses_previous_quote():
     first = _setup(
         "Maak een ETH/EUR DCA-setup met naam ETH maandag, 1D, wekelijks op maandag, "
@@ -53,3 +79,34 @@ def test_asset_correction_never_reuses_previous_quote():
     assert corrected.collected_inputs["symbol"] == "BTC"
     assert "quote_currency" not in corrected.collected_inputs
     assert "quote_currency" in corrected.missing_required_inputs
+
+
+def _proposal_with_watchlist(message, pairs):
+    call = FinnResponsesToolCatalog().validate(
+        "create_dca_plan_proposal",
+        {"operation_id": "create_setup", "draft_intent": "new", "inputs": {
+            "setup_type": "dca", "timeframe": "1D", "name": "BTC plan",
+            "dca_frequency": "weekly", "dca_day": "monday",
+            "dca_amount_mode": "fixed", "base_amount": 100,
+        }},
+    )
+    return FinnResponsesProposalSelection().from_call(
+        call=call, message=message, conversation_context={}, verified_asset="BTC",
+        read_context=[{"status": "completed", "results": [{
+            "scope": "read_watchlist", "status": "completed",
+            "data": {"symbols": [{"symbol": "BTC", "quote_currency": quote} for quote in pairs]},
+        }]}],
+    ).request_plan.operation_state
+
+
+def test_unique_verified_watchlist_pair_resolves_setup_quote():
+    state = _proposal_with_watchlist("Maak een BTC DCA-setup", ["EUR"])
+    assert state["collected_inputs"]["quote_currency"] == "EUR"
+    assert state["input_sources"]["quote_currency"] == "verified_watchlist"
+
+
+def test_ambiguous_watchlist_does_not_choose_pair_and_explicit_choice_wins():
+    ambiguous = _proposal_with_watchlist("Maak een BTC DCA-setup", ["EUR", "USDT"])
+    assert "quote_currency" not in ambiguous["collected_inputs"]
+    explicit = _proposal_with_watchlist("Maak een BTC/USDT DCA-setup", ["EUR"])
+    assert explicit["collected_inputs"]["quote_currency"] == "USDT"
