@@ -53,10 +53,12 @@ def test_closed_week_uses_only_frozen_daily_evidence(monkeypatch):
     assert period["period_end"] == "2026-11-29"
     assert period["comparison"]["period_complete"] is True
     assert period["comparison"]["coverage_through"] == "2026-11-29"
+    assert period["comparison"]["coverage_through_at"] == "2026-11-29T17:00:00+00:00"
     assert period["comparison"]["included_dates"] == ["2026-11-24", "2026-11-29"]
     assert frozen["assets"][0]["benchmark_score"] == 47
     assert period["plans"][0]["setups"][0]["name"] == "BTC-plan"
     assert period["automation"]["bots"][0]["bot_name"] == "Paper BTC"
+    assert "actueel" not in result["executive_summary"].lower()
 
 
 def test_closed_period_rejects_missing_frozen_daily_evidence():

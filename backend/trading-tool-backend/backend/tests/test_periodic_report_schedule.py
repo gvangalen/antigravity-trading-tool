@@ -56,7 +56,7 @@ class Cursor:
             return (self.lock,)
         if "FROM users" in sql:
             return self.owner
-        return (1,) if self.exists else None
+        return ({"scheduled_closed_period": True},) if self.exists else None
 
 
 class Connection:
@@ -81,6 +81,21 @@ def test_scheduled_generation_reuses_existing_report(monkeypatch):
     assert result == {"status": "already_exists"}
     assert called == []
     assert conn.closed
+
+
+def test_manual_period_end_report_does_not_suppress_closed_edition():
+    cursor = Cursor(exists=True)
+    cursor.execute("SELECT meta_json FROM weekly_reports", (7, date(2026, 11, 29)))
+    cursor.fetchone = lambda: ({"scheduled_closed_period": False},)
+    assert schedule._existing_report(
+        cursor, user_id=7, report_type="weekly", report_date=date(2026, 11, 29),
+    ) is False
+
+
+def test_inactive_owner_cannot_persist_report_after_generation():
+    cursor = Cursor(owner=(False, "user"))
+    assert schedule.lock_active_owner_for_report(cursor, 7) is False
+    assert "FOR SHARE" in cursor.sql[-1][0]
 
 
 @pytest.mark.parametrize("owner,local,lock", [
@@ -184,8 +199,10 @@ def test_dispatch_only_missing_due_report_with_owner_date(monkeypatch):
             return [(7, "Europe/Amsterdam"), (8, "America/Los_Angeles"), (9, None)]
 
         def fetchone(self):
-            return (1,) if ("monthly_reports" in self.sql or "quarterly_reports" in self.sql
-                            or self.args[0] == 8) else None
+            return ({"scheduled_closed_period": True},) if (
+                "monthly_reports" in self.sql or "quarterly_reports" in self.sql
+                or self.args[0] == 8
+            ) else None
 
     class Broker:
         def __init__(self):

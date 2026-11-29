@@ -111,10 +111,26 @@ def _closed_daily_snapshots(cur, *, user_id: int, report_type: str,
 def _existing_report(cur, *, user_id: int, report_type: str, report_date: date) -> bool:
     # Table name comes only from the fixed internal mapping.
     cur.execute(
-        f"SELECT 1 FROM {REPORT_TABLES[report_type]} WHERE user_id = %s AND report_date = %s LIMIT 1",
+        f"SELECT meta_json FROM {REPORT_TABLES[report_type]} WHERE user_id = %s AND report_date = %s LIMIT 1",
         (user_id, report_date),
     )
-    return cur.fetchone() is not None
+    row = cur.fetchone()
+    if row is None:
+        return False
+    try:
+        meta = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+    except (TypeError, ValueError):
+        return False
+    # A manual report on the final calendar day is still an in-progress
+    # report. It must not suppress its later frozen, closed-period edition.
+    return isinstance(meta, dict) and meta.get("scheduled_closed_period") is True
+
+
+def lock_active_owner_for_report(cur, user_id: int) -> bool:
+    """Recheck owner state immediately before a scheduled report is stored."""
+    cur.execute("SELECT is_active, role FROM users WHERE id = %s FOR SHARE", (user_id,))
+    row = cur.fetchone()
+    return bool(row and row[0] is True and row[1] in {"user", "admin"})
 
 
 def run_scheduled_report(user_id: int, report_type: str, report_date: str, generate):

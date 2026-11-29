@@ -312,6 +312,43 @@ def _fallback_sections(context: dict[str, Any]) -> dict[str, str]:
     if len(setup_names) > 3:
         named_plan += f" (+{len(setup_names) - 3})"
     locale = str(context.get("locale") or "nl").lower()
+    if context.get("frozen_observed_date"):
+        day = context["frozen_observed_date"]
+        if locale == "en":
+            return {
+                "executive_summary": f"FINN reviewed saved observations through {day} for {symbols or 'the selected assets'}."
+                                     + (f" Complete benchmark evidence was missing for {', '.join(missing)}." if missing else ""),
+                "market_analysis": "Market observations come from the saved daily reports in this period.",
+                "macro_context": "Missing macro measurements remain unknown in the saved period evidence.",
+                "technical_analysis": "Technical conclusions are limited to the saved indicator observations.",
+                "setup_validation": f"The last saved observation recorded {len(active)} matching setup(s) and {len(outside)} outside their conditions.",
+                "strategy_implication": "Compare each saved strategy with its linked setup and the dated period evidence.",
+                "bot_strategy": f"The last saved observation listed {len(bots)} linked bot(s); a bot budget is not an executed purchase.",
+                "outlook": "For the next period, review the missing measurements and the saved setup conditions.",
+            }
+        if locale == "de":
+            return {
+                "executive_summary": f"FINN bewertet gespeicherte Beobachtungen bis {day} für {symbols or 'die ausgewählten Assets'}."
+                                     + (f" Für {', '.join(missing)} fehlen vollständige Benchmarkdaten." if missing else ""),
+                "market_analysis": "Die Marktbeobachtungen stammen aus den gespeicherten Tagesberichten dieses Zeitraums.",
+                "macro_context": "Fehlende Makromessungen bleiben in den gespeicherten Daten unbekannt.",
+                "technical_analysis": "Technische Schlüsse sind auf gespeicherte Indikatorbeobachtungen begrenzt.",
+                "setup_validation": f"Die letzte gespeicherte Beobachtung zeigte {len(active)} passende Setups und {len(outside)} außerhalb ihrer Bedingungen.",
+                "strategy_implication": "Vergleiche jede gespeicherte Strategie mit ihrem Setup und den datierten Beobachtungen.",
+                "bot_strategy": f"Die letzte Beobachtung enthielt {len(bots)} verknüpfte Bots; ein Botbudget ist kein ausgeführter Kauf.",
+                "outlook": "Prüfe im nächsten Zeitraum fehlende Messungen und gespeicherte Setupbedingungen.",
+            }
+        return {
+            "executive_summary": f"FINN beoordeelt opgeslagen waarnemingen tot en met {day} voor {symbols or 'de geselecteerde assets'}."
+                                 + (f" Voor {', '.join(missing)} ontbreken complete benchmarkgegevens." if missing else ""),
+            "market_analysis": "De marktwaarnemingen komen uit de opgeslagen dagrapporten van deze periode.",
+            "macro_context": "Ontbrekende macrometingen blijven onbekend in de opgeslagen periodegegevens.",
+            "technical_analysis": "Technische conclusies zijn beperkt tot opgeslagen indicatorwaarnemingen.",
+            "setup_validation": f"De laatste opgeslagen waarneming toonde {len(active)} passende setups en {len(outside)} buiten hun voorwaarden.",
+            "strategy_implication": "Vergelijk elke opgeslagen strategie met de gekoppelde setup en de gedateerde waarnemingen.",
+            "bot_strategy": f"De laatste waarneming bevatte {len(bots)} gekoppelde bots; een botbudget is geen uitgevoerde aankoop.",
+            "outlook": "Controleer in de volgende periode de ontbrekende metingen en opgeslagen setupvoorwaarden.",
+        }
     if locale == "en":
         return {
             "executive_summary": f"FINN follows {symbols or 'no selected assets'}{f' with saved plans {named_plan}' if named_plan else ''}. A complete current benchmark is missing for {', '.join(missing)}." if missing else f"FINN follows {symbols or 'no selected assets'}{f' with saved plans {named_plan}' if named_plan else ''}; current benchmarks are complete where configured.",
@@ -779,6 +816,7 @@ def _report_v2_period_comparison(context: dict[str, Any], facts: dict[str, Any],
                           + ([current_day] if closed_period and current_day else []),
         "period_complete": period_complete,
         "coverage_through": current_day if closed_period else None,
+        "coverage_through_at": context.get("observed_at") if closed_period else None,
         "baseline_date": baseline.get("report_date") if baseline else None,
         "period_observations": observations[:150],
         "subperiods": subperiods,
@@ -1179,7 +1217,7 @@ def generate_unified_daily_report_sections(user_id: int, period: str = "daily",
             "When comparison.period_complete is false, call the period ongoing and name the "
             "comparison.included_dates rather than presenting a completed week or month. "
             "When period_complete is true, the calendar period is closed, but do not claim "
-            "measurements after comparison.coverage_through or for unobserved days. "
+            "measurements after comparison.coverage_through_at or for unobserved days. "
             "Portfolio distinguishes Paper from Live and unknown balances from zero. "
             "Analysis explains the benchmark for each relevant pair, including absent components. "
             "Plan explains saved cadence, conditions and amount rule. For every saved weekly "

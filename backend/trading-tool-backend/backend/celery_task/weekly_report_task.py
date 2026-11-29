@@ -8,7 +8,7 @@ from backend.utils.db import get_db_connection
 from backend.services.finn_unified_report_service import generate_weekly_report_sections
 from backend.services.ai_usage_observability_service import ai_usage_context, get_user_email_snapshot
 from backend.celery_task.report_feed import publish_periodic_report_ready
-from backend.celery_task.periodic_report_schedule import run_scheduled_report
+from backend.celery_task.periodic_report_schedule import run_scheduled_report, lock_active_owner_for_report
 
 # =====================================================
 # Logging
@@ -82,6 +82,7 @@ def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] 
     )
 
     report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    report["scheduled_closed_period"] = daily_snapshots is not None
 
     # Fallback summary (vereist veld in tabel)
     summary = report.get("executive_summary") or report.get("outlook") or "Weekly market summary"
@@ -95,6 +96,8 @@ def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] 
 
     try:
         with conn.cursor() as cur:
+            if daily_snapshots is not None and not lock_active_owner_for_report(cur, user_id):
+                return {"status": "owner_inactive"}
             cur.execute(
                 """
                 INSERT INTO weekly_reports (
@@ -160,7 +163,8 @@ def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] 
                     technical_score     = EXCLUDED.technical_score,
                     setup_score         = EXCLUDED.setup_score,
 
-                    meta_json           = EXCLUDED.meta_json;
+                    meta_json           = EXCLUDED.meta_json
+                WHERE %s OR COALESCE(weekly_reports.meta_json::jsonb ->> 'scheduled_closed_period', '') <> 'true';
                 """,
                 (
                     user_id,
@@ -183,8 +187,10 @@ def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] 
                     report.get("setup_score"),
 
                     json.dumps(report),
+                    daily_snapshots is not None,
                 ),
             )
+            persisted = cur.rowcount != 0
 
         conn.commit()
 
@@ -199,6 +205,8 @@ def _write_weekly_report(user_id: int, today: date, daily_snapshots: list[dict] 
     finally:
         conn.close()
 
+    if not persisted:
+        return {"status": "already_closed"}
     publish_periodic_report_ready(user_id, "weekly", today, report)
 
     return {
