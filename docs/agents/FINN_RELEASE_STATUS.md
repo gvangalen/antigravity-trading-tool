@@ -4,6 +4,49 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: automatische afgesloten periodeverslagen (29 november 2026)
+
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productcodehead
+`a69ae420302298dddb688621a9a979ce7621591b` in
+[PR #1449](https://github.com/gvangalen/antigravity-trading-tool/pull/1449),
+gemerged als `4333bded24c0ed5fa90a1b95b7ceb25ad7224787`. Week-, maand- en
+kwartaalrapporten worden na 01:00 in de opgeslagen IANA-tijdzone van de
+gebruiker gepland zodra de kalenderperiode gesloten is. Ze gebruiken alleen
+opgeslagen dagmomentopnamen uit die periode. Het rapport bewaart de werkelijk
+gemeten dagen en het exacte laatste meetmoment; ontbrekende dagen worden niet
+als waarneming voorgesteld. Een gemiste laatste periode blijft tot de volgende
+zelfde periode inhaalbaar. Dit is geen onbeperkte historische backfill.
+
+Een handmatig tussentijds rapport op de laatste periodedag blokkeert het
+latere definitieve rapport niet. De definitieve opslag vervangt het handmatige
+rapport en kan daarna niet door een handmatige run worden overschreven. De
+definitieve feedkaart krijgt een eigen stabiele revisie; het herstelpad kan die
+kaart na een mislukte publicatie alsnog plaatsen zonder herhalingsspam.
+
+Build-validatie op de definitieve producthead: gerichte rapport-, planner-,
+opslag- en feedtests **52/52**; volledige lokale backend-suite **5854 passed,
+8 skipped**, 47 waarschuwingen. Onafhankelijke QA-, Security- en
+Architecture-codebeoordelingen vonden op deze head geen blocker. De
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46308762810)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46310000790)
+hadden elk vijf geslaagde jobs. De
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46310867326)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` meldden daarna exact de productmerge-SHA met HTTP 200.
+De real-provider-proef voor nieuwe bevroren periodetekst is niet uitgevoerd;
+providerproza is niet als live groen afgetekend.
+
+Onafhankelijke QA-doelstelling na de definitieve statusdeploy: controleer de
+exacte publieke main-, backend- en frontend-SHA en authenticatie; lees
+eigenaargebonden rapportgeschiedenis, opgeslagen Report 2.0-brongegevens en
+coachingfeed zonder gewone accountdata te wijzigen. Als een natuurlijk
+verschuldigd rapport ontbreekt en dagbewijs bestaat, verifieer één nieuw
+afgesloten rapport, de eigenaar-lokale periode, opslag na de grens, alleen
+bevroren bronmomenten, en één corresponderende definitieve feedkaart. Als de
+natuurlijke trigger nog niet optreedt, rapporteer dat deel als `UNTESTED`.
+Er bestaat nog geen beschermd profiel voor een versnelde kalendertrigger of
+handmatig-naar-definitief conflict; claim die niet als live geaccepteerd.
+
 ## FINN 3.0: pairkeuze in setupchat (29 november 2026)
 
 Phase: `QA_SCOPED_ACCEPTED`. Productcodehead
