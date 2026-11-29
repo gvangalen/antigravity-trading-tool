@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
-Phase: `REPAIR_LOCAL_VALIDATED_PR_PENDING`. Huidige reparatiebranch
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Huidige reparatiebranch
 `codex/finn-profile-save-verb-routing-20261129`; oorspronkelijke productbranch
 `codex/finn-trader-discovery-contract-20261129`, broncodehead
 `c80cc97f6b262ed4a57d4358362bd8b6848f8dcf` in
@@ -104,8 +104,16 @@ en regressie **109/109** (SHA-256
 `263481e9cad74c66fdcb148fefac915e960967458047786feadbe50bb8402d81`),
 beide zonder provider-, schema-, timeout-, parse- of validatiefout.
 Onafhankelijke QA- en Security-codebeoordelingen vonden op de gerepareerde
-branch geen blocker. PR-CI, main-CI, Auto Deploy, publieke SHA-controle en de
-nieuwe onafhankelijke live negenbeurtenmatrix volgen nog.
+branch geen blocker. [PR #1450](https://github.com/gvangalen/antigravity-trading-tool/pull/1450)
+werd als `f9e4c5e05dcfe18196c4dfe3af279f4a0fb6e0a9` gemerged.
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46252916862)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46253674146)
+hadden elk vijf geslaagde jobs. De
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46254295180)
+slaagde; GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` gaven exact de merge-SHA met HTTP 200. De CI en deploy van
+deze statusupdate volgen nog. Daarna gaat de definitieve publieke SHA naar
+onafhankelijke QA voor de volledige negenbeurtenmatrix.
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
