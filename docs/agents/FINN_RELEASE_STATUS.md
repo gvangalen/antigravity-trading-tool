@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielgestuurde kennismaking (29 november 2026)
 
-Phase: `BUILD_LOCAL_VERIFIED_CI_PENDING`. Productbranch
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productbranch
 `codex/finn-trader-discovery-contract-20261129`, broncodehead
 `c80cc97f6b262ed4a57d4358362bd8b6848f8dcf` in
 [PR #1447](https://github.com/gvangalen/antigravity-trading-tool/pull/1447).
@@ -31,8 +31,15 @@ Smart DCA-bronfout of handelsvoorstel. De volledige lokale backend-suite had
 **5.792 passed, 8 skipped**, 47 waarschuwingen. De
 [broncode-PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46242947095)
 had vijf geslaagde jobs; onafhankelijke QA- en Security-codebeoordelingen
-vonden geen materiële blocker. De CI van deze statuscommit moet nog afronden;
-er is nog geen live of onafhankelijke productie-QA-acceptatie.
+vonden geen materiële blocker. De
+[laatste PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46244218467)
+en [product-main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46244826781)
+hadden elk vijf geslaagde jobs. Productmerge `abe779b713d29dc487b3452469748eccbcbc83e7`
+werd via [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46245475262)
+gepubliceerd. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` meldden diezelfde SHA met HTTP 200. De CI en deploy van
+deze statusupdate moeten nog afronden; onafhankelijke ingelogde QA volgt pas
+op de definitieve publieke SHA.
 
 ## FINN 3.0: Smart DCA-bewerkformulier zonder vaste koopdag (28 november 2026)
 
