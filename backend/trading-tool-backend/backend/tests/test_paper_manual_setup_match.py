@@ -23,7 +23,7 @@ def _service(monkeypatch, *, setup, match_status="insufficient_data", match_comp
     service.repository.get_bot_ledger_stats = AsyncMock(return_value={})
     service.repository.get_asset_quote_currencies = AsyncMock(return_value={"BTC": "EUR"})
     service.repository.create_manual_order = AsyncMock()
-    service.repository.has_dca_period_buy = AsyncMock(return_value=False)
+    service.repository.get_dca_period_buy = AsyncMock(return_value=None)
     get_setup = AsyncMock(return_value=setup)
     for_asset = AsyncMock(return_value={
         "matches": [{"setup_id": 7, "status": match_status,
@@ -155,21 +155,44 @@ def test_score_free_dca_and_sell_do_not_require_setup_match(monkeypatch):
     for_asset.assert_not_awaited()
 
 
-def test_existing_buy_blocks_another_manual_dca_buy_in_same_period(monkeypatch):
+@pytest.mark.parametrize("order, expected_text", [
+    ({"order_id": 21, "status": "ready", "decision_id": 31}, "koopvoorstel klaar"),
+    ({"order_id": 22, "status": "pending", "decision_id": None}, "handmatige Paper-kooporder klaar"),
+    ({"order_id": 23, "status": "filled", "decision_id": 32}, "Paper-koop uitgevoerd"),
+    ({"order_id": 24, "status": "unknown_exchange_state", "decision_id": 33}, "onzekere status"),
+])
+def test_existing_buy_blocks_another_manual_dca_buy_in_same_period(monkeypatch, order, expected_text):
     service, _, for_asset = _service(
         monkeypatch,
         setup={"id": 7, "symbol": "BTC", "setup_type": "dca",
                "dca_frequency": "weekly", "dca_trigger_mode": "benchmark"},
     )
-    service.repository.has_dca_period_buy.return_value = True
+    service.repository.get_dca_period_buy.return_value = order
     result = asyncio.run(service._paper_manual_buy_match(
         3, {"setup_id": 7, "is_live": False}, _payload(),
     ))
     assert result["status"] == "dca_period_already_used"
-    args = service.repository.has_dca_period_buy.await_args.args
+    assert result["existing_order_status"] == order["status"]
+    assert result["existing_order_id"] == order["order_id"]
+    assert expected_text in result["message"]
+    if order["status"] in {"ready", "pending"}:
+        assert "nog niet bevestigd" in result["message"]
+    args = service.repository.get_dca_period_buy.await_args.args
     assert args[:2] == (3, 9)
     assert (args[3] - args[2]).days == 7
     for_asset.assert_not_awaited()
+    if order["status"] == "ready":
+        preview = asyncio.run(service.preview_manual_order(_payload(), user_id=3))
+        assert preview["blocked"] is True
+        assert "koopvoorstel klaar" in preview["message"]
+        assert preview["existing_order_status"] == "ready"
+        assert preview["existing_decision_id"] == 31
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(service.preflight_manual_order(_payload(), user_id=3))
+        assert exc.value.status_code == 409
+        assert exc.value.detail["code"] == "PAPER_DCA_PERIOD_ALREADY_USED"
+        assert "koopvoorstel klaar" in exc.value.detail["message"]
+        service.repository.create_manual_order.assert_not_awaited()
 
 
 def test_unlinked_paper_buy_fails_closed(monkeypatch):

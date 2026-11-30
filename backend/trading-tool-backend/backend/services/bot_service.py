@@ -430,11 +430,39 @@ class BotService:
                     "safe_next_step": "Wacht op de opgeslagen koopdag of pas eerst bewust je plan aan.",
                 }
             period_start, period_end = dca_execution_period(setup, today)
-            if await self.repository.has_dca_period_buy(user_id, payload.bot_id, period_start, period_end):
+            existing_order = await self.repository.get_dca_period_buy(
+                user_id, payload.bot_id, period_start, period_end,
+            )
+            if existing_order:
+                order_status = str(existing_order.get("status") or "")
+                if order_status in {"filled", "partial"}:
+                    message = "In deze DCA-periode is al een Paper-koop uitgevoerd."
+                    next_step = "Bekijk de uitgevoerde trade; de volgende koop hoort bij de volgende periode."
+                elif order_status in {"ready", "pending"}:
+                    if existing_order.get("decision_id") is not None:
+                        message = (
+                            "Voor deze DCA-periode staat al een koopvoorstel klaar. "
+                            "Een aankoop is nog niet bevestigd."
+                        )
+                        next_step = "Beoordeel het bestaande voorstel bij deze bot; maak geen tweede kooporder."
+                    else:
+                        message = (
+                            "Voor deze DCA-periode staat al een handmatige Paper-kooporder klaar. "
+                            "Een aankoop is nog niet bevestigd."
+                        )
+                        next_step = "Controleer de bestaande orderstatus voordat je opnieuw probeert."
+                else:
+                    message = (
+                        "Een Paper-kooporder voor deze DCA-periode wordt verwerkt of heeft "
+                        "een onzekere status. Een aankoop is nog niet bevestigd."
+                    )
+                    next_step = "Controleer de bestaande orderstatus; plaats geen tweede kooporder."
                 return {
                     "allowed": False, "status": "dca_period_already_used", "setup_id": setup_id,
-                    "message": "Voor deze DCA-periode is al een koop gestart of uitgevoerd.",
-                    "safe_next_step": "Bekijk de bestaande order; de volgende koop wordt in de volgende periode beoordeeld.",
+                    "message": message, "safe_next_step": next_step,
+                    "existing_order_id": existing_order.get("order_id"),
+                    "existing_order_status": order_status,
+                    "existing_decision_id": existing_order.get("decision_id"),
                 }
 
         has_score_conditions = any(
@@ -2156,6 +2184,9 @@ class BotService:
                 "safe_next_step": paper_match["safe_next_step"],
                 "setup_match_status": paper_match["status"],
                 "missing_indicators": paper_match.get("missing_indicators") or {},
+                "existing_order_id": paper_match.get("existing_order_id"),
+                "existing_order_status": paper_match.get("existing_order_status"),
+                "existing_decision_id": paper_match.get("existing_decision_id"),
                 "bot_id": payload.bot_id, "symbol": payload.symbol,
                 "side": payload.side, "is_live": False,
                 "not_persisted": True, "exchange_order_created": False,
@@ -2629,10 +2660,17 @@ class BotService:
         paper_match = await self._paper_manual_buy_match(user_id, bot, payload)
         if not paper_match["allowed"]:
             raise HTTPException(409, {
-                "code": "PAPER_SETUP_MATCH_REQUIRED",
+                "code": (
+                    "PAPER_DCA_NOT_DUE" if paper_match["status"] == "dca_not_due" else
+                    "PAPER_DCA_PERIOD_ALREADY_USED" if paper_match["status"] == "dca_period_already_used" else
+                    "PAPER_SETUP_MATCH_REQUIRED"
+                ),
                 "message": paper_match["message"],
                 "safe_next_step": paper_match["safe_next_step"],
                 "setup_match_status": paper_match["status"],
+                "existing_order_id": paper_match.get("existing_order_id"),
+                "existing_order_status": paper_match.get("existing_order_status"),
+                "existing_decision_id": paper_match.get("existing_decision_id"),
             })
 
         live_indicator_gate = await self._live_missing_indicator_buy_ack(user_id, bot, payload)
