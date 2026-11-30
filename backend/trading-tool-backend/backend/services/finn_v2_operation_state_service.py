@@ -1104,10 +1104,10 @@ class FinnV2OperationStateService:
         language = str(locale or "nl").split("-")[0].lower()
         if operation_id == "save_trader_profile" and field == "profile_fields":
             return {
-                "nl": "Wat wil je met beleggen bereiken, hoeveel ervaring heb je en wil je vooral periodiek inleggen of actief handelen?",
-                "en": "What do you want to achieve, how much trading experience do you have, and do you prefer periodic investing or active trades?",
-                "de": "Was möchtest du erreichen, wie viel Handelserfahrung hast du und bevorzugst du regelmäßiges Investieren oder aktive Trades?",
-            }.get(language, "Wat wil je met beleggen bereiken, hoeveel ervaring heb je en wil je vooral periodiek inleggen of actief handelen?")
+                "nl": "Wat wil je toevoegen om je beleggingsdoel te bereiken: rustig opbouwen, conservatief, of een maximale inzet per idee? Antwoord met één keuze, bijvoorbeeld 'maximaal 5% per idee'.",
+                "en": "Which fits you best: build steadily, conservative, or a maximum amount per idea? Reply with one choice, for example 'at most 5% per idea'.",
+                "de": "Was passt am besten: ruhig aufbauen, konservativ oder eine Obergrenze pro Idee? Antworte mit einer Wahl, zum Beispiel 'maximal 5% pro Idee'.",
+            }.get(language, "Wat wil je toevoegen om je beleggingsdoel te bereiken: rustig opbouwen, conservatief, of een maximale inzet per idee? Antwoord met één keuze, bijvoorbeeld 'maximaal 5% per idee'.")
         if operation_id == "create_manual_trade_plan":
             asset = str(collected.get("asset") or "").upper()
             manual_questions = {

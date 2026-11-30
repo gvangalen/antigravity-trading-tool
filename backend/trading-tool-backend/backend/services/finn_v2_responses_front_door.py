@@ -31,6 +31,7 @@ from backend.services.finn_v2_responses_loop import (
 )
 from backend.services.finn_v2_responses_proposal_selection import (
     FinnResponsesProposalSelection, onboarding_profile_intro, onboarding_profile_declined,
+    onboarding_profile_guided_reply,
 )
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
@@ -3378,13 +3379,8 @@ class FinnResponsesFrontDoor:
         if (pending_operation == "save_trader_profile"
                 and requested_slot == "profile_fields"
                 and guided_state.get("onboarding_profile_discovery") is True
-                and 0 < len(message.strip()) <= 1000
-                and "?" not in message
+                and onboarding_profile_guided_reply(message)
                 and not FinnV2OperationStateService.is_cancel_intent(message)
-                and not re.match(
-                    r"\s*(?:maak|create|erstelle|verwijder|delete|lösche|"
-                    r"activeer|activate|plaats|koop|buy|verkoop|sell)\b", message, re.I,
-                )
                 and _explicit_create_operation_request(message) is None):
             contract = self.proposals.registry.require_supported("save_trader_profile")
             selected = self.proposals.from_call(
@@ -3942,10 +3938,10 @@ class FinnResponsesFrontDoor:
             return FinnResponsesFrontDoorResult(
                 FinnResponsesResult(
                     text={
-                        "en": "I will first ask which addition you want me to remember.",
-                        "de": "Ich frage zuerst, welche Ergänzung ich mir merken soll.",
+                        "en": "Which one fits you best: build steadily, conservative, or a maximum amount per idea? Reply with one choice; for a limit, write 'at most 5% per idea'.",
+                        "de": "Was passt am besten: ruhig aufbauen, konservativ oder eine Obergrenze pro Idee? Wähle eine Antwort; für eine Grenze schreibe 'maximal 5% pro Idee'.",
                     }.get(locale.split("-")[0].lower(),
-                          "Ik vraag eerst welke aanvulling je wilt bewaren."),
+                          "Wat past het best bij jou: rustig opbouwen, conservatief, of een maximale inzet per idee? Kies één antwoord; voor een grens schrijf je bijvoorbeeld 'maximaal 5% per idee'."),
                     response_id=f"verified-onboarding-profile-{self.run_id}",
                     tool_trace=({"name": "verified_onboarding_profile_discovery", "status": "completed",
                                  "result": {"operation_id": contract.operation_id}},),
