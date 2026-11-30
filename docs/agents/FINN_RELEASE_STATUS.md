@@ -4,6 +4,57 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: profielkeuze na onboarding (30 november 2026)
+
+Phase: `BUILD_LOCAL_VALIDATED_CI_PENDING`. Productcodehead
+`7d7a25379e02972c3f509d1da4cccddb9f8e30ac` in
+[PR #1461](https://github.com/gvangalen/antigravity-trading-tool/pull/1461).
+Na afgeronde onboarding opent FINN eenmalig een nieuwe profielchat. De eerste
+beurt biedt één keuze tussen rustig opbouwen, conservatief handelen en een
+maximale inzet per idee. Een gekozen voorkeur gaat als letterlijke nieuwe
+`trader_context` via het bestaande `save_trader_profile`-actiecontract naar
+een afzonderlijk te bevestigen voorstel. Afwijzen annuleert het concept.
+Na opslag biedt FINN de bestaande `choose_approach`-vervolgstap aan.
+Een laat herstelde vorige chat mag de nieuwe onboardingchat niet vervangen.
+
+De kandidaat bindt alleen begrensde profielantwoorden direct aan de open
+profielvraag. Ook wanneer het model abusievelijk de profieltool kiest, mogen
+bot-, setup-, rapport-, portefeuille-, koop- en opnameopdrachten geen
+bevestigbaar profielvoorstel vullen. De eerste vraag noemt de ondersteunde
+keuzes; voor een percentage geldt 0–100%. Vrije antwoorden buiten de
+beoordeelde V1-keuzes kunnen opnieuw om verduidelijking vragen.
+
+Build-validatie op deze productcode: volledige backend-suite **5901 passed,
+7 skipped**, 47 waarschuwingen (log SHA-256
+`916c38526e6a3fd5e32d8a8053bc8fb554873ffab7e6cdacd57cc3e75f016d30`).
+Geïsoleerde FastAPI/Celery/PostgreSQL/Redis-actiematrix **18/18 PASS**,
+zonder brokerorders, Live-bots, Live-tradingcalls of productieverbindingen
+(artifact SHA-256
+`7dea0ef82abfcf616638c9722a9d4c2a331794fa1176b131c62673c157f7d0de`).
+Een aanvullende synthetische onboardingketen gaf vraag → keuze → voorstel →
+afzonderlijke bevestiging/uitvoering → `already_executed` bij herhaling →
+opgeslagen `trader_context` → `choose_approach`, met eigenaarisolatie.
+Echte-provider selectorontwikkeling was **20/20** (artifact SHA-256
+`907c79fbe2120d425af3642fb46e1bb5a9299402cb523d254eba1ee6da20277e`);
+de definitieve regressie was **109/109** zonder provider-, schema- of
+timeoutfout (artifact SHA-256
+`45a48de45a4a800417c0eb31815b7237721ad389650b5544845761e2b4ac5dd6`).
+Een eerdere run gaf 108/109 doordat een algemene verbeteringsvraag eenmaal
+als off-topic werd geclassificeerd; de herhaling slaagde, maar die
+providergevoeligheid blijft een te volgen kwaliteitsrisico. Frontend
+typecheck, productiebuild, i18n-lint, **122** commandtests, **46** i18n-tests,
+**10** voorsteltests en de high-severity audit slaagden. Onafhankelijke
+gerichte QA- en Security-codebeoordeling vond op deze scope geen blocker.
+
+Nog niet live geaccepteerd: GitHub main/Auto Deploy/backend/frontend-SHA,
+de ingelogde eenmalige onboarding-overgang, zichtbare keuze en bevestiging,
+teruglezen van de opgeslagen voorkeur, passende vervolgchat en refresh.
+QA test dit uitsluitend op de definitieve publieke SHA binnen een toegestane
+geïsoleerde testidentiteit; gewone gebruikersprofielen blijven ongewijzigd.
+Er bestaat momenteel geen beschermde productie-QA-runner voor precies deze
+profielketen. Een daardoor niet veilig uitvoerbare bevestigings- of
+browserstap wordt als `UNTESTED` gerapporteerd, niet als geslaagd.
+
 ## FINN 3.0: beursuren, DCA-cadans en Paper-bewijs (30 november 2026)
 
 Phase: `QA_NOT_ACCEPTED_COVERAGE_GAP`. Productcodehead
