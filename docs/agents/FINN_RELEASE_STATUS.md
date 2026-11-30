@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielkeuze na onboarding (30 november 2026)
 
-Phase: `QA_NOT_ACCEPTED_REPAIR_READY_FOR_PR_CI`. Onafhankelijke ingelogde QA op
+Phase: `READY_FOR_INDEPENDENT_QA_AFTER_FINAL_SHA_PARITY`. Onafhankelijke ingelogde QA op
 de definitieve publieke SHA `6d8fd7bea3d83844a6e44ea2a19556578a00d57c`
 vond een P1-gegevensbehoudfout: bevestigen van een onboardingaanvulling
 verving een al opgeslagen vrije profieltekst van 353 tekens. QA herstelde
@@ -15,10 +15,11 @@ refresh. De eerste vraag toonde bovendien niet de drie V1-keuzes; afwijzing
 met `Niets extra.` gebruikte ten onrechte strategietekst. Profielopslag,
 teruglezen en de vervolgstap `choose_approach` werkten wel in die proef.
 De automatische eenmalige onboardingoverdracht en beschermd polling/SSE
-bleven ongetest. De herstelkandidaat wordt op branch
-`codex/onboarding-profile-live-fix-20261130` gebouwd; deze sectie beschrijft
-de laatst gemeten live-uitkomst totdat een nieuwe exacte SHA onafhankelijk
-is geaccepteerd.
+bleven ongetest. De gerichte herstelkandidaat uit
+[PR #1464](https://github.com/gvangalen/antigravity-trading-tool/pull/1464)
+is gemerged als `f81b3febad400bc987ac3f30f373815de34a1132`.
+De oude QA-uitkomst blijft gelden totdat QA een nieuwe publieke SHA
+onafhankelijk accepteert.
 
 De herstelkandidaat bewaart een onboardingaanvulling als toevoeging aan
 `trader_context` onder een eigenaargebonden databasevergrendeling. Het
@@ -47,7 +48,11 @@ selectorontwikkeling was **20/20** (artifact SHA-256
 De echte-provider selectorregressie was **109/109** met volledige
 operation-/domeinmatches (artifact SHA-256
 `5d9524c81450ffad215586689580dbc5eec97e96d08f2e96ebf93509c79e9a11`).
-PR-CI, deploy en live hertest zijn voor deze kandidaat nog open.
+De [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46507458014)
+had vijf geslaagde jobs. Build wacht de laatste main-CI en Auto Deploy,
+verifieert daarna GitHub main plus publieke backend- en frontend-SHA met
+HTTP 200 en draagt uitsluitend die definitieve SHA aan onafhankelijke QA
+over. De ingelogde live hertest is nog open.
 
 De eerdere productcodehead
 `7d7a25379e02972c3f509d1da4cccddb9f8e30ac` in
