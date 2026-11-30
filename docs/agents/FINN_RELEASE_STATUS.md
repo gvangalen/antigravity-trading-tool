@@ -4,6 +4,56 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: beursuren, DCA-cadans en Paper-bewijs (30 november 2026)
+
+Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productcodehead
+`58f2d2ccb1dd6f4ef7c71bf2e45bcf7b922fbad6` in
+[PR #1457](https://github.com/gvangalen/antigravity-trading-tool/pull/1457),
+gemerged als `dc9756ac9d17f2a7f41e0f90ec19c29a9c2d11be`. FINN moet een
+onmiddellijke koop van een Amerikaans aandeel buiten reguliere beursuren
+afwijzen. Een handmatige Paper DCA-aankoop volgt de opgeslagen weekdag of
+maanddag en telt mee voor dezelfde periode in de automatische worker; een
+herhaalde bevestiging mag geen tweede order boeken. Eerder aangemaakte
+feedkaarten worden als historisch gemarkeerd wanneer een relevante setup,
+strategie of bot bestaat. FINN controleert Paper-vullingen apart van
+botbeslissingen, met exact handelspaar en uitvoeringstijd. Kleine positieve
+BTC-posities blijven zichtbaar in het dagrapport.
+
+Build-validatie op de productcode: volledige lokale backend-suite **5861
+passed, 8 skipped**, 47 waarschuwingen (log SHA-256
+`2b4ac969c534cd4bd0548657204e0f6e7b7c939ddc8ba33079501dc01c5ec7f1`).
+Geïsoleerde FastAPI/Celery/PostgreSQL/Redis-actiematrix **18/18 PASS**, zonder
+brokerorders, Live-calls of productieverbindingen (artifact SHA-256
+`d76150ace99b0f8fb0188fec9aa232b699644b1d2a8ed3061333aaa26a97a64c`).
+Echte-provider selectorontwikkeling **20/20** en regressie **109/109**, zonder
+provider-, schema-, timeout-, parse- of validatiefouten (SHA-256
+`80ac36951721b23cac03a68aa59457b4fb111813bc511aa6e66a3ef6a25fcbc8`
+en `3dac7e5ba73ae9d3d7dfa127d7868c1a3a45fbab0ede8492c2db10bde9990444`).
+Frontend build/export, typecheck, i18n, commands en gerichte rapporttest
+slaagden. Onafhankelijke QA-, Security- en Architecture-leescontrole vond geen
+P0/P1; dit is geen live QA-oordeel.
+
+De definitieve [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46359075600)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46360094289)
+hadden elk vijf geslaagde jobs. De
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46361106039)
+slaagde op de merge-SHA. GitHub main, publieke backend `/api/health` en
+frontend `/build-info.json` rapporteerden daarna exact de merge-SHA met HTTP
+200. De statusdocumentatie krijgt een afzonderlijke definitieve deploy; QA
+start pas wanneer die publieke revisie overeenkomt met GitHub main.
+
+Onafhankelijke QA-scope op de uiteindelijke publieke SHA: ingelogde FINN-vraag
+over onmiddellijke AAPL-koop bij gesloten Amerikaanse beurs, ook wanneer een
+nevenbron niet beschikbaar is; opgeslagen maandag-/periodegrens bij
+handmatige Paper DCA-preview en bevestiging, automatische weekteller en
+idempotente herhaling; historische feedkaart versus nieuwe relevante setup;
+Paper-vulling onderscheiden van geblokkeerde botbeslissing met juist paar en
+uitvoeringstijd; kleine positieve BTC-positie in het dagrapport; polling/SSE-
+pariteit en afwezigheid van Live-orders. QA gebruikt uitsluitend de bestaande
+beschermde fixture en alleen daar reeds geautoriseerde, gecontroleerde
+Paper-acties. Niet veilig of niet beschikbaar te versnellen tijdgrenzen
+worden als `UNTESTED` gerapporteerd, niet als geslaagd.
+
 ## FINN 3.0: automatische afgesloten periodeverslagen (29 november 2026)
 
 Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Productcodehead
