@@ -4896,15 +4896,6 @@ class FinnV2RunService:
             collected_inputs=dict(guided_draft.get("supplied_inputs") or {}),
             locale=locale,
         )
-        if (operation_id == "save_trader_profile" and requested_slot == "profile_fields"
-                and "onboarding" in user_message.casefold()):
-            # Onboarding already saved the structured choices. Collect only
-            # additional user-authored context for a confirmable profile edit.
-            language = str(locale or "nl").split("-")[0].lower()
-            question = {
-                "en": "What personal preference or limit should I remember alongside the choices you already saved? I will show you a profile update to review before saving it.",
-                "de": "Welche persönliche Vorliebe oder Grenze soll ich zusätzlich zu deinen gespeicherten Angaben beachten? Ich zeige dir die Profiländerung vor dem Speichern zur Prüfung.",
-            }.get(language, "Welke persoonlijke voorkeur of grens wil je dat ik naast je ingevulde keuzes onthoud? Ik laat de aanvulling zien voordat je die opslaat.")
         if operation_id == "clarify_request" and requested_slot == "requested_change":
             from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
             from backend.services.watchlist_conversation_service import replacement_mentions
@@ -4959,6 +4950,12 @@ class FinnV2RunService:
                     "nl": "Het tradevoorstel is geannuleerd. Er is niets gewijzigd.",
                     "en": "The trade proposal was cancelled. Nothing was changed.",
                     "de": "Der Tradevorschlag wurde abgebrochen. Es wurde nichts geändert.",
+                }[normalize_locale(locale) or "nl"]
+            elif dict(setup_draft or {}).get("operation_id") == "save_trader_profile":
+                content = {
+                    "nl": "Je profiel blijft zoals het is. Er is niets opgeslagen.",
+                    "en": "Your profile stays as it is. Nothing was saved.",
+                    "de": "Dein Profil bleibt unverändert. Es wurde nichts gespeichert.",
                 }[normalize_locale(locale) or "nl"]
             else:
                 content = "Het strategievoorstel is geannuleerd. Er is niets gewijzigd."

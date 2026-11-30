@@ -1141,6 +1141,11 @@ class FinnV2ReasoningFallbackService:
             supplied_inputs=proposed_fields,
             evidence_by_tool=evidence_by_tool,
         )
+        if (contract.operation_id == "save_trader_profile"
+                and operation_state.get("onboarding_profile_discovery") is True):
+            # The onboarding question asks for an addition to saved context.
+            # Carry that intent through proposal review and execution.
+            changes["context_update_mode"] = "append"
         evidence_refs = [item.evidence_id for item in context.evidence]
         display_target = requested_asset or target_id or contract.domain
         timeframe = str(proposed_fields.get("timeframe") or "").strip().upper()
@@ -1233,6 +1238,12 @@ class FinnV2ReasoningFallbackService:
             proposal_copy["next_title"] = labels[2]
             proposal_copy["next_instruction"] = labels[3]
             proposal_copy["risk"] = labels[4]
+            if changes.get("context_update_mode") == "append":
+                direct_answer = {
+                    "nl": "Ik voeg deze voorkeur toe aan je profiel. Je eerdere profieltekst blijft bewaard. Controleer de aanvulling hieronder.",
+                    "en": "I will add this preference to your profile. Your earlier profile text stays in place. Review the addition below.",
+                    "de": "Ich ergänze diese Vorliebe in deinem Profil. Dein bisheriger Profiltext bleibt erhalten. Prüfe die Ergänzung unten.",
+                }[language]
         elif contract.operation_id == "create_manual_trade_plan":
             plan = changes.get("plan_fields") or {}
             pair = f"{plan.get('asset')}/{plan.get('quote_currency')}"
