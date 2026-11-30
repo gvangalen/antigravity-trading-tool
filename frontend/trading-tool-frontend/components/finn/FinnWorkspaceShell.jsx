@@ -41,6 +41,11 @@ import {
 } from "@/lib/finnCommandSearch";
 import { normalizeScopedAssetSymbol } from "@/lib/finnAssetIsolation";
 import { readFinnComposerDraft, writeFinnComposerDraft } from "@/lib/finnComposerDraft.mjs";
+import {
+  FINN_ONBOARDING_PROFILE_PARAM,
+  FINN_ONBOARDING_PROFILE_VALUE,
+  finnOnboardingProfileQuestion,
+} from "@/lib/finnOnboardingProfileHandoff.mjs";
 
 export default function FinnWorkspaceShell({ children }) {
   const pathname = usePathname();
@@ -56,6 +61,7 @@ export default function FinnWorkspaceShell({ children }) {
   const [commandRequest, setCommandRequest] = useState(null);
   const [feedDiscussion, setFeedDiscussion] = useState(null);
   const commandNonceRef = useRef(0);
+  const onboardingProfileHandoffRef = useRef(false);
   const isAnalysisV3 = searchParams.get("variant") !== "legacy";
   const isAdminRoute = pathname?.startsWith("/admin");
   const onboardingQueryMode = searchParams.get("onboarding") === "1";
@@ -93,6 +99,23 @@ export default function FinnWorkspaceShell({ children }) {
     setComposerQuery(ownerId ? readFinnComposerDraft(window.sessionStorage, ownerId) : "");
     setHydratedDraftOwnerId(ownerId);
   }, [user?.id]);
+
+  useEffect(() => {
+    if (pathname === "/onboarding/complete") onboardingProfileHandoffRef.current = false;
+    if (pathname !== "/asset" || !user?.id || onboardingProfileHandoffRef.current ||
+        searchParams.get(FINN_ONBOARDING_PROFILE_PARAM) !== FINN_ONBOARDING_PROFILE_VALUE) return;
+    onboardingProfileHandoffRef.current = true;
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.delete(FINN_ONBOARDING_PROFILE_PARAM);
+    window.history.replaceState(window.history.state, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+    const query = finnOnboardingProfileQuestion(document.documentElement.lang);
+    commandNonceRef.current += 1;
+    setFeedDiscussion(null);
+    setComposerQuery(query);
+    setCommandRequest({ mode: "chat", query, autoSubmit: true, newConversation: true,
+      nonce: `onboarding-profile:${user.id}:${commandNonceRef.current}` });
+    setAssistantOpen(true);
+  }, [pathname, searchParams, user?.id]);
 
   useEffect(() => {
     const ownerId = user?.id == null ? null : String(user.id);
@@ -159,6 +182,7 @@ export default function FinnWorkspaceShell({ children }) {
         context: detail.context || null,
         query: nextQuery,
         autoSubmit: Boolean(detail.autoSubmit),
+        newConversation: Boolean(detail.newConversation),
         nonce: commandNonceRef.current,
       });
       setAssistantOpen(true);

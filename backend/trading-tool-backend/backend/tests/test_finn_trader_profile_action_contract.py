@@ -166,6 +166,39 @@ def test_profile_discovery_asks_for_user_choices_before_proposing():
     assert analysis.request_plan.referenced_entities == {}
 
 
+@pytest.mark.parametrize("message", [
+    "Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. Vraag welke persoonlijke voorkeur of grens je naast mijn ingevulde keuzes moet onthouden. Maak pas na mijn antwoord een voorstel dat ik kan bevestigen.",
+    "Update my trader profile. I have completed onboarding. Ask which personal preference or limit you should remember alongside my saved choices. Prepare a proposal only after I answer, and wait for my confirmation.",
+    "Aktualisiere mein Traderprofil. Ich habe das Onboarding abgeschlossen. Frage, welche persönliche Vorliebe oder Grenze du zusätzlich zu meinen gespeicherten Angaben beachten sollst. Erstelle erst nach meiner Antwort einen Vorschlag zur Bestätigung.",
+])
+def test_onboarding_handoff_enters_confirmed_profile_contract(message):
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert facts.action_polarity == "update"
+    result = FinnV2OperationClassificationService().classify(message=message)
+    assert result.operation_id == "save_trader_profile"
+    assert result.selector_source == "registry_mutation_constraint"
+
+
+@pytest.mark.parametrize("locale, expected", [
+    ("nl", "naast je ingevulde keuzes"),
+    ("en", "alongside the choices you already saved"),
+    ("de", "zusätzlich zu deinen gespeicherten Angaben"),
+])
+def test_onboarding_profile_contract_asks_for_only_extra_context(locale, expected):
+    from backend.services.finn_v2_run_service import FinnV2RunService
+
+    response = FinnV2RunService._align_guided_clarification(
+        {"mode": "CLARIFICATION", "content": "Een algemene vraag", "proposal_id": "wrong"},
+        terminal_status="clarification_required",
+        guided_draft={"operation_id": "save_trader_profile", "draft_status": "collecting",
+                      "requested_slot": "profile_fields", "supplied_inputs": {}},
+        locale=locale, user_message="Onboarding afgerond. Werk mijn traderprofiel bij.",
+    )
+    assert expected in response["content"]
+    assert response["proposal_id"] is None
+    assert response["confirmation_required"] is False
+
+
 def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readback():
     class _Users:
         def __init__(self):

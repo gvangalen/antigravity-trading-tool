@@ -7,6 +7,7 @@ import { useTranslation } from "@/app/providers/I18nProvider";
 import { useOnboarding } from "@/hooks/useOnboarding";
 import { trackAssistantEvent } from "@/lib/api/assistantAnalytics";
 import { onboardingCompletionDescription } from "@/lib/onboardingCompletionCopy";
+import { withFinnOnboardingProfileHandoff } from "@/lib/finnOnboardingProfileHandoff.mjs";
 
 export default function OnboardingCompletePage() {
   const router = useRouter();
@@ -34,7 +35,8 @@ export default function OnboardingCompletePage() {
 
     if (await finish()) {
       const completedSymbol = String(searchParams.get("symbol") || activeAsset || "").trim().toUpperCase();
-      router.push(completedSymbol ? `/dashboard?symbol=${encodeURIComponent(completedSymbol)}` : "/dashboard");
+      const destination = completedSymbol ? `/dashboard?symbol=${encodeURIComponent(completedSymbol)}` : "/dashboard";
+      router.push(withFinnOnboardingProfileHandoff(destination));
     }
   };
 

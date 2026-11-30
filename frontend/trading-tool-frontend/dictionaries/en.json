@@ -1295,13 +1295,13 @@
       "descriptionWithBot": "Your profile, analysis, setup and bot are saved. You can review or edit your strategy in My Plan.",
       "descriptionWithStrategyAndBot": "Your profile, analysis, setup, strategy and bot are saved. You can find your plan and bot at any time.",
       "finnSays": "Finn says",
-      "finnBody": "Open your dashboard first for the full picture. Then use report to see what matters today and ask Finn which next step makes most sense.",
+      "finnBody": "When you open your dashboard, FINN will ask what it should remember beyond your saved choices. You review its proposal before anything is added.",
       "chips": {
         "dashboard": "Dashboard",
         "report": "Report",
         "askFinn": "Ask Finn"
       },
-      "openDashboard": "Open dashboard",
+      "openDashboard": "Open dashboard and talk to FINN",
       "preparingDashboard": "Preparing dashboard...",
       "finishError": "Could not complete onboarding. Please try again.",
       "footer": "You can always come back later to market, setup, or strategy to sharpen your context."

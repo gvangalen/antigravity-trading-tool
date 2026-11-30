@@ -984,7 +984,7 @@ function AIAssistantContent({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || previewSectionsOnly || isFeedHandoff || sharedSessionRestoreRef.current) return;
+    if (!isOpen || previewSectionsOnly || isFeedHandoff || commandRequest?.newConversation || sharedSessionRestoreRef.current) return;
     sharedSessionRestoreRef.current = true;
 
     (async () => {
@@ -2773,7 +2773,7 @@ function AIAssistantContent({
     // Selecting a feed item starts a separate discussion. It cannot inherit
     // an older conversation's pending proposal or selected plan.
     if (commandRequest.context?.symbol) setChatAssetOverride(null);
-    if (isFeedHandoff && commandRequest.newConversation) {
+    if (commandRequest.newConversation) {
       forceNewFinnConversationRef.current = true;
       activeFinnSessionIdRef.current = null;
       sharedSessionRestoreRef.current = true;
@@ -2793,10 +2793,11 @@ function AIAssistantContent({
 
   useEffect(() => {
     if (!isOpen || !commandRequest?.autoSubmit || !commandRequest?.query) return;
+    if (commandRequest.newConversation && (messages.length > 0 || activeFinnSessionId !== null)) return;
     if (handledContextRequestRef.current === commandRequest.nonce) return;
     handledContextRequestRef.current = commandRequest.nonce;
     handleChat(commandRequest.query);
-  }, [commandRequest?.nonce, isOpen]);
+  }, [commandRequest?.nonce, isOpen, messages.length, activeFinnSessionId]);
 
   if (!isOpen) return null;
 
