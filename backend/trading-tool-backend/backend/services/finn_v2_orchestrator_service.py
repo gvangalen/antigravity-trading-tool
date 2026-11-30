@@ -146,6 +146,11 @@ class FinnV2OrchestratorService:
                     if "setup_id" in all_missing else []
                 ),
             })
+            if (operation_state["operation_id"] == "save_trader_profile"
+                    and guided_state.get("onboarding_profile_discovery") is True):
+                # Keep the server-started onboarding question attached to the
+                # sealed guided draft across the next conversation turn.
+                operation_state["onboarding_profile_discovery"] = True
         reference_kind = str(execution_view.get("conversation_reference_kind") or "")
         lineage_state = dict(execution_view.get("lineage_state") or {})
         if reference_kind == "previous_verified_response":

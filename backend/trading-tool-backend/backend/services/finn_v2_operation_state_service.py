@@ -330,6 +330,21 @@ class FinnV2OperationStateService:
                 } or not model_tool_inputs
                 else {}
             )
+        if (contract.operation_id == "save_trader_profile" and is_slot_turn
+                and requested_slot == "profile_fields"
+                and dict((conversation_context or {}).get("active_guided_operation") or {}).get(
+                    "onboarding_profile_discovery"
+                ) is True):
+            # The onboarding question asks for one free-text addition. The
+            # proposal selector derives this from the user's current answer;
+            # model-suggested changes to saved profile categories never fill
+            # this pending slot.
+            candidate = self._canonical_input(
+                "profile_fields", dict(supplied_inputs or {}).get("profile_fields")
+            )
+            if (isinstance(candidate, dict) and set(candidate) == {"trader_context"}
+                    and candidate["trader_context"] == str(message or "").strip()):
+                explicit["profile_fields"] = candidate
         if contract.operation_id == "create_setup" and prior_plan_scope == "setup_and_strategy":
             if not self._is_explicit_correction(message) and explicit.get("setup_type") == "dca":
                 # "Check the daily candle" describes the signal cadence of

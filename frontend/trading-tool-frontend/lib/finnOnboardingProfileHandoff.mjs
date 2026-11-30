@@ -1,10 +1,25 @@
 export const FINN_ONBOARDING_PROFILE_PARAM = "finn_intro";
-export const FINN_ONBOARDING_PROFILE_VALUE = "profile";
+const HANDOFF_KEY_PREFIX = "finn:onboarding-profile:";
 
-export function withFinnOnboardingProfileHandoff(path) {
+export function createFinnOnboardingProfileHandoff(storage, ownerId, token) {
+  if (!storage || ownerId == null || typeof token !== "string" || !/^[0-9a-f-]{36}$/i.test(token)) return null;
+  storage.setItem(`${HANDOFF_KEY_PREFIX}${ownerId}`, token);
+  return token;
+}
+
+export function consumeFinnOnboardingProfileHandoff(storage, ownerId, token) {
+  if (!storage || ownerId == null || typeof token !== "string") return false;
+  const key = `${HANDOFF_KEY_PREFIX}${ownerId}`;
+  const expected = storage.getItem(key);
+  if (!expected || expected !== token) return false;
+  storage.removeItem(key);
+  return true;
+}
+
+export function withFinnOnboardingProfileHandoff(path, token) {
   const [pathname, query = ""] = String(path || "/dashboard").split("?", 2);
   const params = new URLSearchParams(query);
-  params.set(FINN_ONBOARDING_PROFILE_PARAM, FINN_ONBOARDING_PROFILE_VALUE);
+  params.set(FINN_ONBOARDING_PROFILE_PARAM, token);
   return `${pathname}?${params.toString()}`;
 }
 

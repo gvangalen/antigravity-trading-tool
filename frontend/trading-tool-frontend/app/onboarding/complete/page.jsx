@@ -5,14 +5,19 @@ import { CheckCircle2, ArrowRight, LayoutDashboard, FileText, Sparkles } from "l
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "@/app/providers/I18nProvider";
 import { useOnboarding } from "@/hooks/useOnboarding";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { trackAssistantEvent } from "@/lib/api/assistantAnalytics";
 import { onboardingCompletionDescription } from "@/lib/onboardingCompletionCopy";
-import { withFinnOnboardingProfileHandoff } from "@/lib/finnOnboardingProfileHandoff.mjs";
+import {
+  createFinnOnboardingProfileHandoff,
+  withFinnOnboardingProfileHandoff,
+} from "@/lib/finnOnboardingProfileHandoff.mjs";
 
 export default function OnboardingCompletePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { t } = useTranslation();
+  const { user } = useAuth();
   const { activeAsset, finish, saving, error, status } = useOnboarding();
 
   useEffect(() => {
@@ -36,7 +41,17 @@ export default function OnboardingCompletePage() {
     if (await finish()) {
       const completedSymbol = String(searchParams.get("symbol") || activeAsset || "").trim().toUpperCase();
       const destination = completedSymbol ? `/dashboard?symbol=${encodeURIComponent(completedSymbol)}` : "/dashboard";
-      router.push(withFinnOnboardingProfileHandoff(destination));
+      let token = null;
+      try {
+        if (user?.id != null && typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+          token = createFinnOnboardingProfileHandoff(
+            window.sessionStorage, user.id, crypto.randomUUID(),
+          );
+        }
+      } catch {
+        // A blocked session store must not prevent onboarding completion.
+      }
+      router.push(token ? withFinnOnboardingProfileHandoff(destination, token) : destination);
     }
   };
 

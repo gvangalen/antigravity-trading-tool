@@ -29,7 +29,9 @@ from backend.services.finn_v2_responses_loop import (
     _hypothetical_trade_reflection, _read_only_stop_loss_coaching,
     _saved_confirmation_readback,
 )
-from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+from backend.services.finn_v2_responses_proposal_selection import (
+    FinnResponsesProposalSelection, onboarding_profile_intro,
+)
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
@@ -3341,6 +3343,41 @@ class FinnResponsesFrontDoor:
         )
         requested_slot = str(guided_state.get("next_missing_input") or "")
         pending_clarification = dict(conversation_context.get("responses_clarification") or {})
+        if (pending_operation == "save_trader_profile"
+                and requested_slot == "profile_fields"
+                and guided_state.get("onboarding_profile_discovery") is True
+                and 0 < len(message.strip()) <= 1000
+                and "?" not in message
+                and not FinnV2OperationStateService.is_cancel_intent(message)
+                and not re.match(
+                    r"\s*(?:maak|create|erstelle|verwijder|delete|lösche|"
+                    r"activeer|activate|plaats|koop|buy|verkoop|sell)\b", message, re.I,
+                )
+                and _explicit_create_operation_request(message) is None):
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=(),
+                    draft_intent="new",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+            )
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text={"en": "I have prepared your addition for review.",
+                          "de": "Ich habe deine Ergänzung zur Prüfung vorbereitet."}.get(
+                              locale.split("-")[0].lower(),
+                              "Ik heb je aanvulling ter controle voorbereid."),
+                    response_id=f"verified-onboarding-profile-answer-{self.run_id}",
+                    tool_trace=({"name": "verified_onboarding_profile_answer", "status": "completed",
+                                 "result": {"operation_id": contract.operation_id}},),
+                    response_id_reusable=False,
+                ),
+                selected, previous_response, locale=locale,
+            )
         if (pending_operation == "create_manual_trade_plan" and requested_slot == "setup_id"
                 and FinnV2OperationStateService.is_cancel_intent(message)):
             contract = self.proposals.registry.require_supported(pending_operation)
@@ -3847,6 +3884,39 @@ class FinnResponsesFrontDoor:
                     response_id=f"verified-feed-strategy-{self.run_id}",
                     tool_trace=({"name": "verified_feed_strategy_next_step", "status": "completed",
                                  "result": {"operation_id": "create_strategy"}},),
+                    response_id_reusable=False,
+                ),
+                selected, previous_response, locale=locale,
+            )
+        if (
+            imperative_operation == "save_trader_profile"
+            and not pending_operation
+            and onboarding_profile_intro(message)
+        ):
+            # The onboarding form already persisted its structured choices.
+            # Start the existing confirmed action as a missing-input draft,
+            # without letting a model repropose those same saved choices.
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=("profile_fields",),
+                    draft_intent="new",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+            )
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text={
+                        "en": "I will first ask which addition you want me to remember.",
+                        "de": "Ich frage zuerst, welche Ergänzung ich mir merken soll.",
+                    }.get(locale.split("-")[0].lower(),
+                          "Ik vraag eerst welke aanvulling je wilt bewaren."),
+                    response_id=f"verified-onboarding-profile-{self.run_id}",
+                    tool_trace=({"name": "verified_onboarding_profile_discovery", "status": "completed",
+                                 "result": {"operation_id": contract.operation_id}},),
                     response_id_reusable=False,
                 ),
                 selected, previous_response, locale=locale,

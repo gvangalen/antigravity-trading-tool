@@ -19,6 +19,14 @@ from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
 from backend.services.watchlist_conversation_service import replacement_mentions
 
 
+def onboarding_profile_intro(message: str) -> bool:
+    return str(message or "").strip().casefold().startswith((
+        "werk mijn traderprofiel bij. ik heb de onboarding afgerond.",
+        "update my trader profile. i have completed onboarding.",
+        "aktualisiere mein traderprofil. ich habe das onboarding abgeschlossen.",
+    ))
+
+
 class FinnResponsesProposalSelection:
     def __init__(self, registry: FinnV2OperationRegistry | None = None) -> None:
         self.registry = registry or FinnV2OperationRegistry()
@@ -41,6 +49,31 @@ class FinnResponsesProposalSelection:
         if contract.mode not in {"CREATE_PROPOSAL", "ACTION_PROPOSAL"}:
             raise ValueError("proposal_operation_not_write_contract")
         inputs = dict(call.inputs)
+        is_onboarding_profile_intro = (
+            contract.operation_id == "save_trader_profile"
+            and onboarding_profile_intro(message)
+        )
+        prior_profile_discovery = dict(conversation_context.get("active_guided_operation") or {})
+        onboarding_profile_answer = (
+            contract.operation_id == "save_trader_profile"
+            and prior_profile_discovery.get("operation_id") == "save_trader_profile"
+            and prior_profile_discovery.get("onboarding_profile_discovery") is True
+            and bool(prior_profile_discovery.get("missing_required_inputs"))
+        )
+        if is_onboarding_profile_intro:
+            # Saved onboarding choices are evidence, not a new user answer.
+            # Do not let a model copy them into an immediate proposal.
+            inputs.pop("profile_fields", None)
+        elif onboarding_profile_answer:
+            answer = str(message or "").strip()
+            # Only the user's new words may enter this proposal. The model
+            # cannot rewrite previously saved style, goal, or risk choices.
+            inputs["profile_fields"] = {"trader_context": answer} if (
+                answer and len(answer) <= 1000 and not re.fullmatch(
+                    r"(?i)(?:nee|no|nein|geen(?: aanvulling)?|niets|nothing|stop|annuleer|cancel)[.!]?",
+                    answer,
+                )
+            ) else {}
         if contract.operation_id in {"update_setup", "update_strategy", "update_bot"}:
             from backend.services.setup_service import SetupService
             from backend.services.strategy_service import StrategyService
@@ -437,6 +470,8 @@ class FinnResponsesProposalSelection:
         inputs = dict(state.collected_inputs)
         asset = str(inputs.get("asset") or inputs.get("symbol") or verified_asset or "").upper() or None
         operation_state = state.dict()
+        if is_onboarding_profile_intro or onboarding_profile_answer:
+            operation_state["onboarding_profile_discovery"] = True
         if awaiting_instrument and not replacement_asset and "symbol" in state.missing_required_inputs:
             # Ask for the new ticker before any remaining setup fields. The
             # old asset was explicitly withdrawn, so asking for type first

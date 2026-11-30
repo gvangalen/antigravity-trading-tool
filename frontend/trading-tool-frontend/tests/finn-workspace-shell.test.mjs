@@ -3,6 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { readFinnComposerDraft, writeFinnComposerDraft } from "../lib/finnComposerDraft.mjs";
+import {
+  createFinnOnboardingProfileHandoff,
+  consumeFinnOnboardingProfileHandoff,
+  withFinnOnboardingProfileHandoff,
+} from "../lib/finnOnboardingProfileHandoff.mjs";
 
 const shellSource = await readFile(
   new URL("../components/finn/FinnWorkspaceShell.jsx", import.meta.url), "utf8",
@@ -28,6 +33,23 @@ const botPageSource = await readFile(
 const providersSource = await readFile(
   new URL("../app/providers/AppProviders.tsx", import.meta.url), "utf8",
 );
+
+test("onboarding profile handoff is one-time and bound to the signed-in owner", () => {
+  const values = new Map();
+  const storage = {
+    setItem: (key, value) => values.set(key, value),
+    getItem: (key) => values.get(key) ?? null,
+    removeItem: (key) => values.delete(key),
+  };
+  const token = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(createFinnOnboardingProfileHandoff(storage, 42, token), token);
+  assert.equal(withFinnOnboardingProfileHandoff("/dashboard?symbol=BTC", token),
+    `/dashboard?symbol=BTC&finn_intro=${token}`);
+  assert.equal(consumeFinnOnboardingProfileHandoff(storage, 43, token), false);
+  assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, "wrong"), false);
+  assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, token), true);
+  assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, token), false);
+});
 
 test("bot page and FINN chat share the selected bot provider", () => {
   assert.match(providersSource, /<ActiveBotProvider>/);

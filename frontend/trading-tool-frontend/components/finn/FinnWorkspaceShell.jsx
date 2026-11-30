@@ -43,7 +43,7 @@ import { normalizeScopedAssetSymbol } from "@/lib/finnAssetIsolation";
 import { readFinnComposerDraft, writeFinnComposerDraft } from "@/lib/finnComposerDraft.mjs";
 import {
   FINN_ONBOARDING_PROFILE_PARAM,
-  FINN_ONBOARDING_PROFILE_VALUE,
+  consumeFinnOnboardingProfileHandoff,
   finnOnboardingProfileQuestion,
 } from "@/lib/finnOnboardingProfileHandoff.mjs";
 
@@ -102,12 +102,19 @@ export default function FinnWorkspaceShell({ children }) {
 
   useEffect(() => {
     if (pathname === "/onboarding/complete") onboardingProfileHandoffRef.current = false;
-    if (pathname !== "/asset" || !user?.id || onboardingProfileHandoffRef.current ||
-        searchParams.get(FINN_ONBOARDING_PROFILE_PARAM) !== FINN_ONBOARDING_PROFILE_VALUE) return;
-    onboardingProfileHandoffRef.current = true;
+    const token = searchParams.get(FINN_ONBOARDING_PROFILE_PARAM);
+    if (pathname !== "/asset" || !user?.id || onboardingProfileHandoffRef.current || !token) return;
     const nextUrl = new URL(window.location.href);
     nextUrl.searchParams.delete(FINN_ONBOARDING_PROFILE_PARAM);
     window.history.replaceState(window.history.state, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+    let validHandoff = false;
+    try {
+      validHandoff = consumeFinnOnboardingProfileHandoff(window.sessionStorage, user.id, token);
+    } catch {
+      // Session storage can be unavailable; an unverified link never starts FINN.
+    }
+    if (!validHandoff) return;
+    onboardingProfileHandoffRef.current = true;
     const query = finnOnboardingProfileQuestion(document.documentElement.lang);
     commandNonceRef.current += 1;
     setFeedDiscussion(null);

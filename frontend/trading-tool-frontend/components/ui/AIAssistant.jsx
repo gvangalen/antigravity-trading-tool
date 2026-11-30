@@ -523,6 +523,7 @@ function AIAssistantContent({
   const activeFinnSessionIdRef = useRef(null);
   const [feedDraftEdit, setFeedDraftEdit] = useState(null);
   const [consumedFeedNonce, setConsumedFeedNonce] = useState(null);
+  const [newConversationReadyNonce, setNewConversationReadyNonce] = useState(null);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
   const at = createAssistantTranslator(t);
@@ -2781,6 +2782,9 @@ function AIAssistantContent({
       setActiveState(null);
       setFinnDraft(null);
       setMessages([]);
+      // Let the reset render commit before an automatic handoff submits.
+      // Otherwise handleChat can still capture the previous proposal state.
+      setNewConversationReadyNonce(commandRequest.nonce);
     }
     if (commandRequest.query !== undefined) updateQuery(commandRequest.query);
   }, [commandRequest?.nonce, isOpen]);
@@ -2793,11 +2797,15 @@ function AIAssistantContent({
 
   useEffect(() => {
     if (!isOpen || !commandRequest?.autoSubmit || !commandRequest?.query) return;
-    if (commandRequest.newConversation && (messages.length > 0 || activeFinnSessionId !== null)) return;
+    if (commandRequest.newConversation && (
+      newConversationReadyNonce !== commandRequest.nonce ||
+      messages.length > 0 || activeFinnSessionId !== null || activeState !== null
+    )) return;
     if (handledContextRequestRef.current === commandRequest.nonce) return;
     handledContextRequestRef.current = commandRequest.nonce;
     handleChat(commandRequest.query);
-  }, [commandRequest?.nonce, isOpen, messages.length, activeFinnSessionId]);
+  }, [commandRequest?.nonce, isOpen, messages.length, activeFinnSessionId,
+      activeState, newConversationReadyNonce]);
 
   if (!isOpen) return null;
 
