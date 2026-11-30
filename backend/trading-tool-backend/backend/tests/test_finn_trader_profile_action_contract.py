@@ -106,6 +106,44 @@ def test_onboarding_answer_prepares_only_user_authored_context(monkeypatch):
     assert result.response.tool_trace[0]["name"] == "verified_onboarding_profile_answer"
 
 
+@pytest.mark.parametrize("answer", [
+    "Nee bedankt, geen aanvulling.", "Ik heb geen aanvulling.",
+    "No thanks, nothing to add.", "Nein danke, keine Ergänzung.",
+])
+def test_onboarding_decline_cancels_without_profile_proposal(answer, monkeypatch):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def unexpected_model_call(*args, **kwargs):
+        raise AssertionError("Declining the onboarding addition must not call the provider")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
+    result = asyncio.run(FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="profile-decline",
+    ).run(
+        message=answer, instructions="", verified_asset=None,
+        conversation_context={"active_guided_operation": {
+            "operation_id": "save_trader_profile",
+            "contract_version": FinnV2OperationRegistry().require_supported("save_trader_profile").version,
+            "status": "collecting", "collected_inputs": {},
+            "next_missing_input": "profile_fields",
+            "missing_required_inputs": ["profile_fields"],
+            "onboarding_profile_discovery": True,
+        }},
+    ))
+    assert result.proposal_analysis is not None
+    state = result.proposal_analysis.request_plan.operation_state
+    assert state["status"] == "cancelled"
+    assert not state["collected_inputs"].get("profile_fields")
+    assert result.proposal_analysis.request_plan.clarification_required
+
+
+def test_onboarding_negative_risk_preference_is_not_a_decline():
+    from backend.services.finn_v2_responses_proposal_selection import onboarding_profile_declined
+
+    assert not onboarding_profile_declined("Ik wil geen orders zonder mijn bevestiging.")
+
+
 def test_separable_save_verb_selects_confirmed_profile_action_after_discovery():
     message = (
         "Mijn doel is vermogen opbouwen op lange termijn. Ik ben beginner, "

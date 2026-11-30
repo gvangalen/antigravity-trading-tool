@@ -30,7 +30,7 @@ from backend.services.finn_v2_responses_loop import (
     _saved_confirmation_readback,
 )
 from backend.services.finn_v2_responses_proposal_selection import (
-    FinnResponsesProposalSelection, onboarding_profile_intro,
+    FinnResponsesProposalSelection, onboarding_profile_intro, onboarding_profile_declined,
 )
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
@@ -3343,6 +3343,38 @@ class FinnResponsesFrontDoor:
         )
         requested_slot = str(guided_state.get("next_missing_input") or "")
         pending_clarification = dict(conversation_context.get("responses_clarification") or {})
+        if (pending_operation == "save_trader_profile"
+                and requested_slot == "profile_fields"
+                and guided_state.get("onboarding_profile_discovery") is True
+                and onboarding_profile_declined(message)):
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=("profile_fields",),
+                    draft_intent="new",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+            )
+            cancelled = self.proposals.states.cancel(
+                operation_id=contract.operation_id, conversation_context=conversation_context,
+            )
+            if cancelled is not None:
+                selected.request_plan.operation_state = cancelled.dict()
+                selected.request_plan.missing_information = []
+                selected.request_plan.clarification_required = True
+                return FinnResponsesFrontDoorResult(
+                    FinnResponsesResult(
+                        text={"en": "Okay, I will leave your profile as it is.",
+                              "de": "Okay, ich lasse dein Profil unverändert."}.get(
+                                  locale.split("-")[0].lower(),
+                                  "Prima, ik laat je profiel zoals het is."),
+                        response_id=f"onboarding-profile-declined-{self.run_id}",
+                        tool_trace=(), response_id_reusable=False,
+                    ), selected, previous_response, locale=locale,
+                )
         if (pending_operation == "save_trader_profile"
                 and requested_slot == "profile_fields"
                 and guided_state.get("onboarding_profile_discovery") is True

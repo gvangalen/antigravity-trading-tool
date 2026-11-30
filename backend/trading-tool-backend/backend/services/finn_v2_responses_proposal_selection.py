@@ -27,6 +27,18 @@ def onboarding_profile_intro(message: str) -> bool:
     ))
 
 
+def onboarding_profile_declined(message: str) -> bool:
+    normalized = re.sub(r"[.,!?]+", " ", str(message or "").casefold())
+    normalized = " ".join(normalized.split())
+    return bool(re.fullmatch(
+        r"(?:nee(?: bedankt)?(?: geen aanvulling)?|nee (?:ik heb )?geen aanvulling|"
+        r"ik heb geen aanvulling|geen (?:verdere )?aanvulling|niets(?: toe te voegen)?|"
+        r"no(?: thanks)?(?: nothing to add)?|nothing to add|"
+        r"nein(?: danke)?(?: keine ergänzung)?|keine ergänzung|"
+        r"stop|annuleer|cancel)", normalized,
+    ))
+
+
 class FinnResponsesProposalSelection:
     def __init__(self, registry: FinnV2OperationRegistry | None = None) -> None:
         self.registry = registry or FinnV2OperationRegistry()
@@ -69,10 +81,7 @@ class FinnResponsesProposalSelection:
             # Only the user's new words may enter this proposal. The model
             # cannot rewrite previously saved style, goal, or risk choices.
             inputs["profile_fields"] = {"trader_context": answer} if (
-                answer and len(answer) <= 1000 and not re.fullmatch(
-                    r"(?i)(?:nee|no|nein|geen(?: aanvulling)?|niets|nothing|stop|annuleer|cancel)[.!]?",
-                    answer,
-                )
+                answer and len(answer) <= 1000 and not onboarding_profile_declined(answer)
             ) else {}
         if contract.operation_id in {"update_setup", "update_strategy", "update_bot"}:
             from backend.services.setup_service import SetupService
