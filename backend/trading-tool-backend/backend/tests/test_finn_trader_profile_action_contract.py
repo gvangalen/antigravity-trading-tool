@@ -37,6 +37,281 @@ def test_profile_proposal_is_a_confirmed_owner_scoped_action():
         "profile_fields", contract=contract).lower()
 
 
+@pytest.mark.parametrize("locale", ["nl", "en", "de"])
+def test_profile_clarification_is_one_valid_question_in_runtime(locale):
+    contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
+    question = FinnV2OperationStateService.clarification_question(
+        "profile_fields", contract=contract, locale=locale,
+    )
+    assert FinnV2ResponseVerifierService(session=object())._follow_up_ok(
+        SimpleNamespace(follow_up_question=question)
+    )
+
+
+def test_onboarding_profile_intro_starts_a_guided_question_without_model_or_proposal(monkeypatch):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def unexpected_model_call(*args, **kwargs):
+        raise AssertionError("The first onboarding question must not depend on a provider call")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
+    result = asyncio.run(FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="profile-intro",
+    ).run(
+        message=("Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. "
+                 "Vraag eerst welke extra voorkeur of grens je moet onthouden."),
+        instructions="", conversation_context={}, verified_asset=None,
+    ))
+    assert result.proposal_analysis is not None
+    state = result.proposal_analysis.request_plan.operation_state
+    assert state["onboarding_profile_discovery"] is True
+    assert state["status"] == "collecting"
+    assert state["missing_required_inputs"] == ["profile_fields"]
+    assert result.response.tool_trace[0]["name"] == "verified_onboarding_profile_discovery"
+    assert "?" in result.response.text
+
+
+def test_onboarding_discovery_survives_contract_projection_into_next_turn():
+    from backend.services.finn_v2_orchestrator_service import FinnV2OrchestratorService
+
+    view = {
+        "operation_id": "save_trader_profile", "action_contract": {"version": "v1"},
+        "supplied_inputs": {}, "missing_inputs": ["profile_fields"],
+        "guided_state": {
+            "operation_id": "save_trader_profile", "status": "collecting",
+            "missing_required_inputs": ["profile_fields"],
+            "onboarding_profile_discovery": True,
+        },
+    }
+    state = FinnV2OrchestratorService._contract_operation_state_view(view)
+    assert state["status"] == "collecting"
+    assert state["onboarding_profile_discovery"] is True
+
+
+def test_onboarding_answer_prepares_only_user_authored_context(monkeypatch):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def unexpected_model_call(*args, **kwargs):
+        raise AssertionError("A pending onboarding answer must use the sealed guided draft")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
+    answer = "Ik wil niet meer dan vijf procent van mijn Paper-kas per idee inzetten."
+    result = asyncio.run(FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="profile-answer",
+    ).run(
+        message=answer, instructions="", verified_asset=None,
+        conversation_context={"active_guided_operation": {
+            "operation_id": "save_trader_profile",
+            "contract_version": FinnV2OperationRegistry().require_supported("save_trader_profile").version,
+            "status": "collecting",
+            "collected_inputs": {}, "next_missing_input": "profile_fields",
+            "missing_required_inputs": ["profile_fields"],
+            "onboarding_profile_discovery": True,
+        }},
+    ))
+    assert result.proposal_analysis is not None
+    state = result.proposal_analysis.request_plan.operation_state
+    assert state["collected_inputs"]["profile_fields"] == {"trader_context": answer}
+    assert state["missing_required_inputs"] == []
+    assert result.response.tool_trace[0]["name"] == "verified_onboarding_profile_answer"
+
+
+@pytest.mark.parametrize("answer", [
+    "Nee bedankt, geen aanvulling.", "Ik heb geen aanvulling.",
+    "Ik heb geen verdere aanvulling.", "Niets extra.",
+    "No thanks, nothing to add.", "Nein danke, keine Ergänzung.",
+])
+def test_onboarding_decline_cancels_without_profile_proposal(answer, monkeypatch):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def unexpected_model_call(*args, **kwargs):
+        raise AssertionError("Declining the onboarding addition must not call the provider")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
+    result = asyncio.run(FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="profile-decline",
+    ).run(
+        message=answer, instructions="", verified_asset=None,
+        conversation_context={"active_guided_operation": {
+            "operation_id": "save_trader_profile",
+            "contract_version": FinnV2OperationRegistry().require_supported("save_trader_profile").version,
+            "status": "collecting", "collected_inputs": {},
+            "next_missing_input": "profile_fields",
+            "missing_required_inputs": ["profile_fields"],
+            "onboarding_profile_discovery": True,
+        }},
+    ))
+    assert result.proposal_analysis is not None
+    state = result.proposal_analysis.request_plan.operation_state
+    assert state["status"] == "cancelled"
+    assert not state["collected_inputs"].get("profile_fields")
+    assert result.proposal_analysis.request_plan.clarification_required
+
+
+def test_onboarding_negative_risk_preference_is_not_a_decline():
+    from backend.services.finn_v2_responses_proposal_selection import onboarding_profile_declined
+
+    assert not onboarding_profile_declined("Ik wil geen orders zonder mijn bevestiging.")
+
+
+def test_onboarding_guided_reply_accepts_a_preference_but_not_another_action():
+    from backend.services.finn_v2_responses_proposal_selection import onboarding_profile_guided_reply
+
+    assert onboarding_profile_guided_reply("Ik wil maximaal vijf procent per idee inzetten.")
+    assert onboarding_profile_guided_reply("Ik wil geen orders zonder mijn bevestiging.")
+    assert onboarding_profile_guided_reply("Ik wil niet dat FINN een bot start zonder mijn bevestiging.")
+    for choice in (
+        "rustig opbouwen", "conservatief", "maximaal 5% per idee",
+        "build steadily", "at most 5% per idea", "ruhig aufbauen", "maximal 5% pro Idee",
+    ):
+        assert onboarding_profile_guided_reply(choice)
+    assert not onboarding_profile_guided_reply("maximaal 500% per idee")
+    assert not onboarding_profile_guided_reply("maximaal -5% per idee")
+    assert not onboarding_profile_guided_reply("Nee bedankt, geen aanvulling.")
+    for separate_request in (
+        "Maak een bot voor BTC/USDT.",
+        "Ik wil een bot aanmaken voor BTC/USDT.",
+        "Ik wil een strategie maken voor BTC/USDT.",
+        "I want to buy BTC now.",
+        "Ik wil een Smart DCA opzetten.",
+        "Ik wil een indicator toevoegen.",
+        "Ik wil mijn BTC-bot starten.",
+        "Start mijn bot nu.",
+        "Ik wil BTC in mijn watchlist zetten.",
+        "Ik wil een positie openen in AAPL.",
+        "Ik wil mijn strategie aanpassen.",
+        "I want to start my bot.",
+        "Ik wil geen bot starten, maar maak wel een setup.",
+        "Stel een setup voor BTC/USDT voor.",
+        "Geef me een setup voor BTC/USDT.",
+        "Ik wil een setup voor BTC/USDT.",
+        "Ik wil graag een bot voor BTC/USDT.",
+        "Ik wil een nieuw plan voor BTC.",
+        "Ik wil geen orders zonder bevestiging. Maak een bot voor BTC/USDT.",
+        "Ik wil niet dat FINN een bot start zonder mijn bevestiging. Stel ook een setup voor BTC voor.",
+        "Can you set up a bot for BTC/USDT.",
+        "Ik wil geen orders zonder bevestiging, maak een setup.",
+        "Ik wil niet dat FINN een bot start zonder bevestiging; stel een strategie voor.",
+        "Ik wil geen orders zonder bevestiging, voeg BTC aan mijn watchlist toe.",
+        "Mijn voorkeur is conservatief. Toon mijn portefeuille.",
+        "Mijn doel is vermogensopbouw. Geef me een rapport.",
+        "Mijn voorkeur is conservatief en analyseer mijn portefeuille.",
+        "Mijn doel is vermogensopbouw en vergelijk mijn Paper-posities.",
+        "Mijn voorkeur is om rustig te handelen en houd mijn bot voorlopig uit.",
+        "Ik ben beginner en investeer nu 100 euro in BTC.",
+        "Mijn doel is vermogensopbouw en ik wil nu 100 euro in BTC investeren.",
+        "Ik wil maximaal 5% per idee inzetten en doe nu een aankoop van BTC.",
+        "My goal is growth and invest 100 dollars in AAPL now.",
+    ):
+        assert not onboarding_profile_guided_reply(separate_request)
+    assert not onboarding_profile_guided_reply("Welke setup heb ik al?")
+
+
+@pytest.mark.parametrize("message", [
+    "Mijn voorkeur is conservatief. Toon mijn portefeuille.",
+    "Mijn doel is vermogensopbouw. Geef me een rapport.",
+])
+def test_onboarding_mixed_request_does_not_prepare_profile_proposal(monkeypatch, message):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def model_route(*args, **kwargs):
+        raise RuntimeError("model_route_reached")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", model_route)
+    with pytest.raises(RuntimeError, match="model_route_reached"):
+        asyncio.run(FinnResponsesFrontDoor(
+            client=object(), session=object(), user_id=7, run_id="mixed-profile-request",
+        ).run(
+            message=message, instructions="", verified_asset=None,
+            conversation_context={"active_guided_operation": {
+                "operation_id": "save_trader_profile",
+                "contract_version": FinnV2OperationRegistry().require_supported("save_trader_profile").version,
+                "status": "collecting", "collected_inputs": {},
+                "next_missing_input": "profile_fields",
+                "missing_required_inputs": ["profile_fields"],
+                "onboarding_profile_discovery": True,
+            }},
+        ))
+
+
+@pytest.mark.parametrize("message", [
+    "Maak een bot voor BTC/USDT.",
+    "Mijn voorkeur is conservatief. Toon mijn portefeuille.",
+    "Mijn doel is vermogensopbouw en ik wil nu 100 euro in BTC investeren.",
+    "Ik wil 100 euro in MSFT investeren.",
+    "Ik wil beleggen in SPY.",
+    "Ik wil investeren in NVDA.",
+    "I want to invest 100 dollars in TSLA.",
+    "Ik wil aandelen van MSFT kopen.",
+    "Ik wil 10 aandelen MSFT kopen.",
+    "Ik wil in MSTR beleggen.",
+    "Ik wil geld opnemen uit mijn account.",
+])
+def test_model_misrouted_action_cannot_fill_onboarding_profile_slot(message):
+    from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+    from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall, FinnResponsesToolCatalog
+
+    contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
+    result = FinnResponsesProposalSelection().from_call(
+        call=FinnResponsesToolCall(
+            name=FinnResponsesToolCatalog().proposal_tool_for_operation("save_trader_profile"),
+            operation_id="save_trader_profile",
+            inputs={"profile_fields": {"trader_context": "model supplied value"}},
+            read_tools=(), required_inputs=contract.required_inputs, missing_inputs=(),
+            draft_intent="new",
+        ),
+        message=message,
+        conversation_context={"active_guided_operation": {
+            "operation_id": "save_trader_profile",
+            "contract_version": contract.version,
+            "status": "collecting", "collected_inputs": {},
+            "next_missing_input": "profile_fields",
+            "missing_required_inputs": ["profile_fields"],
+            "onboarding_profile_discovery": True,
+        }},
+        verified_asset=None,
+    )
+    state = result.request_plan.operation_state
+    assert not state["collected_inputs"].get("profile_fields")
+    assert result.request_plan.clarification_required
+
+
+@pytest.mark.parametrize("message", [
+    "Ik wil rustig kiezen en bij twijfel eerst wachten.",
+    "Ik wil rustig vermogen opbouwen voor mijn pensioen.",
+    "Mijn voorkeur is lage risico en lange termijn.",
+    "I prefer slow growth with limited risk.",
+])
+def test_model_selected_natural_profile_answer_remains_supported(message):
+    from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+    from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
+
+    contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
+    result = FinnResponsesProposalSelection().from_call(
+        call=FinnResponsesToolCall(
+            name="save_trader_profile_proposal", operation_id="save_trader_profile",
+            inputs={"profile_fields": {"trader_context": "model supplied value"}},
+            read_tools=(), required_inputs=contract.required_inputs, missing_inputs=(),
+            draft_intent="new",
+        ),
+        message=message,
+        conversation_context={"active_guided_operation": {
+            "operation_id": "save_trader_profile", "contract_version": contract.version,
+            "status": "collecting", "collected_inputs": {},
+            "next_missing_input": "profile_fields",
+            "missing_required_inputs": ["profile_fields"],
+            "onboarding_profile_discovery": True,
+        }},
+        verified_asset=None,
+    )
+    assert result.request_plan.operation_state["status"] == "complete"
+    assert result.request_plan.referenced_entities["profile_fields"] == {"trader_context": message}
+
+
 def test_separable_save_verb_selects_confirmed_profile_action_after_discovery():
     message = (
         "Mijn doel is vermogen opbouwen op lange termijn. Ik ben beginner, "
@@ -164,6 +439,90 @@ def test_profile_discovery_asks_for_user_choices_before_proposing():
     )
     assert analysis.request_plan.operation_id == "save_trader_profile"
     assert analysis.request_plan.referenced_entities == {}
+
+
+@pytest.mark.parametrize("message", [
+    "Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. Vraag welke persoonlijke voorkeur of grens je naast mijn ingevulde keuzes moet onthouden. Maak pas na mijn antwoord een voorstel dat ik kan bevestigen.",
+    "Update my trader profile. I have completed onboarding. Ask which personal preference or limit you should remember alongside my saved choices. Prepare a proposal only after I answer, and wait for my confirmation.",
+    "Aktualisiere mein Traderprofil. Ich habe das Onboarding abgeschlossen. Frage, welche persönliche Vorliebe oder Grenze du zusätzlich zu meinen gespeicherten Angaben beachten sollst. Erstelle erst nach meiner Antwort einen Vorschlag zur Bestätigung.",
+])
+def test_onboarding_handoff_enters_confirmed_profile_contract(message):
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert facts.action_polarity == "update"
+    result = FinnV2OperationClassificationService().classify(message=message)
+    assert result.operation_id == "save_trader_profile"
+    assert result.selector_source == "registry_mutation_constraint"
+
+
+@pytest.mark.parametrize("locale, expected", [
+    ("nl", "naast je ingevulde keuzes"),
+    ("en", "alongside the choices you already saved"),
+    ("de", "zusätzlich zu deinen gespeicherten Angaben"),
+])
+def test_onboarding_profile_contract_asks_for_only_extra_context(locale, expected):
+    from backend.services.finn_v2_run_service import FinnV2RunService
+
+    response = FinnV2RunService._align_guided_clarification(
+        {"mode": "CLARIFICATION", "content": "Een algemene vraag", "proposal_id": "wrong"},
+        terminal_status="clarification_required",
+        guided_draft={"operation_id": "save_trader_profile", "draft_status": "collecting",
+                      "requested_slot": "profile_fields", "supplied_inputs": {}},
+        locale=locale, user_message="Onboarding afgerond. Werk mijn traderprofiel bij.",
+    )
+    assert expected in response["content"]
+    assert response["proposal_id"] is None
+    assert response["confirmation_required"] is False
+
+
+def test_onboarding_profile_discovery_rejects_immediate_reproposal_of_saved_choices():
+    prompt = ("Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. "
+              "Vraag welke persoonlijke voorkeur of grens je naast mijn ingevulde keuzes moet onthouden. "
+              "Maak pas na mijn antwoord een voorstel dat ik kan bevestigen.")
+    proposal = FinnResponsesProposalSelection()
+    first = proposal.from_call(
+        call=FinnResponsesToolCall(
+            name="save_trader_profile_proposal", operation_id="save_trader_profile",
+            inputs={"profile_fields": {"trader_types": ["dca_investor"]}},
+            read_tools=(), required_inputs=("profile_fields",), missing_inputs=(), draft_intent="new",
+        ),
+        message=prompt, conversation_context={}, verified_asset=None,
+    )
+    state = first.request_plan.operation_state
+    assert state["status"] == "collecting"
+    assert state["next_missing_input"] == "profile_fields"
+    assert state["onboarding_profile_discovery"] is True
+    assert "profile_fields" not in first.request_plan.referenced_entities
+
+    answer = "Ik wil rustig kiezen en bij twijfel eerst wachten."
+    second = proposal.from_call(
+        call=FinnResponsesToolCall(
+            name="save_trader_profile_proposal", operation_id="save_trader_profile",
+            inputs={"profile_fields": {"risk_profiles": ["aggressive"]}},
+            read_tools=(), required_inputs=("profile_fields",), missing_inputs=(), draft_intent="new",
+        ),
+        message=answer,
+        conversation_context={"active_guided_operation": state}, verified_asset=None,
+    )
+    assert second.request_plan.operation_state["status"] == "complete"
+    assert second.request_plan.referenced_entities["profile_fields"] == {"trader_context": answer}
+
+
+def test_onboarding_profile_discovery_does_not_propose_a_cancellation_as_context():
+    proposal = FinnResponsesProposalSelection()
+    active = {"operation_id": "save_trader_profile", "onboarding_profile_discovery": True,
+              "missing_required_inputs": ["profile_fields"], "next_missing_input": "profile_fields",
+              "collected_inputs": {}}
+    result = proposal.from_call(
+        call=FinnResponsesToolCall(
+            name="save_trader_profile_proposal", operation_id="save_trader_profile",
+            inputs={"profile_fields": {"trader_types": ["day_trader"]}},
+            read_tools=(), required_inputs=("profile_fields",), missing_inputs=(), draft_intent="new",
+        ),
+        message="geen aanvulling", conversation_context={"active_guided_operation": active},
+        verified_asset=None,
+    )
+    assert result.request_plan.operation_state["status"] == "collecting"
+    assert "profile_fields" not in result.request_plan.referenced_entities
 
 
 def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readback():

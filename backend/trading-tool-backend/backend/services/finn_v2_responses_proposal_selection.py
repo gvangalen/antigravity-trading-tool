@@ -19,6 +19,81 @@ from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
 from backend.services.watchlist_conversation_service import replacement_mentions
 
 
+def onboarding_profile_intro(message: str) -> bool:
+    return str(message or "").strip().casefold().startswith((
+        "werk mijn traderprofiel bij. ik heb de onboarding afgerond.",
+        "update my trader profile. i have completed onboarding.",
+        "aktualisiere mein traderprofil. ich habe das onboarding abgeschlossen.",
+    ))
+
+
+def onboarding_profile_declined(message: str) -> bool:
+    normalized = re.sub(r"[.,!?]+", " ", str(message or "").casefold())
+    normalized = " ".join(normalized.split())
+    return bool(re.fullmatch(
+        r"(?:nee(?: bedankt)?(?: geen aanvulling)?|nee (?:ik heb )?geen aanvulling|"
+        r"ik heb geen (?:verdere )?aanvulling|geen (?:verdere )?aanvulling|"
+        r"niets(?: extra| toe te voegen)?|"
+        r"no(?: thanks)?(?: nothing to add)?|nothing to add|"
+        r"nein(?: danke)?(?: keine ergänzung)?|keine ergänzung|"
+        r"stop|annuleer|cancel)", normalized,
+    ))
+
+
+def onboarding_profile_guided_reply(message: str) -> bool:
+    text = str(message or "").strip()
+    if not text or len(text) > 1000 or "?" in text:
+        return False
+    # Only complete, bounded preference answers bypass the model relevance
+    # check. A mixed or unfamiliar reply goes through the normal route instead
+    # of becoming the contents of a confirmable profile mutation.
+    bounded_answers = (
+        r"(?:rustig opbouwen|conservatief|build steadily|conservative|ruhig aufbauen|konservativ|"
+        r"maximaal \d+(?:[,.]\d+)?\s*% per idee|"
+        r"at most \d+(?:[,.]\d+)?\s*% per idea|"
+        r"maximal \d+(?:[,.]\d+)?\s*% pro idee|"
+        r"ik wil geen orders? zonder (?:mijn )?bevestiging|"
+        r"ik wil niet dat finn een bot start zonder (?:mijn )?bevestiging|"
+        r"ik ben (?:beginner|gevorderd|ervaren)|"
+        r"ich bin (?:anfänger|erfahren|fortgeschritten)|"
+        r"mijn doel is (?:vermogensopbouw|vermogen opbouwen|lange termijn beleggen)|"
+        r"mijn voorkeur is (?:conservatief|gebalanceerd|actief|passief)|"
+        r"ik wil rustig vermogen opbouwen|"
+        r"i prefer slow growth with limited risk|"
+        r"ik wil (?:niet meer dan|maximaal|hooguit|minder dan) "
+        r"(?:\d+(?:[,.]\d+)?\s*%|(?:een|twee|drie|vier|vijf|zes|zeven|acht|negen|tien) procent) "
+        r"(?:van mijn (?:paper-kas|kapitaal|portefeuille) )?(?:per idee )?inzetten|"
+        r"\d+(?:[,.]\d+)?\s*%)\.?"
+    )
+    if not re.fullmatch(bounded_answers, text, re.I):
+        return False
+    percentage = re.search(r"(\d+(?:[,.]\d+)?)\s*%", text)
+    return percentage is None or 0 <= float(percentage.group(1).replace(",", ".")) <= 100
+
+
+def onboarding_profile_model_answer(message: str) -> bool:
+    """Accept only bounded personal answers if the model selected this tool."""
+    text = str(message or "").strip()
+    if not text or len(text) > 1000 or "?" in text:
+        return False
+    if onboarding_profile_guided_reply(text):
+        return True
+    bounded_answers = (
+        r"(?:ik wil (?:rustig|voorzichtig|geleidelijk) "
+        r"(?:kiezen(?: en bij twijfel eerst wachten)?|"
+        r"vermogen opbouwen(?: voor mijn pensioen| op lange termijn)?|"
+        r"beleggen op lange termijn)|"
+        r"mijn doel is (?:rustig |geleidelijk )?"
+        r"(?:vermogen opbouwen|vermogensopbouw|sparen voor mijn pensioen|"
+        r"lange termijn beleggen)|"
+        r"mijn voorkeur is (?:laag|lage|beperkt|gebalanceerd|conservatief|passief) "
+        r"(?:risico|risicoprofiel)(?: en lange termijn)?|"
+        r"i prefer (?:slow|steady|cautious) (?:growth|investing)"
+        r"(?: with (?:limited|low) risk)?)\.?"
+    )
+    return bool(re.fullmatch(bounded_answers, text, re.I))
+
+
 class FinnResponsesProposalSelection:
     def __init__(self, registry: FinnV2OperationRegistry | None = None) -> None:
         self.registry = registry or FinnV2OperationRegistry()
@@ -41,6 +116,29 @@ class FinnResponsesProposalSelection:
         if contract.mode not in {"CREATE_PROPOSAL", "ACTION_PROPOSAL"}:
             raise ValueError("proposal_operation_not_write_contract")
         inputs = dict(call.inputs)
+        is_onboarding_profile_intro = (
+            contract.operation_id == "save_trader_profile"
+            and onboarding_profile_intro(message)
+        )
+        prior_profile_discovery = dict(conversation_context.get("active_guided_operation") or {})
+        onboarding_profile_answer = (
+            contract.operation_id == "save_trader_profile"
+            and prior_profile_discovery.get("operation_id") == "save_trader_profile"
+            and prior_profile_discovery.get("onboarding_profile_discovery") is True
+            and bool(prior_profile_discovery.get("missing_required_inputs"))
+        )
+        if is_onboarding_profile_intro:
+            # Saved onboarding choices are evidence, not a new user answer.
+            # Do not let a model copy them into an immediate proposal.
+            inputs.pop("profile_fields", None)
+        elif onboarding_profile_answer:
+            answer = str(message or "").strip()
+            # Only the user's new words may enter this proposal. The model
+            # cannot rewrite previously saved style, goal, or risk choices.
+            inputs["profile_fields"] = {"trader_context": answer} if (
+                onboarding_profile_model_answer(answer)
+                and not onboarding_profile_declined(answer)
+            ) else {}
         if contract.operation_id in {"update_setup", "update_strategy", "update_bot"}:
             from backend.services.setup_service import SetupService
             from backend.services.strategy_service import StrategyService
@@ -437,6 +535,8 @@ class FinnResponsesProposalSelection:
         inputs = dict(state.collected_inputs)
         asset = str(inputs.get("asset") or inputs.get("symbol") or verified_asset or "").upper() or None
         operation_state = state.dict()
+        if is_onboarding_profile_intro or onboarding_profile_answer:
+            operation_state["onboarding_profile_discovery"] = True
         if awaiting_instrument and not replacement_asset and "symbol" in state.missing_required_inputs:
             # Ask for the new ticker before any remaining setup fields. The
             # old asset was explicitly withdrawn, so asking for type first

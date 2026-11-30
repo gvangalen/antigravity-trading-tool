@@ -1300,13 +1300,13 @@
       "descriptionWithBot": "Dein Profil, deine Analyse, dein Setup und dein Bot sind gespeichert. Deine Strategie kannst du unter Mein Plan ansehen oder bearbeiten.",
       "descriptionWithStrategyAndBot": "Dein Profil, deine Analyse, dein Setup, deine Strategie und dein Bot sind gespeichert. Deinen Plan und Bot findest du jederzeit wieder.",
       "finnSays": "FINN sagt",
-      "finnBody": "Öffne zuerst dein Dashboard für den Überblick. Im Bericht siehst du, was heute zählt; mit FINN kannst du darüber sprechen.",
+      "finnBody": "Wenn du dein Dashboard öffnest, fragt FINN, was es zusätzlich zu deinen gespeicherten Angaben beachten soll. Bevor etwas ergänzt wird, prüfst du den Vorschlag.",
       "chips": {
         "dashboard": "Dashboard",
         "report": "Bericht",
         "askFinn": "FINN fragen"
       },
-      "openDashboard": "Dashboard öffnen",
+      "openDashboard": "Dashboard öffnen und mit FINN sprechen",
       "preparingDashboard": "Dashboard wird vorbereitet...",
       "finishError": "Onboarding konnte nicht abgeschlossen werden. Bitte versuche es erneut.",
       "footer": "Du kannst jederzeit zur Marktanalyse, zum Setup oder zur Strategie zurückkehren, um deinen Plan zu verbessern."

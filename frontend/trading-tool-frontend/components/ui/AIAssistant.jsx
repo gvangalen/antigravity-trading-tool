@@ -519,10 +519,12 @@ function AIAssistantContent({
   const stopRequestedStreamIdRef = useRef(null);
   const profileTelemetryKeyRef = useRef("");
   const sharedSessionRestoreRef = useRef(false);
+  const sessionRestoreGenerationRef = useRef(0);
   const forceNewFinnConversationRef = useRef(false);
   const activeFinnSessionIdRef = useRef(null);
   const [feedDraftEdit, setFeedDraftEdit] = useState(null);
   const [consumedFeedNonce, setConsumedFeedNonce] = useState(null);
+  const [newConversationReadyNonce, setNewConversationReadyNonce] = useState(null);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => () => clearTimeout(copyFeedbackTimerRef.current), []);
   const at = createAssistantTranslator(t);
@@ -604,6 +606,7 @@ function AIAssistantContent({
     setChatAssetOverride(null);
     handledContextRequestRef.current = null;
     sharedSessionRestoreRef.current = false;
+    sessionRestoreGenerationRef.current += 1;
   }, [user?.id]);
 
   useEffect(() => {
@@ -984,18 +987,21 @@ function AIAssistantContent({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || previewSectionsOnly || isFeedHandoff || sharedSessionRestoreRef.current) return;
+    if (!isOpen || previewSectionsOnly || isFeedHandoff || commandRequest?.newConversation || sharedSessionRestoreRef.current) return;
     sharedSessionRestoreRef.current = true;
+    const restoreGeneration = sessionRestoreGenerationRef.current;
 
     (async () => {
       try {
         const prefResponse = await getAssistantPreferences();
+        if (restoreGeneration !== sessionRestoreGenerationRef.current) return;
         const nextPreferences = prefResponse?.preferences || {};
         setPreferences((current) => (Object.keys(current || {}).length ? current : nextPreferences));
 
         const browserSessionId = readBrowserFinnConversation();
         const preferredSessionId = normalizeFinnSessionId(nextPreferences?.[ACTIVE_FINN_SESSION_ID_KEY]);
         const sessions = await getFinnV2Conversations();
+        if (restoreGeneration !== sessionRestoreGenerationRef.current) return;
         setAvailableFinnSessions(Array.isArray(sessions) ? sessions : []);
         const latestSessionId = normalizeFinnSessionId(sessions?.[0]?.id);
         const candidates = [...new Set([browserSessionId, preferredSessionId, latestSessionId]
@@ -1003,6 +1009,7 @@ function AIAssistantContent({
         for (const candidateId of candidates) {
           try {
             const detail = await getFinnV2ConversationDetail(candidateId);
+            if (restoreGeneration !== sessionRestoreGenerationRef.current) return;
             activeFinnSessionIdRef.current = candidateId;
             setActiveFinnSessionId(candidateId);
             setMessages((current) => (current.length > 0 ? current : mapBackendSessionMessages(detail?.messages)));
@@ -1038,6 +1045,7 @@ function AIAssistantContent({
   };
 
   const startNewFinnConversation = async () => {
+    sessionRestoreGenerationRef.current += 1;
     // Starting a fresh conversation abandons an unsubmitted feed selection.
     // A later unrelated question must not inherit that item's identity.
     usedFeedRequestRef.current = commandRequest?.nonce;
@@ -2773,7 +2781,8 @@ function AIAssistantContent({
     // Selecting a feed item starts a separate discussion. It cannot inherit
     // an older conversation's pending proposal or selected plan.
     if (commandRequest.context?.symbol) setChatAssetOverride(null);
-    if (isFeedHandoff && commandRequest.newConversation) {
+    if (commandRequest.newConversation) {
+      sessionRestoreGenerationRef.current += 1;
       forceNewFinnConversationRef.current = true;
       activeFinnSessionIdRef.current = null;
       sharedSessionRestoreRef.current = true;
@@ -2781,6 +2790,9 @@ function AIAssistantContent({
       setActiveState(null);
       setFinnDraft(null);
       setMessages([]);
+      // Let the reset render commit before an automatic handoff submits.
+      // Otherwise handleChat can still capture the previous proposal state.
+      setNewConversationReadyNonce(commandRequest.nonce);
     }
     if (commandRequest.query !== undefined) updateQuery(commandRequest.query);
   }, [commandRequest?.nonce, isOpen]);
@@ -2793,10 +2805,15 @@ function AIAssistantContent({
 
   useEffect(() => {
     if (!isOpen || !commandRequest?.autoSubmit || !commandRequest?.query) return;
+    if (commandRequest.newConversation && (
+      newConversationReadyNonce !== commandRequest.nonce ||
+      messages.length > 0 || activeFinnSessionId !== null || activeState !== null
+    )) return;
     if (handledContextRequestRef.current === commandRequest.nonce) return;
     handledContextRequestRef.current = commandRequest.nonce;
     handleChat(commandRequest.query);
-  }, [commandRequest?.nonce, isOpen]);
+  }, [commandRequest?.nonce, isOpen, messages.length, activeFinnSessionId,
+      activeState, newConversationReadyNonce]);
 
   if (!isOpen) return null;
 

@@ -56,7 +56,9 @@ from backend.services.finn_v2_responses_front_door import (
 from backend.services.finn_v2_responses_loop import FinnResponsesError, FinnResponsesResult
 from backend.services.finn_v2_responses_tool_relevance import FinnResponsesToolRelevanceGuard
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
-from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+from backend.services.finn_v2_responses_proposal_selection import (
+    FinnResponsesProposalSelection, onboarding_profile_guided_reply,
+)
 from backend.services.finn_v2_hard_claim_boundary import FinnV2HardClaimBoundary
 from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService
 from backend.services.finn_v2_plan_design_context import (
@@ -4003,6 +4005,18 @@ class FinnV2RunService:
                 and _pure_strategy_price_reentry(message)
             ):
                 continuation = True
+            elif (
+                pending_guided == "save_trader_profile"
+                and guided.get("onboarding_profile_discovery") is True
+                and requested_slot == "profile_fields"
+                and onboarding_profile_guided_reply(message)
+                and not cls._independent_linked_read(message)
+            ):
+                # The immediately preceding sealed contract asked for one
+                # free-text preference. Keep that owner-bound slot without a
+                # provider relevance call, which can be unavailable even when
+                # the user directly answers the question.
+                continuation = True
             elif requested_slot and FinnResponsesFrontDoor.binds_guided_slot(
                 message=message, contract=contract, registry=FinnV2OperationRegistry(),
                 requested_slot=requested_slot,
@@ -4882,6 +4896,15 @@ class FinnV2RunService:
             collected_inputs=dict(guided_draft.get("supplied_inputs") or {}),
             locale=locale,
         )
+        if (operation_id == "save_trader_profile" and requested_slot == "profile_fields"
+                and "onboarding" in user_message.casefold()):
+            # Onboarding already saved the structured choices. Collect only
+            # additional user-authored context for a confirmable profile edit.
+            language = str(locale or "nl").split("-")[0].lower()
+            question = {
+                "en": "What personal preference or limit should I remember alongside the choices you already saved? I will show you a profile update to review before saving it.",
+                "de": "Welche persönliche Vorliebe oder Grenze soll ich zusätzlich zu deinen gespeicherten Angaben beachten? Ich zeige dir die Profiländerung vor dem Speichern zur Prüfung.",
+            }.get(language, "Welke persoonlijke voorkeur of grens wil je dat ik naast je ingevulde keuzes onthoud? Ik laat de aanvulling zien voordat je die opslaat.")
         if operation_id == "clarify_request" and requested_slot == "requested_change":
             from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
             from backend.services.watchlist_conversation_service import replacement_mentions

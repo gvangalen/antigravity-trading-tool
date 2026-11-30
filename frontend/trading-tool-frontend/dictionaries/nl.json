@@ -1296,13 +1296,13 @@
       "descriptionWithBot": "Je profiel, analyse, setup en bot zijn opgeslagen. Je kunt je strategie bekijken of aanpassen in Mijn Plan.",
       "descriptionWithStrategyAndBot": "Je profiel, analyse, setup, strategie en bot zijn opgeslagen. Je kunt je plan en bot altijd terugvinden.",
       "finnSays": "Finn zegt",
-      "finnBody": "Open eerst je dashboard voor het totaalbeeld. Daarna kun je in rapport lezen wat vandaag belangrijk is en Finn vragen welke stap nu het meest logisch is.",
+      "finnBody": "Na het openen van je dashboard vraagt FINN wat hij naast je ingevulde profiel moet onthouden. Je controleert eerst zijn voorstel voordat hij iets toevoegt.",
       "chips": {
         "dashboard": "Dashboard",
         "report": "Rapport",
         "askFinn": "Vraag Finn"
       },
-      "openDashboard": "Open Dashboard",
+      "openDashboard": "Open dashboard en praat met FINN",
       "preparingDashboard": "Dashboard wordt voorbereid...",
       "finishError": "Onboarding afronden mislukt. Probeer het opnieuw.",
       "footer": "Je kunt later altijd terug naar markt, setup of strategie om context verder aan te scherpen."
