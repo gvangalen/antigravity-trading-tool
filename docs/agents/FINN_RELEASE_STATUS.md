@@ -6,9 +6,10 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielkeuze na onboarding (30 november 2026)
 
-Phase: `BUILD_LOCAL_VALIDATED_CI_PENDING`. Productcodehead
+Phase: `READY_FOR_INDEPENDENT_QA_WITH_COVERAGE_GAP`. Productcodehead
 `7d7a25379e02972c3f509d1da4cccddb9f8e30ac` in
-[PR #1461](https://github.com/gvangalen/antigravity-trading-tool/pull/1461).
+[PR #1461](https://github.com/gvangalen/antigravity-trading-tool/pull/1461),
+gemerged als `54b8f89c5c341b64bd3add971f1c84184e4fa70e`.
 Na afgeronde onboarding opent FINN eenmalig een nieuwe profielchat. De eerste
 beurt biedt één keuze tussen rustig opbouwen, conservatief handelen en een
 maximale inzet per idee. Een gekozen voorkeur gaat als letterlijke nieuwe
@@ -46,8 +47,17 @@ typecheck, productiebuild, i18n-lint, **122** commandtests, **46** i18n-tests,
 **10** voorsteltests en de high-severity audit slaagden. Onafhankelijke
 gerichte QA- en Security-codebeoordeling vond op deze scope geen blocker.
 
-Nog niet live geaccepteerd: GitHub main/Auto Deploy/backend/frontend-SHA,
-de ingelogde eenmalige onboarding-overgang, zichtbare keuze en bevestiging,
+De definitieve [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46494353673)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46496072168)
+hadden elk vijf geslaagde jobs. De
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46497601873)
+slaagde op de merge-SHA. GitHub main, publieke backend `/api/health` en
+frontend `/build-info.json` rapporteerden daarop exact die SHA met HTTP 200.
+Deze statusbijwerking is documentatie; QA verifieert na de bijbehorende
+laatste deploy opnieuw de dan actuele GitHub-, backend- en frontend-SHA.
+
+Nog niet live geaccepteerd: de ingelogde eenmalige onboarding-overgang,
+zichtbare keuze en bevestiging,
 teruglezen van de opgeslagen voorkeur, passende vervolgchat en refresh.
 QA test dit uitsluitend op de definitieve publieke SHA binnen een toegestane
 geïsoleerde testidentiteit; gewone gebruikersprofielen blijven ongewijzigd.
