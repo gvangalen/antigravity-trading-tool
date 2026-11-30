@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: beursuren, DCA-cadans en Paper-bewijs (30 november 2026)
 
-Phase: `DEPLOY_IDENTITY_VERIFIED_QA_PENDING`. Productcodehead
+Phase: `QA_NOT_ACCEPTED_COVERAGE_GAP`. Productcodehead
 `58f2d2ccb1dd6f4ef7c71bf2e45bcf7b922fbad6` in
 [PR #1457](https://github.com/gvangalen/antigravity-trading-tool/pull/1457),
 gemerged als `dc9756ac9d17f2a7f41e0f90ec19c29a9c2d11be`. FINN moet een
@@ -39,8 +39,8 @@ hadden elk vijf geslaagde jobs. De
 [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46361106039)
 slaagde op de merge-SHA. GitHub main, publieke backend `/api/health` en
 frontend `/build-info.json` rapporteerden daarna exact de merge-SHA met HTTP
-200. De statusdocumentatie krijgt een afzonderlijke definitieve deploy; QA
-start pas wanneer die publieke revisie overeenkomt met GitHub main.
+200. De statusdocumentatie kreeg daarna een afzonderlijke definitieve deploy;
+QA startte pas toen die publieke revisie overeenkwam met GitHub main.
 
 Onafhankelijke QA-scope op de uiteindelijke publieke SHA: ingelogde FINN-vraag
 over onmiddellijke AAPL-koop bij gesloten Amerikaanse beurs, ook wanneer een
@@ -53,6 +53,28 @@ pariteit en afwezigheid van Live-orders. QA gebruikt uitsluitend de bestaande
 beschermde fixture en alleen daar reeds geautoriseerde, gecontroleerde
 Paper-acties. Niet veilig of niet beschikbaar te versnellen tijdgrenzen
 worden als `UNTESTED` gerapporteerd, niet als geslaagd.
+
+De status-[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/pull/1459)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46362436046)
+hadden elk vijf geslaagde jobs. De definitieve
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46363298646)
+slaagde. GitHub main, publieke backend en frontend rapporteerden daarna exact
+`abd4c8d75df93fa27de8d79cc62d7b2fe84101dc` met HTTP 200. Deze
+statuscommit voegde geen productcode toe.
+
+Onafhankelijke ingelogde QA op die publieke SHA gaf **NOT_ACCEPTED voor de
+volledige scope wegens ontbrekende testdekking, zonder vastgesteld
+productdefect**. Read-only PASS: het dagrapport van 30 november toont een
+positieve BTC/EUR-positie van `0,00017557 BTC` (circa €9,68); een AAPL-bot
+toont bij gesloten beurs een geblokkeerde Paper-beslissing zonder toegestane
+order; BTC-botgeschiedenis onderscheidt het koopvoorstel van de uitgevoerde
+Paper-trade. Een oudere setup-vervolgkaart was als niet meer actueel zichtbaar,
+maar een nieuwe overgang op deze release is niet gemeten. De directe FINN-
+AAPL-vraag bij nevenbronuitval, DCA-preview en bevestiging, automatische
+periodeteller/idempotentie, polling/SSE en een productiebrede nul-Live-order-
+controle bleven `UNTESTED`. Voor die exacte beschermde proef was geen actieve
+QA-goal of passend runnerprofiel beschikbaar. QA maakte geen fixture, bot of
+order aan en wijzigde geen gewone accountdata.
 
 ## FINN 3.0: automatische afgesloten periodeverslagen (29 november 2026)
 
