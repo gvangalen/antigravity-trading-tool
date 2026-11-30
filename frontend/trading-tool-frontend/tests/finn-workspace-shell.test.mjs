@@ -51,6 +51,12 @@ test("onboarding profile handoff is one-time and bound to the signed-in owner", 
   assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, token), false);
 });
 
+test("a late shared session restore cannot replace the new onboarding conversation", () => {
+  assert.match(assistantSource, /const restoreGeneration = sessionRestoreGenerationRef\.current/);
+  assert.match(assistantSource, /const detail = await getFinnV2ConversationDetail\(candidateId\);\s*if \(restoreGeneration !== sessionRestoreGenerationRef\.current\) return;\s*activeFinnSessionIdRef\.current = candidateId/);
+  assert.match(assistantSource, /if \(commandRequest\.newConversation\) \{\s*sessionRestoreGenerationRef\.current \+= 1/);
+});
+
 test("bot page and FINN chat share the selected bot provider", () => {
   assert.match(providersSource, /<ActiveBotProvider>/);
   assert.doesNotMatch(botPageSource, /<ActiveBotProvider>/);

@@ -32,7 +32,8 @@ def onboarding_profile_declined(message: str) -> bool:
     normalized = " ".join(normalized.split())
     return bool(re.fullmatch(
         r"(?:nee(?: bedankt)?(?: geen aanvulling)?|nee (?:ik heb )?geen aanvulling|"
-        r"ik heb geen aanvulling|geen (?:verdere )?aanvulling|niets(?: toe te voegen)?|"
+        r"ik heb geen (?:verdere )?aanvulling|geen (?:verdere )?aanvulling|"
+        r"niets(?: extra| toe te voegen)?|"
         r"no(?: thanks)?(?: nothing to add)?|nothing to add|"
         r"nein(?: danke)?(?: keine ergänzung)?|keine ergänzung|"
         r"stop|annuleer|cancel)", normalized,

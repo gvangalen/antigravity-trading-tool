@@ -108,6 +108,7 @@ def test_onboarding_answer_prepares_only_user_authored_context(monkeypatch):
 
 @pytest.mark.parametrize("answer", [
     "Nee bedankt, geen aanvulling.", "Ik heb geen aanvulling.",
+    "Ik heb geen verdere aanvulling.", "Niets extra.",
     "No thanks, nothing to add.", "Nein danke, keine Ergänzung.",
 ])
 def test_onboarding_decline_cancels_without_profile_proposal(answer, monkeypatch):

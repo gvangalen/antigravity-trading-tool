@@ -519,6 +519,7 @@ function AIAssistantContent({
   const stopRequestedStreamIdRef = useRef(null);
   const profileTelemetryKeyRef = useRef("");
   const sharedSessionRestoreRef = useRef(false);
+  const sessionRestoreGenerationRef = useRef(0);
   const forceNewFinnConversationRef = useRef(false);
   const activeFinnSessionIdRef = useRef(null);
   const [feedDraftEdit, setFeedDraftEdit] = useState(null);
@@ -605,6 +606,7 @@ function AIAssistantContent({
     setChatAssetOverride(null);
     handledContextRequestRef.current = null;
     sharedSessionRestoreRef.current = false;
+    sessionRestoreGenerationRef.current += 1;
   }, [user?.id]);
 
   useEffect(() => {
@@ -987,16 +989,19 @@ function AIAssistantContent({
   useEffect(() => {
     if (!isOpen || previewSectionsOnly || isFeedHandoff || commandRequest?.newConversation || sharedSessionRestoreRef.current) return;
     sharedSessionRestoreRef.current = true;
+    const restoreGeneration = sessionRestoreGenerationRef.current;
 
     (async () => {
       try {
         const prefResponse = await getAssistantPreferences();
+        if (restoreGeneration !== sessionRestoreGenerationRef.current) return;
         const nextPreferences = prefResponse?.preferences || {};
         setPreferences((current) => (Object.keys(current || {}).length ? current : nextPreferences));
 
         const browserSessionId = readBrowserFinnConversation();
         const preferredSessionId = normalizeFinnSessionId(nextPreferences?.[ACTIVE_FINN_SESSION_ID_KEY]);
         const sessions = await getFinnV2Conversations();
+        if (restoreGeneration !== sessionRestoreGenerationRef.current) return;
         setAvailableFinnSessions(Array.isArray(sessions) ? sessions : []);
         const latestSessionId = normalizeFinnSessionId(sessions?.[0]?.id);
         const candidates = [...new Set([browserSessionId, preferredSessionId, latestSessionId]
@@ -1004,6 +1009,7 @@ function AIAssistantContent({
         for (const candidateId of candidates) {
           try {
             const detail = await getFinnV2ConversationDetail(candidateId);
+            if (restoreGeneration !== sessionRestoreGenerationRef.current) return;
             activeFinnSessionIdRef.current = candidateId;
             setActiveFinnSessionId(candidateId);
             setMessages((current) => (current.length > 0 ? current : mapBackendSessionMessages(detail?.messages)));
@@ -1039,6 +1045,7 @@ function AIAssistantContent({
   };
 
   const startNewFinnConversation = async () => {
+    sessionRestoreGenerationRef.current += 1;
     // Starting a fresh conversation abandons an unsubmitted feed selection.
     // A later unrelated question must not inherit that item's identity.
     usedFeedRequestRef.current = commandRequest?.nonce;
@@ -2775,6 +2782,7 @@ function AIAssistantContent({
     // an older conversation's pending proposal or selected plan.
     if (commandRequest.context?.symbol) setChatAssetOverride(null);
     if (commandRequest.newConversation) {
+      sessionRestoreGenerationRef.current += 1;
       forceNewFinnConversationRef.current = true;
       activeFinnSessionIdRef.current = null;
       sharedSessionRestoreRef.current = true;
