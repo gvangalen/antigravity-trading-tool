@@ -6,7 +6,50 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielkeuze na onboarding (30 november 2026)
 
-Phase: `READY_FOR_INDEPENDENT_QA_WITH_COVERAGE_GAP`. Productcodehead
+Phase: `QA_NOT_ACCEPTED_REPAIR_READY_FOR_PR_CI`. Onafhankelijke ingelogde QA op
+de definitieve publieke SHA `6d8fd7bea3d83844a6e44ea2a19556578a00d57c`
+vond een P1-gegevensbehoudfout: bevestigen van een onboardingaanvulling
+verving een al opgeslagen vrije profieltekst van 353 tekens. QA herstelde
+de oorspronkelijke tekst in het Paper Test-account en verifieerde dat na
+refresh. De eerste vraag toonde bovendien niet de drie V1-keuzes; afwijzing
+met `Niets extra.` gebruikte ten onrechte strategietekst. Profielopslag,
+teruglezen en de vervolgstap `choose_approach` werkten wel in die proef.
+De automatische eenmalige onboardingoverdracht en beschermd polling/SSE
+bleven ongetest. De herstelkandidaat wordt op branch
+`codex/onboarding-profile-live-fix-20261130` gebouwd; deze sectie beschrijft
+de laatst gemeten live-uitkomst totdat een nieuwe exacte SHA onafhankelijk
+is geaccepteerd.
+
+De herstelkandidaat bewaart een onboardingaanvulling als toevoeging aan
+`trader_context` onder een eigenaargebonden databasevergrendeling. Het
+voorstel zegt dat de eerdere tekst behouden blijft; een te lange combinatie
+stopt zonder opslag. De gerichte profieltests zijn **71/71** groen, de
+volledige backend-suite op de definitieve fix **5905 passed, 7 skipped**
+(log SHA-256 `ddb9d267d3991c6fd70283c76a587ec9889540dfdb82eb22e86fcde99d45d409`),
+de lokale
+FastAPI/Celery/PostgreSQL/Redis-actiematrix **18/18** (artifact SHA-256
+`9c54d75e2d2996d7964f382a8be8180f49e093cf65355001eb59c902fdf3671f`),
+en een extra echte lokale PostgreSQL-opslag-/overloopproef is groen.
+Een synthetische gebruiker met bestaande profieltekst doorliep ook via de
+lokale echte chatroute vraag → antwoord → voorstel met `append`-contract →
+afzonderlijke bevestiging/uitvoering → `already_executed` bij replay; de
+oude tekst, nieuwe voorkeur en gestructureerde profielvelden bleven na
+opslag intact. De drie aanvullende DCA-controles (migratie, Smart DCA en
+kalender-DCA) slaagden op dezelfde disposable lokale database.
+Een aparte lokale GET op de eerste terminale chatbeurt toonde alle drie
+V1-keuzes zonder voorstel. Een aparte `Niets extra.`-beurt gaf de
+profielspecifieke afwijzing zonder voorstel.
+Frontend typecheck, build, i18n-, command- en voorsteltests plus de
+high-severity audit slaagden. Onafhankelijke gerichte QA- en
+Security-codebeoordeling vond geen blocker. De echte-provider
+selectorontwikkeling was **20/20** (artifact SHA-256
+`206722d1a294ed735f9e079956f9d2ec2890bbb0bf7c988b8b8f0fc7cc4e8dc8`).
+De echte-provider selectorregressie was **109/109** met volledige
+operation-/domeinmatches (artifact SHA-256
+`5d9524c81450ffad215586689580dbc5eec97e96d08f2e96ebf93509c79e9a11`).
+PR-CI, deploy en live hertest zijn voor deze kandidaat nog open.
+
+De eerdere productcodehead
 `7d7a25379e02972c3f509d1da4cccddb9f8e30ac` in
 [PR #1461](https://github.com/gvangalen/antigravity-trading-tool/pull/1461),
 gemerged als `54b8f89c5c341b64bd3add971f1c84184e4fa70e`.

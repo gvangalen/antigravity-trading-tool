@@ -67,6 +67,13 @@ class AssetSelectionChange(BaseModel):
 
 class TraderProfileChange(BaseModel):
     profile_fields: Dict[str, Any]
+    context_update_mode: str = "replace"
+
+    @validator("context_update_mode")
+    def _validate_context_update_mode(cls, value: str) -> str:
+        if value not in {"replace", "append"}:
+            raise ValueError("profile_context_update_mode_invalid")
+        return value
 
     @validator("profile_fields")
     def _validate_fields(cls, value: Dict[str, Any]) -> Dict[str, Any]:

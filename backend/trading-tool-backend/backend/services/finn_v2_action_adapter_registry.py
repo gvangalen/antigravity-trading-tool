@@ -92,9 +92,16 @@ class FinnV2ActionAdapterRegistry:
 
         change = payload.get("change") or {}
         fields = validate_profile_fields(change.get("profile_fields") or {})
-        user = await self.users.update_ai_preferences(user_id, fields, commit=False)
+        append_context = change.get("context_update_mode") == "append"
+        if append_context and set(fields) != {"trader_context"}:
+            raise ValueError("profile_append_context_only")
+        user = await self.users.update_ai_preferences(
+            user_id, fields, commit=False, **({"append_trader_context": True} if append_context else {}),
+        )
         if user is None:
             raise LookupError("user_not_found")
+        if append_context:
+            fields = {"trader_context": user.ai_preferences["trader_context"]}
         return {"ok": True, "operation": "save_trader_profile", "profile_fields": fields}
 
     async def _create_indicator_configuration(self, user_id: int, payload: dict) -> dict:

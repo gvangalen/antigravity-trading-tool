@@ -54,7 +54,8 @@ class UserRepository:
 
     async def update_ai_preferences(self, user_id: int, preferences: dict,
                                     *, detected_time_zone: str | None = None,
-                                    commit: bool = True) -> Optional[User]:
+                                    commit: bool = True,
+                                    append_trader_context: bool = False) -> Optional[User]:
         # Preference patches can arrive together (locale and browser zone).
         # Lock and refresh the row before merging JSON so neither patch drops
         # fields written by the other request.
@@ -67,6 +68,19 @@ class UserRepository:
             # Reassign a fresh JSON object so SQLAlchemy/Postgres JSONB persistence
             # reliably detects trader-profile preference updates.
             current_prefs = deepcopy(user.ai_preferences or {})
+            if append_trader_context:
+                from backend.services.trader_profile_service import normalize_trader_context
+
+                if set(preferences) != {"trader_context"}:
+                    raise ValueError("profile_append_context_only")
+                prior = normalize_trader_context(current_prefs.get("trader_context"))
+                addition = normalize_trader_context(preferences["trader_context"])
+                if not addition:
+                    raise ValueError("profile_context_invalid")
+                combined = f"{prior}\n{addition}" if prior else addition
+                if len(combined) > 1000:
+                    raise ValueError("profile_context_too_long")
+                preferences = {"trader_context": combined}
             current_prefs.update(preferences)
             if detected_time_zone and not current_prefs.get("time_zone"):
                 current_prefs["time_zone"] = detected_time_zone

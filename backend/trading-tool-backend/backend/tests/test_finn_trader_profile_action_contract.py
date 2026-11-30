@@ -13,8 +13,10 @@ from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCal
 from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
 from backend.schemas.finn_v2_proposal_schema import TraderProfileChange
 from backend.schemas.finn_v2_reasoning_schema import ProposalCandidate
+from backend.schemas.finn_v2_reasoning_context_schema import ReasoningContextPackage, ReasoningPolicyContext
 from backend.schemas.finn_v2_response_schema import ResponseDraft
 from backend.services.finn_v2_response_verifier_service import FinnV2ResponseVerifierService
+from backend.services.finn_v2_reasoning_fallback_service import FinnV2ReasoningFallbackService
 from backend.services.finn_v2_execution_gate_service import SAFE_FIXTURE_EXECUTION_OPERATION_TYPES
 from backend.services.finn_v2_operation_classification_service import FinnV2OperationClassificationService
 from backend.services.finn_v2_request_preprocessor_service import FinnV2RequestPreprocessorService
@@ -33,8 +35,9 @@ def test_profile_proposal_is_a_confirmed_owner_scoped_action():
     profile_schema = tool["parameters"]["properties"]["payload"]["properties"]["inputs"]["properties"]["profile_fields"]
     assert profile_schema["additionalProperties"] is False
     assert "risk_profiles" in profile_schema["properties"]
-    assert "bereiken" in FinnV2OperationStateService.clarification_question(
-        "profile_fields", contract=contract).lower()
+    question = FinnV2OperationStateService.clarification_question("profile_fields", contract=contract).lower()
+    assert "naast je ingevulde keuzes" in question
+    assert "maximaal 5% per idee" in question
 
 
 @pytest.mark.parametrize("locale", ["nl", "en", "de"])
@@ -525,6 +528,35 @@ def test_onboarding_profile_discovery_does_not_propose_a_cancellation_as_context
     assert "profile_fields" not in result.request_plan.referenced_entities
 
 
+def test_onboarding_profile_proposal_seals_append_intent_and_explains_it():
+    context = ReasoningContextPackage(
+        run_id="profile-append", user_id=390,
+        user_message="maximaal 5% per idee", locale="nl-NL",
+        interaction_mode="CREATE_PROPOSAL", orchestrator_result_id="o1",
+        snapshot_id="s1", validation_id="v1", policy_decision_id="p1",
+        evidence_set_hash="hash",
+        policy=ReasoningPolicyContext(
+            policy_class="proposal", allowed=True, proposal_allowed=True,
+            confirmation_required=True, step_up_required=False,
+            execution_allowed=False, operation_type="save_trader_profile",
+        ),
+        request_plan={"operation_id": "save_trader_profile", "operation_state": {
+            "collected_inputs": {"profile_fields": {"trader_context": "maximaal 5% per idee"}},
+            "onboarding_profile_discovery": True,
+        }},
+    )
+    draft = FinnV2ReasoningFallbackService().grounded_proposal_draft(
+        run_id=context.run_id, user_id=context.user_id, context=context,
+        model="deterministic", error_codes=[],
+    )
+    assert draft.proposal_candidate.proposed_changes == {
+        "proposal_status": "draft", "generation_source": "deterministic_validated",
+        "profile_fields": {"trader_context": "maximaal 5% per idee"},
+        "context_update_mode": "append",
+    }
+    assert "eerdere profieltekst blijft bewaard" in draft.direct_answer
+
+
 def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readback():
     class _Users:
         def __init__(self):
@@ -549,6 +581,50 @@ def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readbac
     assert users.saved["risk_profiles"] == ["balanced"]
     assert users.saved["selected_asset"] == "BTC"
     assert asyncio.run(registry.postcondition_hash("save_trader_profile", user_id=390, payload=result))
+
+
+def test_confirmed_onboarding_addition_preserves_existing_context_and_readback():
+    class _Users:
+        def __init__(self):
+            self.saved = {"trader_context": "Ik test alleen met Paper.",
+                          "risk_profiles": ["balanced"]}
+
+        async def update_ai_preferences(self, user_id, preferences, *, commit, append_trader_context=False):
+            assert user_id == 390 and commit is False and append_trader_context is True
+            self.saved["trader_context"] += "\n" + preferences["trader_context"]
+            return SimpleNamespace(ai_preferences=self.saved)
+
+        async def get_by_id(self, user_id):
+            return SimpleNamespace(ai_preferences=self.saved)
+
+    registry = FinnV2ActionAdapterRegistry(session=object())
+    registry.users = _Users()
+    result = asyncio.run(registry._save_trader_profile(390, {"change": {
+        "profile_fields": {"trader_context": "maximaal 5% per idee"},
+        "context_update_mode": "append",
+    }}))
+    assert result["profile_fields"]["trader_context"] == (
+        "Ik test alleen met Paper.\nmaximaal 5% per idee"
+    )
+    assert registry.users.saved["risk_profiles"] == ["balanced"]
+    assert asyncio.run(registry.postcondition_hash("save_trader_profile", user_id=390, payload=result))
+
+
+def test_profile_append_mode_is_validated_and_decline_uses_profile_copy():
+    assert TraderProfileChange(
+        profile_fields={"trader_context": "maximaal 5% per idee"},
+        context_update_mode="append",
+    ).context_update_mode == "append"
+    with pytest.raises(ValueError):
+        TraderProfileChange(profile_fields={"trader_context": "x"}, context_update_mode="unknown")
+    from backend.services.finn_v2_run_service import FinnV2RunService
+    response = FinnV2RunService._terminal_placeholder_response(
+        FinnV2RunService.__new__(FinnV2RunService), interaction_mode="CLARIFICATION",
+        terminal_status="completed", orchestrator={}, verifier={}, reasoning={},
+        delivery_envelope={}, setup_draft={"draft_status": "cancelled", "operation_id": "save_trader_profile"},
+        locale="nl",
+    )
+    assert response["content"] == "Je profiel blijft zoals het is. Er is niets opgeslagen."
 
 
 def test_profile_repository_patch_stays_in_execution_transaction():
@@ -578,3 +654,30 @@ def test_profile_repository_patch_stays_in_execution_transaction():
     assert user.ai_preferences == {
         "risk_profiles": ["balanced"], "trader_types": ["dca_investor"],
     }
+
+
+def test_profile_repository_appends_under_owner_lock_without_truncating():
+    user = SimpleNamespace(ai_preferences={"trader_context": "Paper alleen.", "selected_asset": "BTC"})
+
+    class _Session:
+        async def execute(self, statement):
+            assert statement._for_update_arg is not None
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: user))
+
+        async def flush(self):
+            pass
+
+    repository = UserRepository(_Session())
+    asyncio.run(repository.update_ai_preferences(
+        390, {"trader_context": "maximaal 5% per idee"},
+        commit=False, append_trader_context=True,
+    ))
+    assert user.ai_preferences == {
+        "trader_context": "Paper alleen.\nmaximaal 5% per idee", "selected_asset": "BTC",
+    }
+    with pytest.raises(ValueError, match="profile_context_too_long"):
+        asyncio.run(repository.update_ai_preferences(
+            390, {"trader_context": "x" * 1000},
+            commit=False, append_trader_context=True,
+        ))
+    assert user.ai_preferences["trader_context"] == "Paper alleen.\nmaximaal 5% per idee"

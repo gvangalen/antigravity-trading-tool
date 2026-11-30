@@ -1334,7 +1334,10 @@ class FinnV2ResponseVerifierService:
         elif operation == "save_trader_profile":
             from backend.schemas.finn_v2_proposal_schema import TraderProfileChange
             target = ProposalTarget(target_type="profile")
-            change = TraderProfileChange(profile_fields=dict(changes.get("profile_fields") or {}))
+            change = TraderProfileChange(
+                profile_fields=dict(changes.get("profile_fields") or {}),
+                context_update_mode=changes.get("context_update_mode") or "replace",
+            )
         elif operation in {"create_indicator_configuration", "update_indicator_configuration", "delete_indicator_configuration"}:
             change = IndicatorConfigurationChange(
                 indicator_id=str(changes.get("indicator_id") or changes.get("indicator") or "indicator"),
