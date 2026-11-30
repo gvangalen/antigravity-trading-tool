@@ -1637,6 +1637,25 @@ def _require_smart_dca_period_available(
         )
         if cur.fetchone():
             raise BotSafetyBlock("Voor deze periode is al een Smart DCA-aankoop uitgevoerd.")
+        cur.execute(
+            """SELECT 1 FROM bot_orders o
+               WHERE o.user_id=%s AND o.bot_id=%s AND o.decision_id IS NULL
+                 AND o.execution_environment='paper' AND o.side='buy'
+                 AND o.status IN ('ready', 'pending', 'sending', 'sent',
+                                  'unknown_exchange_state', 'filled', 'partial')
+                 AND (CASE WHEN pg_typeof(o.created_at)::text='timestamp with time zone'
+                       THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
+                       ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
+                      END) >= %s
+                 AND (CASE WHEN pg_typeof(o.created_at)::text='timestamp with time zone'
+                       THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
+                       ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
+                      END) < %s
+               LIMIT 1""",
+            (user_id, bot_id, period_start, period_end),
+        )
+        if cur.fetchone():
+            raise BotSafetyBlock("Voor deze periode is al een handmatige DCA-aankoop gestart of uitgevoerd.")
 
 
 def _score_trigger_period_has_pending_or_executed_buy(
@@ -1656,6 +1675,27 @@ def _score_trigger_period_has_pending_or_executed_buy(
                             AND o.decision_id=d.id AND o.side='buy'
                             AND o.status IN ('ready', 'pending')
                       )))
+               LIMIT 1""",
+            (user_id, bot_id, period_start, period_end),
+        )
+        if cur.fetchone() is not None:
+            return True
+        # Manual Paper orders have no decision_id. They still consume the
+        # saved DCA period and must block the automatic worker.
+        cur.execute(
+            """SELECT 1 FROM bot_orders o
+               WHERE o.user_id=%s AND o.bot_id=%s AND o.decision_id IS NULL
+                 AND o.execution_environment='paper' AND o.side='buy'
+                 AND o.status IN ('ready', 'pending', 'sending', 'sent',
+                                  'unknown_exchange_state', 'filled', 'partial')
+                 AND (CASE WHEN pg_typeof(o.created_at)::text='timestamp with time zone'
+                       THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
+                       ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
+                      END) >= %s
+                 AND (CASE WHEN pg_typeof(o.created_at)::text='timestamp with time zone'
+                       THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
+                       ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
+                      END) < %s
                LIMIT 1""",
             (user_id, bot_id, period_start, period_end),
         )
@@ -2656,11 +2696,7 @@ def run_trading_bot_execution(
                 if not dca_due_on_date(bot, report_date):
                     skip_reasons[bot["bot_id"]] = "not_due"
                     continue
-                period_start, period_end = (
-                    dca_execution_period(bot, report_date)
-                    if bot.get("dca_trigger_mode") == "benchmark"
-                    else (report_date, report_date + timedelta(days=1))
-                )
+                period_start, period_end = dca_execution_period(bot, report_date)
                 with conn.cursor() as cur:
                     # Serialize runs for this owner and bot until the paper
                     # decision and order commit. A second worker must observe

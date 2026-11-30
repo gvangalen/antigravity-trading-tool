@@ -194,6 +194,35 @@ def test_score_trigger_rechecks_other_fills_for_same_week_before_execution():
         )
 
 
+def test_worker_period_check_counts_manual_paper_order_without_decision():
+    from backend.engine.trading_bot_execution import _score_trigger_period_has_pending_or_executed_buy
+
+    class Cursor:
+        def __init__(self):
+            self.queries = []
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            pass
+        def execute(self, sql, params):
+            self.queries.append((sql, params))
+        def fetchone(self):
+            return (1,) if len(self.queries) == 2 else None
+
+    cursor = Cursor()
+    class Connection:
+        def cursor(self):
+            return cursor
+
+    assert _score_trigger_period_has_pending_or_executed_buy(
+        Connection(), user_id=3, bot_id=4,
+        period_start=date(2026, 11, 16), period_end=date(2026, 11, 23),
+    ) is True
+    assert "o.decision_id IS NULL" in cursor.queries[1][0]
+    assert "Europe/Amsterdam" in cursor.queries[1][0]
+    assert cursor.queries[1][1] == (3, 4, date(2026, 11, 16), date(2026, 11, 23))
+
+
 @pytest.mark.parametrize("score,expected", [(20, 300), (50, 200), (80, 100)])
 def test_inverse_smart_dca_paper_amounts_decrease_as_benchmark_rises(paper_engines, score, expected):
     _, strategy = split_confirmed_dca_plan({

@@ -10,7 +10,15 @@ import {
   reportV2Locale,
   reportV2PeriodLabel,
   reportV2PeriodState,
+  reportV2PositionQuantity,
 } from '../lib/report/reportV2Presentation.mjs';
+
+test('an open fractional BTC position never appears as zero beside its value', () => {
+  assert.equal(reportV2PositionQuantity(0.00017557, 'nl'), '0,00017557');
+  assert.equal(reportV2PositionQuantity(0.00017557, 'en'), '0.00017557');
+  assert.equal(reportV2PositionQuantity(0, 'nl'), '0');
+  assert.equal(reportV2PositionQuantity(0.000000001, 'nl'), '<0,00000001');
+});
 
 test('worker success waits for the changed saved snapshot, even when created_at is unchanged', () => {
   const saved = { report_date: '2026-10-31', created_at: '2026-10-31T18:00:00Z' };

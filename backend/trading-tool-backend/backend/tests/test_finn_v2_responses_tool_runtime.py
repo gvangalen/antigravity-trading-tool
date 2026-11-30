@@ -16310,6 +16310,41 @@ def test_broad_coach_answer_does_not_attribute_an_unnamed_bot_decision():
     assert answer.rejection_details["gap"] == "bot_evidence_ambiguous"
 
 
+def test_closed_stock_buy_question_keeps_explicit_no_when_other_coach_sources_fail(monkeypatch):
+    from backend.services import finn_v2_run_service as run_module
+    from datetime import datetime, timezone
+
+    class Sunday(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            moment = cls(2026, 11, 29, 19, 0, tzinfo=timezone.utc)
+            return moment.astimezone(tz) if tz else moment
+
+    monkeypatch.setattr(run_module, "datetime", Sunday)
+    prepared = SimpleNamespace(locale="nl", response=SimpleNamespace(
+        text="Ik kan de gevraagde bot- en Paper-bronnen niet eenduidig verifiëren.",
+        uses_previous_response=False,
+        turn_contract={"coach_evidence_plan": {"topics": ["bot", "portfolio"]}},
+        tool_trace=({"result": {"results": [
+            {"scope": "read_market_snapshot", "status": "completed", "data": {
+                "symbol": "AAPL", "quote_currency": "USD", "price": 199.5,
+                "source_observed_at": "2026-11-27T20:00:00Z"}},
+            {"scope": "read_portfolio", "status": "unavailable"},
+        ]}},),
+    ))
+    result = _minimal_read_answer(
+        message="Kan ik AAPL nu kopen volgens mijn Paper-plan?", prepared=prepared,
+    )
+    assert result.status == "completed"
+    assert "koop AAPL/USD nu niet" in result.text
+    assert "gesloten" in result.text
+    assert "199" not in result.text
+    assert "order" not in result.text.lower()
+    assert run_module._closed_stock_buy_answer("Ik wil AAPL niet kopen", ()) is None
+    assert "do not buy AAPL" in run_module._closed_stock_buy_answer(
+        "Should I buy AAPL now?", (), "en")
+
+
 def test_open_position_question_reads_owner_portfolio_without_bot_page(monkeypatch):
     assert FinnResponsesFrontDoor._asks_about_open_position(
         "Welke open AAPL-positie heb ik naast mijn BTC/EUR-plan?"

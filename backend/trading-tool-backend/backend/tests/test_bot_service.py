@@ -38,6 +38,38 @@ def test_paper_exit_evidence_preserves_known_quote_and_utc_moments():
     assert _utc_iso(datetime(2026, 10, 30, 14, 45)) == "2026-10-30T14:45:00+00:00"
 
 
+def test_owner_paper_fills_filter_pair_and_fill_before_limit():
+    from backend.infrastructure.repositories.bot_repository import BotRepository
+
+    class Session:
+        async def execute(self, query, params):
+            sql = str(query)
+            assert "e.user_id=:user_id" in sql
+            assert "o.execution_environment='paper'" in sql
+            assert "e.status='filled'" in sql
+            assert "UPPER(tm.quote_currency)=:quote_currency" in sql
+            assert "tm.id=o.market_id" in sql
+            assert "fill_ledger.ts" in sql
+            assert "l.entry_type='execute'" in sql
+            assert "o.market_id=:market_id" in sql
+            assert "ORDER BY executed_at DESC" in sql
+            assert "o.execution_environment" in sql
+            assert sql.index("UPPER(tm.quote_currency)=:quote_currency") < sql.index("LIMIT :limit")
+            assert params == {"user_id": 7, "asset": "BTC", "quote_currency": "EUR",
+                              "bot_id": 9, "market_id": 42, "limit": 30}
+            class Result:
+                def mappings(self):
+                    return self
+                def all(self):
+                    return [{"execution_id": 81, "symbol": "BTC", "quote_currency": "EUR"}]
+            return Result()
+
+    rows = asyncio.run(BotRepository(Session()).get_owner_paper_fills(
+        7, asset="BTC", quote_currency="EUR", bot_id=9, market_id=42, limit=100,
+    ))
+    assert rows == [{"execution_id": 81, "symbol": "BTC", "quote_currency": "EUR"}]
+
+
 def test_paper_price_reads_saved_exact_market_only():
     now = datetime.now(timezone.utc)
     service = BotService(_FakeSession())
@@ -906,6 +938,72 @@ def test_pair_bound_paper_buy_checks_setup_before_quote_or_execution(route, monk
     assert repo.created_orders == 0
 
 
+@pytest.mark.parametrize("route", ["preview_manual_order", "create_manual_order"])
+def test_manual_paper_dca_buy_blocks_outside_saved_day_before_quote_or_execution(route, monkeypatch):
+    class PairRepo(_ManualOrderRepo):
+        async def get_bot_config(self, user_id, bot_id):
+            bot = await super().get_bot_config(user_id, bot_id)
+            bot.update(market_id=123, quote_currency="EUR", is_live=False,
+                       is_active=True, setup_id=42)
+            return bot
+
+        async def get_valuatable_exact_market_prices(self, market_ids):
+            raise AssertionError("no quote or order on an unscheduled day")
+
+    service = BotService(_FakeSession())
+    repo = PairRepo()
+    service.repository = repo
+
+    async def unscheduled(*_args, **_kwargs):
+        return {"allowed": False, "status": "dca_not_due",
+                "message": "Vandaag is geen geplande koopdag voor deze DCA-setup.",
+                "safe_next_step": "Wacht op de opgeslagen koopdag."}
+
+    monkeypatch.setattr(service, "_paper_manual_buy_match", unscheduled)
+    payload = BotManualOrderSchema(bot_id=9, symbol="BTC", side="buy", quantity=0.001,
+                                   price=50000, idempotency_key="dca-outside-day")
+    if route == "preview_manual_order":
+        result = asyncio.run(service.preview_manual_order(payload, user_id=7))
+        assert result["blocked"] is True
+        assert result["code"] == "PAPER_DCA_NOT_DUE"
+        assert "paper_preview_token" not in result
+    else:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(service.create_manual_order(payload, user_id=7))
+        assert exc.value.status_code == 409
+        assert exc.value.detail["code"] == "PAPER_DCA_NOT_DUE"
+    assert repo.created_orders == 0
+
+
+def test_manual_paper_dca_uses_saved_cadence_and_keeps_benchmark_trigger_flexible(monkeypatch):
+    from backend.infrastructure.repositories.setup_repository import SetupRepository
+    from backend.services import bot_service as bot_module
+
+    saved = {"id": 42, "symbol": "ETH", "market_id": 123, "setup_type": "dca",
+             "dca_frequency": "weekly", "dca_day": "1", "dca_trigger_mode": "calendar"}
+
+    async def get_setup(_repo, setup_id, owner):
+        assert (setup_id, owner) == (42, 7)
+        return saved
+
+    monkeypatch.setattr(SetupRepository, "get_setup_by_id", get_setup)
+    seen = []
+    monkeypatch.setattr(bot_module, "dca_due_on_date",
+                        lambda setup, day: seen.append((setup, day)) or setup.get("dca_trigger_mode") == "benchmark")
+    service = BotService(_FakeSession())
+    from unittest.mock import AsyncMock
+    service.repository.has_dca_period_buy = AsyncMock(return_value=False)
+    payload = BotManualOrderSchema(bot_id=9, symbol="ETH", side="buy", quantity=0.01,
+                                   price=2000, idempotency_key="eth-weekly")
+    bot = {"setup_id": 42, "market_id": 123, "is_live": False}
+    blocked = asyncio.run(service._paper_manual_buy_match(7, bot, payload))
+    assert blocked["status"] == "dca_not_due"
+    assert seen and seen[0][0] is saved
+    saved["dca_trigger_mode"] = "benchmark"
+    assert asyncio.run(service._paper_manual_buy_match(7, bot, payload))["allowed"] is True
+    assert len(seen) == 2
+
+
 def test_paper_partial_indicator_buy_requires_explicit_ack_and_matching_setup(monkeypatch):
     from backend.infrastructure.repositories.setup_repository import SetupRepository
     from backend.services.setup_market_match_service import SetupMarketMatchService
@@ -1587,8 +1685,11 @@ def test_replaying_a_paper_preview_does_not_book_a_second_fill(monkeypatch):
             return 123, self.created_orders == 1
 
         async def get_manual_order_by_idempotency_key(self, _user_id, _key):
+            if not self.created_orders:
+                return None
             return {"id": 123, "bot_id": 9, "symbol": "ETH", "side": "buy", "quantity": 0.9975,
-                    "limit_price": 100, "quote_amount_eur": 100, "status": "filled"}
+                    "limit_price": 100, "quote_amount_eur": 100, "status": "filled",
+                    "execution_environment": "paper"}
 
     service.repository = Repo()
     service.repository.create_bot_execution = AsyncMock(return_value=1)

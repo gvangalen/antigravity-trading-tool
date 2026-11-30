@@ -1940,6 +1940,26 @@ class FinnCoachFeedService:
                          AND p.user_id=:user_id
                          AND p.status IN ('draft','pending_confirmation')
                          AND p.expires_at > NOW()))
+                     OR (f.event_type='analysis_ready' AND EXISTS (
+                       SELECT 1 FROM setups current_setup
+                       WHERE current_setup.user_id=f.user_id AND current_setup.symbol=f.symbol
+                         AND current_setup.market_id IS NOT DISTINCT FROM
+                           CASE WHEN f.evidence->>'market_id' ~ '^[0-9]{1,12}$'
+                             THEN (f.evidence->>'market_id')::BIGINT END))
+                     OR (f.event_type='strategy_next_step' AND EXISTS (
+                       SELECT 1 FROM strategies current_strategy
+                       JOIN setups current_setup ON current_setup.id=current_strategy.setup_id
+                         AND current_setup.user_id=f.user_id
+                       WHERE current_strategy.user_id=f.user_id
+                         AND current_setup.id=CASE WHEN f.subject_id ~ '^[0-9]{1,12}$'
+                           THEN f.subject_id::BIGINT END))
+                     OR (f.event_type='paper_next_step' AND EXISTS (
+                       SELECT 1 FROM bot_configs current_bot
+                       JOIN strategies current_strategy ON current_strategy.id=current_bot.strategy_id
+                         AND current_strategy.user_id=f.user_id
+                       WHERE current_bot.user_id=f.user_id
+                         AND current_strategy.setup_id=CASE WHEN f.subject_id ~ '^[0-9]{1,12}$'
+                           THEN f.subject_id::BIGINT END))
                      THEN 'resolved' ELSE f.status END AS status,
                    f.evidence, f.source_observed_at, f.copy_json,
                    f.copy_source, f.expires_at, f.created_at, f.updated_at,
@@ -1985,6 +2005,26 @@ class FinnCoachFeedService:
                           ELSE f.created_at END) = CAST(:before_created_at AS TIMESTAMPTZ)
                        AND f.id < CAST(:before_id AS UUID)))
               AND (:history OR f.status IN ('unread','read'))
+              AND (:history OR f.event_type <> 'analysis_ready' OR NOT EXISTS (
+                SELECT 1 FROM setups current_setup
+                WHERE current_setup.user_id=f.user_id AND current_setup.symbol=f.symbol
+                  AND current_setup.market_id IS NOT DISTINCT FROM
+                    CASE WHEN f.evidence->>'market_id' ~ '^[0-9]{1,12}$'
+                      THEN (f.evidence->>'market_id')::BIGINT END))
+              AND (:history OR f.event_type <> 'strategy_next_step' OR NOT EXISTS (
+                SELECT 1 FROM strategies current_strategy
+                JOIN setups current_setup ON current_setup.id=current_strategy.setup_id
+                  AND current_setup.user_id=f.user_id
+                WHERE current_strategy.user_id=f.user_id
+                  AND current_setup.id=CASE WHEN f.subject_id ~ '^[0-9]{1,12}$'
+                    THEN f.subject_id::BIGINT END))
+              AND (:history OR f.event_type <> 'paper_next_step' OR NOT EXISTS (
+                SELECT 1 FROM bot_configs current_bot
+                JOIN strategies current_strategy ON current_strategy.id=current_bot.strategy_id
+                  AND current_strategy.user_id=f.user_id
+                WHERE current_bot.user_id=f.user_id
+                  AND current_strategy.setup_id=CASE WHEN f.subject_id ~ '^[0-9]{1,12}$'
+                    THEN f.subject_id::BIGINT END))
               AND (:history OR f.expires_at IS NULL OR f.expires_at > NOW())
               AND (:history OR f.event_type <> 'proposal_pending' OR EXISTS (
                     SELECT 1 FROM finn_v2_proposals p
@@ -2041,6 +2081,26 @@ class FinnCoachFeedService:
                          AND p.user_id=:user_id
                          AND p.status IN ('draft','pending_confirmation')
                          AND p.expires_at > NOW()))
+                     OR (f.event_type='analysis_ready' AND EXISTS (
+                       SELECT 1 FROM setups current_setup
+                       WHERE current_setup.user_id=f.user_id AND current_setup.symbol=f.symbol
+                         AND current_setup.market_id IS NOT DISTINCT FROM
+                           CASE WHEN f.evidence->>'market_id' ~ '^[0-9]{1,12}$'
+                             THEN (f.evidence->>'market_id')::BIGINT END))
+                     OR (f.event_type='strategy_next_step' AND EXISTS (
+                       SELECT 1 FROM strategies current_strategy
+                       JOIN setups current_setup ON current_setup.id=current_strategy.setup_id
+                         AND current_setup.user_id=f.user_id
+                       WHERE current_strategy.user_id=f.user_id
+                         AND current_setup.id=CASE WHEN f.subject_id ~ '^[0-9]{1,12}$'
+                           THEN f.subject_id::BIGINT END))
+                     OR (f.event_type='paper_next_step' AND EXISTS (
+                       SELECT 1 FROM bot_configs current_bot
+                       JOIN strategies current_strategy ON current_strategy.id=current_bot.strategy_id
+                         AND current_strategy.user_id=f.user_id
+                       WHERE current_bot.user_id=f.user_id
+                         AND current_strategy.setup_id=CASE WHEN f.subject_id ~ '^[0-9]{1,12}$'
+                           THEN f.subject_id::BIGINT END))
                      THEN 'resolved' ELSE f.status END AS status,
                    f.evidence, f.source_observed_at, f.copy_json,
                    f.copy_source, f.expires_at, f.created_at, f.updated_at,
@@ -2148,6 +2208,12 @@ class FinnCoachFeedService:
         row["locale"] = locale if locale in LOCALES else "nl"
         row["title"] = (copy.get(row["locale"]) or copy.get("nl") or {}).get("title", "")
         row["description"] = (copy.get(row["locale"]) or copy.get("nl") or {}).get("body", "")
+        if row.get("event_type") in {"analysis_ready", "strategy_next_step", "paper_next_step"} and row.get("status") == "resolved":
+            row["title"], row["description"] = {
+                "nl": ("Vervolgstap niet meer actueel", "Bekijk je huidige plan voordat je deze eerdere suggestie volgt."),
+                "en": ("Next step no longer current", "Check your current plan before following this earlier suggestion."),
+                "de": ("Nächster Schritt nicht mehr aktuell", "Prüfe deinen aktuellen Plan, bevor du diesem älteren Vorschlag folgst."),
+            }[row["locale"]]
         if row.get("event_type") == "proposal_pending" and row.get("status") == "resolved":
             # A cancelled, expired or completed proposal remains in history,
             # but its original invitation to confirm is no longer true.

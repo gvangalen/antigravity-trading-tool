@@ -360,10 +360,51 @@ class ReviewToolAdapter:
             if row.get("symbol") and row.get("quote_currency") and "/" not in str(row["symbol"]):
                 decision["pair"] = f'{row["symbol"]}/{row["quote_currency"]}'
             latest_decisions.append(decision)
+        paper_fills = []
+        if review_id is None and not selected_feed_decision and hasattr(self.repository, "get_owner_paper_fills"):
+            # Execution rows, unlike decisions, prove that a Paper order filled.
+            # Filter the owner and exact market before limiting the result.
+            requested = str(asset or "").upper()
+            requested_asset, _, requested_quote = requested.partition("/")
+            requested_bot = (selector or {}).get("bot_id")
+            requested_bot = requested_bot if type(requested_bot) is int and requested_bot > 0 else None
+            requested_market = (selector or {}).get("market_id")
+            requested_market = requested_market if type(requested_market) is int and requested_market > 0 else None
+            recent = await self.repository.get_owner_paper_fills(
+                user_id, asset=requested_asset or None,
+                quote_currency=requested_quote or None,
+                bot_id=requested_bot, market_id=requested_market, limit=30,
+            )
+            for fill in recent:
+                if (str(fill.get("execution_environment") or "").lower() != "paper"
+                        or str(fill.get("status") or "").lower() != "filled"
+                        or (requested_asset and str(fill.get("symbol") or "").upper().split("/", 1)[0]
+                            != requested_asset)
+                        or (requested_quote and str(fill.get("quote_currency") or "").upper()
+                            != requested_quote)
+                        or (requested_bot and fill.get("bot_id") != requested_bot)
+                        or (requested_market and fill.get("market_id") != requested_market)):
+                    continue
+                at = fill.get("executed_at")
+                paper_fills.append({
+                    "execution_id": fill.get("execution_id"),
+                    "bot_id": fill.get("bot_id"),
+                    "market_id": fill.get("market_id"),
+                    "bot_name": fill.get("bot_name"),
+                    "symbol": fill.get("symbol"),
+                    "pair": f"{fill['symbol']}/{fill['quote_currency']}"
+                    if fill.get("symbol") and fill.get("quote_currency") else None,
+                    "side": fill.get("side"),
+                    "filled_qty": fill.get("filled_qty"),
+                    "order_quote_amount_eur": fill.get("quote_amount_eur"),
+                    "executed_at": self._utc_instant(at).isoformat() if at else None,
+                    "source": fill.get("source"),
+                })
         if selector and selector.get("_latest_bot_decisions_only") and review_id is None and not selected_feed_decision:
             return {
                 "data": ReviewHistoryData(latest_bot_decisions=latest_decisions,
-                                          referenced_bot_decisions=referenced_bot_decisions),
+                                          referenced_bot_decisions=referenced_bot_decisions,
+                                          paper_fills=paper_fills),
                 "summary": {"title": "review_history", "kind": "latest_bot_decisions",
                             "asset": asset, "count": len(latest_decisions)},
                 "as_of": max(
@@ -563,6 +604,7 @@ class ReviewToolAdapter:
         return {
             "data": ReviewHistoryData(
                 items=[item for item in items if item],
+                paper_fills=paper_fills,
                 weekly_reflection=weekly_reflection,
                 latest_bot_decisions=latest_decisions,
                 referenced_bot_decisions=referenced_bot_decisions,

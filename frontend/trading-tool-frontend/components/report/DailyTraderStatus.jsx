@@ -2,6 +2,7 @@
 
 import { useTranslation } from '@/app/providers/I18nProvider';
 import { parseUtcMoment, reportMarketLabel, scoreSourceSnapshot } from '@/lib/report/reportSourceSnapshot.mjs';
+import { reportV2PositionQuantity } from '@/lib/report/reportV2Presentation.mjs';
 
 const LOCALES = { nl: 'nl-NL', en: 'en-GB', de: 'de-DE' };
 
@@ -89,7 +90,7 @@ export default function DailyTraderStatus({ report, status, loading, error, onRe
                   </a>
                 </div>
                 <div className="mt-2 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
-                  <p>{copy.position}: {bot.position_qty == null ? copy.unknown : `${Number(bot.position_qty).toLocaleString(LOCALES[locale] || LOCALES.nl)} ${bot.symbol}`}</p>
+                  <p>{copy.position}: {reportV2PositionQuantity(bot.position_qty == null ? NaN : Number(bot.position_qty), LOCALES[locale] || LOCALES.nl, copy.unknown)} {bot.symbol}</p>
                   <p>{copy.positionValue}: {amount(bot.position_value_eur, locale)}</p>
                   {bot.position_qty != null && bot.position_qty !== 0 && (
                     <>
