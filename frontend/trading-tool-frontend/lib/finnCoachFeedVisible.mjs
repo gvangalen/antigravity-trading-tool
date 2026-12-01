@@ -4,7 +4,9 @@ function activityTime(item) {
 }
 
 export function visibleCoachFeedItems(items) {
-  return [...items].sort((a, b) => activityTime(b) - activityTime(a) ||
+  return items.filter((item) => !(item.event_type === "proposal_pending" &&
+      item.status === "resolved"))
+    .sort((a, b) => activityTime(b) - activityTime(a) ||
       String(b.id).localeCompare(String(a.id)))
     .slice(0, 5);
 }
