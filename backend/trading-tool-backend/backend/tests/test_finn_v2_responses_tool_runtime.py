@@ -8226,6 +8226,14 @@ def test_plain_action_fields_do_not_need_rule_review():
         ["Maak een strategie voor Matrix Strategy Parent.", "Matrix Nieuwe Strategie", "Vaste uitvoering."],
         owner_setup_name="Matrix Strategy Parent", strategy_name="Matrix Nieuwe Strategie",
     )
+    assert _plain_strategy_guided_mode_transition(
+        ["Maak een strategie voor Matrix Strategy Parent."],
+        owner_setup_name="Matrix Strategy Parent", strategy_name="",
+    )
+    assert not _plain_strategy_guided_mode_transition(
+        ["Maak een strategie voor Matrix Strategy Parent, maar alleen bij RSI 30."],
+        owner_setup_name="Matrix Strategy Parent", strategy_name="",
+    )
     fixed_turns = [
         "Maak een strategie voor Matrix Strategy Parent.",
         "Matrix Nieuwe Strategie", "Vaste uitvoering.", "100 euro.",

@@ -77,7 +77,15 @@ class UserRepository:
                 addition = normalize_trader_context(preferences["trader_context"])
                 if not addition:
                     raise ValueError("profile_context_invalid")
-                combined = f"{prior}\n{addition}" if prior else addition
+                # A fresh confirmation of the same note is a new proposal,
+                # but it must not write the same user-authored line twice.
+                already_present = any(
+                    line.strip().casefold() == addition.casefold()
+                    for line in prior.splitlines()
+                )
+                combined = prior if already_present else (
+                    f"{prior}\n{addition}" if prior else addition
+                )
                 if len(combined) > 1000:
                     raise ValueError("profile_context_too_long")
                 preferences = {"trader_context": combined}

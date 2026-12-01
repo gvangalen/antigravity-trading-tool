@@ -808,3 +808,32 @@ def test_profile_repository_appends_under_owner_lock_without_truncating():
             commit=False, append_trader_context=True,
         ))
     assert user.ai_preferences["trader_context"] == "Paper alleen.\nmaximaal 5% per idee"
+
+
+def test_profile_repository_repeated_confirmed_note_is_idempotent_after_refresh():
+    user = SimpleNamespace(ai_preferences={
+        "trader_context": "Ik test alleen met Paper.\nik wil BTC en ETF's combineren voor rustige vermogensopbouw op lange termijn",
+        "risk_profiles": ["balanced"],
+    })
+
+    class _Session:
+        async def execute(self, statement):
+            assert statement._for_update_arg is not None
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: user))
+
+        async def flush(self):
+            pass
+
+    repository = UserRepository(_Session())
+    note = "ik wil BTC en ETF's combineren voor rustige vermogensopbouw op lange termijn"
+    before = dict(user.ai_preferences)
+    for _ in range(2):
+        asyncio.run(repository.update_ai_preferences(
+            390, {"trader_context": note}, commit=False, append_trader_context=True,
+        ))
+        assert user.ai_preferences == before
+    asyncio.run(repository.update_ai_preferences(
+        390, {"trader_context": "Ik wil maximaal 5% per idee riskeren."},
+        commit=False, append_trader_context=True,
+    ))
+    assert user.ai_preferences["trader_context"] == before["trader_context"] + "\nIk wil maximaal 5% per idee riskeren."

@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+Phase: `LIVE_QA_NOT_ACCEPTED_REPAIR_CANDIDATE`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
 laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
 één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
 `save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
@@ -71,9 +71,7 @@ actiematrix op de definitieve productcode slaagde **18/18** (artifact SHA-256
 `fe9c95aa72ebaee2d63478efa4595c1ad77f8860ea48fb58c4d4c765379682fa`),
 zonder productieverbinding, brokerorder of Live-call. Onafhankelijke QA- en
 Security-codebeoordelingen vonden geen blocker voor de profiel- en
-strategiegrenzen. De onafhankelijke ingelogde live hertest blijft open. De
-vorige live QA-uitkomst blijft van kracht totdat een nieuwe exacte SHA
-onafhankelijk groen is.
+strategiegrenzen. De toen nog open ingelogde hertest is hieronder vastgelegd.
 
 De herstelkandidaat [PR #1471](https://github.com/gvangalen/antigravity-trading-tool/pull/1471)
 is gemerged als `8352a4488d1b15d924ec6e715d948cdf36af819b`. De definitieve
@@ -82,10 +80,43 @@ en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/
 hadden ieder vijf geslaagde jobs; [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46746828628)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna exact die SHA met HTTP 200. Dit is
-Build-deploymentidentiteit, geen onafhankelijke acceptatie. Deze
-status-only commit verandert straks de publieke SHA opnieuw; QA krijgt pas
-na de laatste CI, Auto Deploy en publieke SHA-pariteit de definitieve SHA.
-De ingelogde profielhertest is nog niet uitgevoerd.
+Build-deploymentidentiteit, geen onafhankelijke acceptatie. De status-only
+wijziging [PR #1472](https://github.com/gvangalen/antigravity-trading-tool/pull/1472)
+is gemerged als `f8b0ff3912463580db063c6b261d9fa52e57bd8c`. De laatste
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46748920493)
+had vijf geslaagde jobs, [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46750458744)
+slaagde, en GitHub main plus beide publieke services meldden exact die SHA
+met HTTP 200.
+
+Onafhankelijke ingelogde QA op `f8b0ff3912463580db063c6b261d9fa52e57bd8c`
+gaf **NOT_ACCEPTED** voor de volledige onboarding-profielhertest. De lange
+BTC/ETF-zin eindigde in een schoon gesprek met een afzonderlijk bevestigbaar
+voorstel. Afwijzen behield de bestaande profieltekst. De expliciete
+profielnotitie behield na bevestiging en refresh de basistekst; de eerdere
+overschrijffout is dus hersteld. Een tweede, nieuw bevestigd voorstel met
+dezelfde notitie voegde de tekst echter nogmaals toe. De gemengde koopvraag
+gaf geen profielvoorstel of zichtbare orderactie. De QA-agent verwijderde de
+dubbele testnotitie. Een volledig nieuwe automatische onboardingopening,
+polling/SSE en backend-orderstatus zijn in dit bestaande account niet apart
+gemeten.
+
+De nieuwe herstelkandidaat maakt de bevestigde append onder de bestaande
+eigenaar-rijvergrendeling idempotent voor een exact al aanwezige profielregel;
+een andere notitie kan nog steeds worden toegevoegd. De kale, geverifieerde
+strategiestart wordt in de verplichte actiematrix niet langer afhankelijk van
+een wisselende modelmatige regelbeoordeling; extra voorwaarden blijven buiten
+deze begrensde route. De gerichte profieltests zijn **82/82** groen; de
+volledige backend-suite op de definitieve bron is **5919 passed, 7 skipped**.
+De wegwerp-worker-actiematrix slaagde **18/18** (artifact SHA-256
+`ac1f818a9cea6c185bfbfc605f9f3983638dcb46b8b37869418fae604cd02eff`),
+zonder productieverbinding, brokerorder of Live-call. Een aparte lokale
+PostgreSQL-proef met twee gelijktijdige append-opslagen liet precies één
+notitieregel achter en verwijderde het synthetische testaccount. De echte-
+provider selectorontwikkeling was **20/20** en de regressie **109/109**;
+provider-, schema-, timeout-, parse- en validatiefoutpercentages waren nul.
+Onafhankelijke QA- en Security-codebeoordelingen vonden geen blocker. CI,
+deploy, publieke SHA-pariteit en onafhankelijke ingelogde live hertest zijn
+voor deze kandidaat nog open.
 
 De vorige Paper Smart-DCA-kandidaat op publieke SHA
 `a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
