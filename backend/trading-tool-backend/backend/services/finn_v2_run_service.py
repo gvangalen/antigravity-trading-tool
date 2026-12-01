@@ -1899,10 +1899,12 @@ def _plain_strategy_guided_mode_transition(
     messages: list[str], *, owner_setup_name: str, strategy_name: str,
 ) -> bool:
     """Skip model rule review only for a bare start followed by fixed fields."""
-    if not 2 <= len(messages) <= 10:
+    if not 1 <= len(messages) <= 10:
         return False
     if not _plain_strategy_start_request(messages[0], owner_setup_name=owner_setup_name):
         return False
+    if len(messages) == 1:
+        return True
     if len(messages) == 2:
         return _plain_strategy_execution_mode_reply(messages[1])
     name = " ".join(str(strategy_name or "").strip().split())
