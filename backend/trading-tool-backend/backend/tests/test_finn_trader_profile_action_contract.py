@@ -36,8 +36,8 @@ def test_profile_proposal_is_a_confirmed_owner_scoped_action():
     assert profile_schema["additionalProperties"] is False
     assert "risk_profiles" in profile_schema["properties"]
     question = FinnV2OperationStateService.clarification_question("profile_fields", contract=contract).lower()
-    assert "naast je ingevulde keuzes" in question
-    assert "maximaal 5% per idee" in question
+    assert "portefeuille" in question
+    assert "één asset" in question
 
 
 @pytest.mark.parametrize("locale", ["nl", "en", "de"])
@@ -72,6 +72,8 @@ def test_onboarding_profile_intro_starts_a_guided_question_without_model_or_prop
     assert state["status"] == "collecting"
     assert state["missing_required_inputs"] == ["profile_fields"]
     assert result.response.tool_trace[0]["name"] == "verified_onboarding_profile_discovery"
+    assert "portefeuille" in result.response.text
+    assert "gespreid" in result.response.text
     assert "?" in result.response.text
 
 
@@ -92,7 +94,16 @@ def test_onboarding_discovery_survives_contract_projection_into_next_turn():
     assert state["onboarding_profile_discovery"] is True
 
 
-def test_onboarding_answer_prepares_only_user_authored_context(monkeypatch):
+@pytest.mark.parametrize("answer", [
+    "Ik wil niet meer dan vijf procent van mijn Paper-kas per idee inzetten.",
+    "Ik wil mijn portefeuille voor de lange termijn spreiden over Bitcoin, aandelen en ETF's.",
+    "Mijn doel is vermogensopbouw met 60% Bitcoin en 40% ETF's; ik ben beginner.",
+    "Alleen Bitcoin voorlopig.",
+    "BTC",
+    "BTC en ETF's",
+    "Lange termijn",
+])
+def test_onboarding_answer_prepares_only_user_authored_context(monkeypatch, answer):
     from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
     from backend.services.finn_v2_responses_loop import FinnResponsesLoop
 
@@ -100,7 +111,6 @@ def test_onboarding_answer_prepares_only_user_authored_context(monkeypatch):
         raise AssertionError("A pending onboarding answer must use the sealed guided draft")
 
     monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
-    answer = "Ik wil niet meer dan vijf procent van mijn Paper-kas per idee inzetten."
     result = asyncio.run(FinnResponsesFrontDoor(
         client=object(), session=object(), user_id=7, run_id="profile-answer",
     ).run(
@@ -166,12 +176,51 @@ def test_onboarding_guided_reply_accepts_a_preference_but_not_another_action():
     assert onboarding_profile_guided_reply("Ik wil maximaal vijf procent per idee inzetten.")
     assert onboarding_profile_guided_reply("Ik wil geen orders zonder mijn bevestiging.")
     assert onboarding_profile_guided_reply("Ik wil niet dat FINN een bot start zonder mijn bevestiging.")
+    assert onboarding_profile_guided_reply(
+        "Ik wil mijn portefeuille voor de lange termijn spreiden over Bitcoin, aandelen en ETF's."
+    )
+    assert onboarding_profile_guided_reply("Ik wil 60% Bitcoin en 40% ETF's in mijn portefeuille.")
+    assert onboarding_profile_guided_reply("Alleen Bitcoin")
+    assert onboarding_profile_guided_reply("Alleen BTC")
+    assert onboarding_profile_guided_reply("Alleen ETF’s")
+    assert onboarding_profile_guided_reply("BTC")
+    assert onboarding_profile_guided_reply("BTC en ETF's")
+    assert onboarding_profile_guided_reply("Een mix van crypto en aandelen")
+    assert onboarding_profile_guided_reply("Lange termijn")
+    assert onboarding_profile_guided_reply("Ik wil een gespreide portefeuille met Bitcoin en aandelen")
+    assert onboarding_profile_guided_reply("Ik wil gespreid over crypto en aandelen")
+    assert onboarding_profile_guided_reply("Ik wil rustig opbouwen en mijn portefeuille over BTC en ETF's spreiden.")
+    assert onboarding_profile_guided_reply("Ich möchte mein Portfolio auf Bitcoin und ETFs verteilen.")
+    assert onboarding_profile_guided_reply("Ik heb weinig ervaring met beleggen en wil voorzichtig beginnen.")
+    assert onboarding_profile_guided_reply("Ik ben beginner en wil maximaal 5% per idee inzetten.")
     for choice in (
         "rustig opbouwen", "conservatief", "maximaal 5% per idee",
         "build steadily", "at most 5% per idea", "ruhig aufbauen", "maximal 5% pro Idee",
     ):
         assert onboarding_profile_guided_reply(choice)
     assert not onboarding_profile_guided_reply("maximaal 500% per idee")
+    assert not onboarding_profile_guided_reply("Ik wil 120% Bitcoin in mijn portefeuille.")
+    assert not onboarding_profile_guided_reply("Ik wil nu 100 euro in BTC investeren voor mijn portefeuille.")
+    assert not onboarding_profile_guided_reply("Ik wil mijn portefeuille spreiden. Koop nu BTC.")
+    for action_or_current_state in (
+        "Ik wil mijn portefeuille liquideren.",
+        "Ik wil BTC weghalen uit mijn portefeuille.",
+        "Ik wil mijn assets omzetten naar BTC.",
+        "Ik wil mijn bot uitschakelen om mijn portefeuille te spreiden.",
+        "Ik wil mijn portefeuille in BTC investeren.",
+        "Ik wil mijn portefeuille vandaag met Bitcoin uitbreiden.",
+        "Verplaats 20% van mijn portefeuille naar Bitcoin.",
+        "Mijn portefeuille is nu 70% Bitcoin en 30% aandelen.",
+        "Ik wil 70% Bitcoin en 60% ETF's in mijn portefeuille.",
+        "Ik wil 60% Bitcoin en 40% ETF's aanschaffen.",
+        "Ik wil 60% Bitcoin en 40% ETF's aankopen.",
+        "Ik wil mijn portefeuille spreiden en vandaag 60% Bitcoin aanschaffen.",
+        "Ik wil 50% BTC en 50% ETF's in mijn portefeuille laten uitvoeren.",
+        "Alleen Bitcoin voorlopig. Ik wil mijn aandelen dumpen.",
+        "Ik wil mijn portefeuille spreiden over Bitcoin en ETF's. Voer dit nu uit.",
+        "Ik wil 60% Bitcoin en 40% ETF's. Regel dat nu.",
+    ):
+        assert not onboarding_profile_guided_reply(action_or_current_state)
     assert not onboarding_profile_guided_reply("maximaal -5% per idee")
     assert not onboarding_profile_guided_reply("Nee bedankt, geen aanvulling.")
     for separate_request in (
@@ -445,9 +494,9 @@ def test_profile_discovery_asks_for_user_choices_before_proposing():
 
 
 @pytest.mark.parametrize("message", [
-    "Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. Vraag welke persoonlijke voorkeur of grens je naast mijn ingevulde keuzes moet onthouden. Maak pas na mijn antwoord een voorstel dat ik kan bevestigen.",
-    "Update my trader profile. I have completed onboarding. Ask which personal preference or limit you should remember alongside my saved choices. Prepare a proposal only after I answer, and wait for my confirmation.",
-    "Aktualisiere mein Traderprofil. Ich habe das Onboarding abgeschlossen. Frage, welche persönliche Vorliebe oder Grenze du zusätzlich zu meinen gespeicherten Angaben beachten sollst. Erstelle erst nach meiner Antwort einen Vorschlag zur Bestätigung.",
+    "Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. Vraag wat ik met mijn portefeuille wil bereiken, of ik één asset of een mix voor ogen heb en welke achtergrond of grens belangrijk is. Stel één open vraag. Maak pas na mijn antwoord een profielvoorstel dat ik kan bevestigen.",
+    "Update my trader profile. I have completed onboarding. Ask what I want to achieve with my portfolio, whether I picture one asset or a mix, and which background or limit matters to me. Ask one open question. Prepare a profile proposal only after I answer, and wait for my confirmation.",
+    "Aktualisiere mein Traderprofil. Ich habe das Onboarding abgeschlossen. Frage, was ich mit meinem Portfolio erreichen möchte, ob ich eine Anlage oder eine Mischung plane und welcher Hintergrund oder welche Grenze mir wichtig ist. Stelle eine offene Frage. Erstelle erst nach meiner Antwort einen Profilvorschlag zur Bestätigung.",
 ])
 def test_onboarding_handoff_enters_confirmed_profile_contract(message):
     facts = FinnV2RequestPreprocessorService().preprocess(message=message)
@@ -458,9 +507,9 @@ def test_onboarding_handoff_enters_confirmed_profile_contract(message):
 
 
 @pytest.mark.parametrize("locale, expected", [
-    ("nl", "naast je ingevulde keuzes"),
-    ("en", "alongside the choices you already saved"),
-    ("de", "zusätzlich zu deinen gespeicherten Angaben"),
+    ("nl", "portefeuille"),
+    ("en", "portfolio"),
+    ("de", "Portfolio"),
 ])
 def test_onboarding_profile_contract_asks_for_only_extra_context(locale, expected):
     from backend.services.finn_v2_run_service import FinnV2RunService
@@ -555,6 +604,7 @@ def test_onboarding_profile_proposal_seals_append_intent_and_explains_it():
         "context_update_mode": "append",
     }
     assert "eerdere profieltekst blijft bewaard" in draft.direct_answer
+    assert "verandert geen posities, bot of order" in draft.proposal_candidate.impact_summary
 
 
 def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readback():

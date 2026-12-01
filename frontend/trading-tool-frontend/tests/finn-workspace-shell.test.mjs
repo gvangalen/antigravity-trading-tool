@@ -6,6 +6,7 @@ import { readFinnComposerDraft, writeFinnComposerDraft } from "../lib/finnCompos
 import {
   createFinnOnboardingProfileHandoff,
   consumeFinnOnboardingProfileHandoff,
+  finnOnboardingProfileQuestion,
   withFinnOnboardingProfileHandoff,
 } from "../lib/finnOnboardingProfileHandoff.mjs";
 
@@ -49,6 +50,15 @@ test("onboarding profile handoff is one-time and bound to the signed-in owner", 
   assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, "wrong"), false);
   assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, token), true);
   assert.equal(consumeFinnOnboardingProfileHandoff(storage, 42, token), false);
+});
+
+test("onboarding handoff asks FINN about portfolio intent before a confirmed profile proposal", () => {
+  for (const [locale, portfolioWord] of [["nl", "portefeuille"], ["en", "portfolio"], ["de", "Portfolio"]]) {
+    const prompt = finnOnboardingProfileQuestion(locale);
+    assert.ok(prompt.includes(portfolioWord));
+    assert.match(prompt, /mix|Mischung/);
+    assert.match(prompt, /confirm|bevestig|Bestätigung/);
+  }
 });
 
 test("a late shared session restore cannot replace the new onboarding conversation", () => {

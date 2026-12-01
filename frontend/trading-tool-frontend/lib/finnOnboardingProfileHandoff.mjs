@@ -26,10 +26,10 @@ export function withFinnOnboardingProfileHandoff(path, token) {
 export function finnOnboardingProfileQuestion(locale) {
   const language = String(locale || "nl").replace("_", "-").split("-", 1)[0].toLowerCase();
   if (language === "en") {
-    return "Update my trader profile. I have completed onboarding. Ask which personal preference or limit you should remember alongside my saved choices. Prepare a proposal only after I answer, and wait for my confirmation.";
+    return "Update my trader profile. I have completed onboarding. Ask what I want to achieve with my portfolio, whether I picture one asset or a mix, and which background or limit matters to me. Ask one open question. Prepare a profile proposal only after I answer, and wait for my confirmation.";
   }
   if (language === "de") {
-    return "Aktualisiere mein Traderprofil. Ich habe das Onboarding abgeschlossen. Frage, welche persönliche Vorliebe oder Grenze du zusätzlich zu meinen gespeicherten Angaben beachten sollst. Erstelle erst nach meiner Antwort einen Vorschlag zur Bestätigung.";
+    return "Aktualisiere mein Traderprofil. Ich habe das Onboarding abgeschlossen. Frage, was ich mit meinem Portfolio erreichen möchte, ob ich eine Anlage oder eine Mischung plane und welcher Hintergrund oder welche Grenze mir wichtig ist. Stelle eine offene Frage. Erstelle erst nach meiner Antwort einen Profilvorschlag zur Bestätigung.";
   }
-  return "Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. Vraag welke persoonlijke voorkeur of grens je naast mijn ingevulde keuzes moet onthouden. Maak pas na mijn antwoord een voorstel dat ik kan bevestigen.";
+  return "Werk mijn traderprofiel bij. Ik heb de onboarding afgerond. Vraag wat ik met mijn portefeuille wil bereiken, of ik één asset of een mix voor ogen heb en welke achtergrond of grens belangrijk is. Stel één open vraag. Maak pas na mijn antwoord een profielvoorstel dat ik kan bevestigen.";
 }
