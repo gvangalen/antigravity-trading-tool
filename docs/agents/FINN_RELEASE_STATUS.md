@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
-Phase: `BUILD_VALIDATED_PENDING_PR_CI`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+Phase: `LIVE_BUILD_VERIFIED_QA_COVERAGE_OPEN`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
 laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
 één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
 `save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
@@ -30,10 +30,25 @@ was **108/109** door een wisselende classificatie van de vage vraag
 herhaling waren **109/109** (artifact SHA-256
 `0c79339f8244852d34ebb1e54e8cf9db5509920c781865dbe627cfff2a37322b`).
 De disposable lokale Smart-DCA-, kalender-DCA- en migratieproeven slaagden
-afzonderlijk. PR-CI op producthead `8313d6a248900f00c2cc13e30b3f876c66418395`
-had vijf geslaagde jobs; deze statuswijziging krijgt een nieuwe PR-head en
-vereist opnieuw CI. Er is nog geen deployment of ingelogde live acceptatie
-voor deze kandidaat.
+afzonderlijk. De definitieve [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46708102401)
+had vijf geslaagde jobs. PR #1469 is gemerged als
+`2a3cd6dc2ae8a1bbf993615f578c70d195b63490`; de
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46709912449)
+had vijf geslaagde jobs en de
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46711581474)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact die SHA met HTTP 200; er was
+geen nieuwere deploy in uitvoering. Dit bewijst deploymentidentiteit.
+
+De eerste onafhankelijke QA-beoordeling op deze SHA was **NOT_ACCEPTED voor
+live acceptatie wegens ontbrekende testmogelijkheid**: de bestaande
+Paper Test-gebruiker is al onboarded en de protected QA-workflow heeft
+geen nieuwe-onboardingprofiel. Geen productfout is daarmee aangetoond.
+De gebruiker heeft eerder expliciet toegestaan dat de testagent een eigen
+testaccount aanmaakt. De bestaande QA-agent is daarom een afgebakende
+nieuwe-accountbrowserproef gevraagd; die uitkomst is nog open. Deze
+statusupdate creëert opnieuw een SHA en moet vóór die proef weer door
+main-CI, Auto Deploy en publieke SHA-pariteit worden gecontroleerd.
 
 De vorige Paper Smart-DCA-kandidaat op publieke SHA
 `a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
