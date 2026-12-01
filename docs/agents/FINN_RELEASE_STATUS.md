@@ -4,6 +4,46 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
+
+Phase: `BUILD_VALIDATED_PENDING_PR_CI`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
+één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
+`save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
+voorgesteld; opslag vereist afzonderlijke bevestiging. Deze wijziging stelt
+geen doelallocatie in en maakt geen positie, bot of order. Korte antwoorden
+zoals `BTC`, `BTC en ETF's` en `Lange termijn` worden herkend. Losse koop- en
+configuratieopdrachten worden niet als profieltekst overgenomen.
+
+De gerichte profieltests zijn **77/77** groen; de volledige lokale backendtest
+was **5913 passed, 7 skipped** vóór de laatste test-only `BTC`-regressie,
+die in de gerichte suite slaagde. Frontend typecheck, build, commandtests
+**124/124**, i18n **46/46**, voorsteltests **10/10**, lint en high-severity audit
+slaagden. Onafhankelijke QA- en Security-codebeoordeling vonden geen blocker.
+De lokale worker-actiematrix was na een eerste strategie-verduidelijkingsafwijking
+bij herhaling **18/18** groen, zonder brokerorder, Live-call of
+productieverbinding (artifact SHA-256
+`bfec17b158fc6201dfa4035b7f17c49540c5e50c676efa75557b7f6b09968fb9`).
+Echte-provider selectorontwikkeling was **20/20**; een eerste regressierun
+was **108/109** door een wisselende classificatie van de vage vraag
+“Maak mijn manier van handelen beter.”, een gerichte hertest en de volledige
+herhaling waren **109/109** (artifact SHA-256
+`0c79339f8244852d34ebb1e54e8cf9db5509920c781865dbe627cfff2a37322b`).
+De disposable lokale Smart-DCA-, kalender-DCA- en migratieproeven slaagden
+afzonderlijk. PR-CI op producthead `8313d6a248900f00c2cc13e30b3f876c66418395`
+had vijf geslaagde jobs; deze statuswijziging krijgt een nieuwe PR-head en
+vereist opnieuw CI. Er is nog geen deployment of ingelogde live acceptatie
+voor deze kandidaat.
+
+De vorige Paper Smart-DCA-kandidaat op publieke SHA
+`a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
+afgerond als **NOT_ACCEPTED wegens ongeteste kerngevallen**, zonder nieuw
+vastgesteld productdefect. De ingelogde browser liet een geplande ETH-koop
+afzonderlijk van uitgevoerde trades zien; preview/preflightconsistentie en
+blokkade van een tweede koop in dezelfde periode bleven ongetest. De oudere
+profiel-/feedacceptatie bleef eveneens open. Deze uitkomst wordt niet als
+groene productacceptatie voor de nieuwe kandidaat hergebruikt.
+
 ## Paper Smart DCA: voorstel versus uitgevoerde koop (1 december 2026)
 
 Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1462](https://github.com/gvangalen/antigravity-trading-tool/pull/1462)
