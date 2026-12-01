@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
-Phase: `LIVE_QA_NOT_ACCEPTED_REPAIR_CANDIDATE`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
 laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
 één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
 `save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
@@ -114,9 +114,18 @@ PostgreSQL-proef met twee gelijktijdige append-opslagen liet precies één
 notitieregel achter en verwijderde het synthetische testaccount. De echte-
 provider selectorontwikkeling was **20/20** en de regressie **109/109**;
 provider-, schema-, timeout-, parse- en validatiefoutpercentages waren nul.
-Onafhankelijke QA- en Security-codebeoordelingen vonden geen blocker. CI,
-deploy, publieke SHA-pariteit en onafhankelijke ingelogde live hertest zijn
-voor deze kandidaat nog open.
+Onafhankelijke QA- en Security-codebeoordelingen vonden geen blocker. De
+nieuwe herstelkandidaat [PR #1473](https://github.com/gvangalen/antigravity-trading-tool/pull/1473)
+is gemerged als `55ae6c1b7c1435f7d0351a724dec7b713e34bed4`. De
+definitieve [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46756415831)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46758093986)
+hadden ieder vijf geslaagde jobs; [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46759557970)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact die SHA met HTTP 200. Dit
+bewijst deploymentidentiteit, geen onafhankelijke acceptatie. Deze
+status-only commit verandert straks de publieke SHA opnieuw; QA krijgt na
+de laatste CI, Auto Deploy en publieke SHA-pariteit de definitieve SHA. De
+ingelogde hertest van de herhaalde bevestiging is nog open.
 
 De vorige Paper Smart-DCA-kandidaat op publieke SHA
 `a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
