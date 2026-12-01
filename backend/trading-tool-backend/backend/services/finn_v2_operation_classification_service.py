@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry, OperationContract
+from backend.domain.finn_trader_profile_action_contract import explicit_profile_note_addition
 from backend.services.finn_v2_request_preprocessor_service import (
     FinnV2PreprocessedRequest,
     FinnV2RequestPreprocessorService,
@@ -397,6 +398,13 @@ class FinnV2OperationClassificationService:
         entities = set(facts.explicit_entities).intersection({"setup", "strategy", "bot"})
         polarity = str(facts.action_polarity or "")
         normalized_message = str(message or "").casefold()
+        if (
+            facts.discourse_act == "operation_request"
+            and polarity in {"add", "update"}
+            and explicit_profile_note_addition(message)
+            and not entities
+        ):
+            return "save_trader_profile"
         if (
             facts.discourse_act == "operation_request"
             and polarity == "update"

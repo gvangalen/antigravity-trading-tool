@@ -151,6 +151,12 @@ class FinnV2OrchestratorService:
                 # Keep the server-started onboarding question attached to the
                 # sealed guided draft across the next conversation turn.
                 operation_state["onboarding_profile_discovery"] = True
+            profile_fields = operation_state["collected_inputs"].get("profile_fields")
+            if (operation_state["operation_id"] == "save_trader_profile"
+                    and guided_state.get("explicit_profile_note_addition") is True
+                    and isinstance(profile_fields, dict)
+                    and set(profile_fields) == {"trader_context"}):
+                operation_state["explicit_profile_note_addition"] = True
         reference_kind = str(execution_view.get("conversation_reference_kind") or "")
         lineage_state = dict(execution_view.get("lineage_state") or {})
         if reference_kind == "previous_verified_response":

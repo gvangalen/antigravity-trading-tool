@@ -1142,9 +1142,10 @@ class FinnV2ReasoningFallbackService:
             evidence_by_tool=evidence_by_tool,
         )
         if (contract.operation_id == "save_trader_profile"
-                and operation_state.get("onboarding_profile_discovery") is True):
-            # The onboarding question asks for an addition to saved context.
-            # Carry that intent through proposal review and execution.
+                and (operation_state.get("onboarding_profile_discovery") is True
+                     or operation_state.get("explicit_profile_note_addition") is True)):
+            # Additions to saved context keep their intent through proposal
+            # review and execution, including a later explicit note request.
             changes["context_update_mode"] = "append"
         evidence_refs = [item.evidence_id for item in context.evidence]
         display_target = requested_asset or target_id or contract.domain

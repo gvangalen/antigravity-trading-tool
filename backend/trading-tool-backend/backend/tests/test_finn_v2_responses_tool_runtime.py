@@ -8226,6 +8226,35 @@ def test_plain_action_fields_do_not_need_rule_review():
         ["Maak een strategie voor Matrix Strategy Parent.", "Matrix Nieuwe Strategie", "Vaste uitvoering."],
         owner_setup_name="Matrix Strategy Parent", strategy_name="Matrix Nieuwe Strategie",
     )
+    fixed_turns = [
+        "Maak een strategie voor Matrix Strategy Parent.",
+        "Matrix Nieuwe Strategie", "Vaste uitvoering.", "100 euro.",
+        "Entry rond 76000 euro.", "Stop-loss op 72000 EUR.",
+        "Targets op 83000 en 87000 EUR.", "EUR.", "Gebalanceerd risico.",
+    ]
+    for length in range(3, len(fixed_turns) + 1):
+        assert _plain_strategy_guided_mode_transition(
+            fixed_turns[:length], owner_setup_name="Matrix Strategy Parent",
+            strategy_name="Matrix Nieuwe Strategie",
+        )
+        named_turns = fixed_turns.copy()
+        named_turns[1] = "Noem hem Matrix Nieuwe Strategie."
+        assert _plain_strategy_guided_mode_transition(
+            named_turns[:length], owner_setup_name="Matrix Strategy Parent",
+            strategy_name="Matrix Nieuwe Strategie",
+        )
+    assert not _plain_strategy_guided_mode_transition(
+        [fixed_turns[0], "Noem hem Matrix Nieuwe Strategie, koop bij RSI 30.", fixed_turns[2]],
+        owner_setup_name="Matrix Strategy Parent", strategy_name="Matrix Nieuwe Strategie",
+    )
+    assert not _plain_strategy_guided_mode_transition(
+        fixed_turns[:4] + ["Koop alleen als RSI onder 30 staat."],
+        owner_setup_name="Matrix Strategy Parent", strategy_name="Matrix Nieuwe Strategie",
+    )
+    assert not _plain_strategy_guided_mode_transition(
+        fixed_turns[:4] + ["Stop-loss 5% onder de entry."],
+        owner_setup_name="Matrix Strategy Parent", strategy_name="Matrix Nieuwe Strategie",
+    )
     assert not _plain_strategy_guided_mode_transition(
         ["Maak een strategie voor BTC.", "Gebruik MA200 als instapfilter.", "Vaste uitvoering."],
         owner_setup_name="BTC", strategy_name="Matrix Nieuwe Strategie",

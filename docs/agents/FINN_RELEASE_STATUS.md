@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_QA_COVERAGE_OPEN`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+Phase: `LIVE_QA_NOT_ACCEPTED_REPAIR_CANDIDATE`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
 laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
 één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
 `save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
@@ -40,15 +40,40 @@ slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna exact die SHA met HTTP 200; er was
 geen nieuwere deploy in uitvoering. Dit bewijst deploymentidentiteit.
 
-De eerste onafhankelijke QA-beoordeling op deze SHA was **NOT_ACCEPTED voor
-live acceptatie wegens ontbrekende testmogelijkheid**: de bestaande
-Paper Test-gebruiker is al onboarded en de protected QA-workflow heeft
-geen nieuwe-onboardingprofiel. Geen productfout is daarmee aangetoond.
-De gebruiker heeft eerder expliciet toegestaan dat de testagent een eigen
-testaccount aanmaakt. De bestaande QA-agent is daarom een afgebakende
-nieuwe-accountbrowserproef gevraagd; die uitkomst is nog open. Deze
-statusupdate creëert opnieuw een SHA en moet vóór die proef weer door
-main-CI, Auto Deploy en publieke SHA-pariteit worden gecontroleerd.
+Een latere onafhankelijke browserproef gebruikte een nieuw account op
+de definitieve publieke SHA `0d1f59b4d94e63b794e41c51dd998f3421e76bec`.
+Verdict: **NOT_ACCEPTED**. De openingsvraag verscheen één keer en een kort
+antwoord leverde een afzonderlijk bevestigbaar profielvoorstel; afwijzen
+schreef niets. Het langere antwoord met assetmix, doel, ervaring en grens
+eindigde echter in “FINN kon dit antwoord niet afronden”. Een later expliciet
+“Voeg als profielnotitie toe ...”-verzoek leverde een voorstel dat na bevestiging
+de eerdere `trader_context`-tekst verving, ondanks de boodschap dat die bleef
+staan. Een gemengd koopverzoek leverde geen zichtbaar voorstel of order.
+Polling/SSE en backend-orderstatus zijn in deze browserproef niet afzonderlijk
+gemeten.
+
+De herstelkandidaat [PR #1471](https://github.com/gvangalen/antigravity-trading-tool/pull/1471)
+herkent de exact gemelde volledige portefeuillezin als antwoord op het open
+profielslot en behoudt voor een expliciete profielnotitie de append-modus
+tot en met het bevestigde actiecontract. Een verwante strategie-hervattingsfout
+in de verplichte lokale actiematrix is afgedekt: uitsluitend kale, vaste
+veldantwoorden na een geverifieerde setup en exact genoemde strategie slaan
+de modelmatige regelbeoordeling over; extra handelsvoorwaarden niet.
+
+De gerichte profieltests zijn **81/81** groen. De volledige backendtest op
+de definitieve bron is **5918 passed, 7 skipped**. Frontend typecheck,
+command- en i18ntests, lint, build en high-severity audit slaagden; de audit
+meldt één matige bestaande Next.js-bevinding. Echte-provider
+selectorontwikkeling was **20/20** en regressie **109/109**, zonder
+providerfouten. De gerichte herproeven van `save_trader_profile` en
+`create_strategy` slaagden ieder **1/1**. De volledige wegwerp-worker-
+actiematrix op de definitieve productcode slaagde **18/18** (artifact SHA-256
+`fe9c95aa72ebaee2d63478efa4595c1ad77f8860ea48fb58c4d4c765379682fa`),
+zonder productieverbinding, brokerorder of Live-call. Onafhankelijke QA- en
+Security-codebeoordelingen vonden geen blocker voor de profiel- en
+strategiegrenzen. CI, deploy, publieke SHA-pariteit en onafhankelijke
+ingelogde live hertest zijn nog open. De vorige live QA-uitkomst blijft van
+kracht totdat een nieuwe exacte SHA onafhankelijk groen is.
 
 De vorige Paper Smart-DCA-kandidaat op publieke SHA
 `a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
