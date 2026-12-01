@@ -992,7 +992,7 @@ def test_manual_paper_dca_uses_saved_cadence_and_keeps_benchmark_trigger_flexibl
                         lambda setup, day: seen.append((setup, day)) or setup.get("dca_trigger_mode") == "benchmark")
     service = BotService(_FakeSession())
     from unittest.mock import AsyncMock
-    service.repository.has_dca_period_buy = AsyncMock(return_value=False)
+    service.repository.get_dca_period_buy = AsyncMock(return_value=None)
     payload = BotManualOrderSchema(bot_id=9, symbol="ETH", side="buy", quantity=0.01,
                                    price=2000, idempotency_key="eth-weekly")
     bot = {"setup_id": 42, "market_id": 123, "is_live": False}

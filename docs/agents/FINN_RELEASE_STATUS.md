@@ -4,6 +4,29 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## Paper Smart DCA: voorstel versus uitgevoerde koop (1 december 2026)
+
+Phase: `BUILD_VALIDATED_AWAITING_PRIOR_QA_AND_PR_CI`. [PR #1462](https://github.com/gvangalen/antigravity-trading-tool/pull/1462)
+maakt de bestaande periodetoets van een handmatige Paper DCA-koop
+statusbewust. Een gereserveerde periode met een `ready` of `pending` order
+wordt als voorstel of wachtende order uitgelegd; alleen `filled` of `partial`
+wordt als uitgevoerde koop benoemd. Bij verwerking of onzekere status meldt
+de preview dat uitvoering nog niet is bevestigd. De periodetoets blijft
+eigenaar- en botgebonden en een tweede koop blijft geblokkeerd. Preview en
+preflight geven dezelfde orderstatus terug; preflight gebruikt een specifieke
+DCA-foutcode. Er is geen Paper- of Live-order geplaatst voor deze Build-proef.
+
+Na rebase op `58842390343346617b67c493f4ee598917148f43` slaagden de
+gerichte backendregressies **210/210** en de volledige lokale backend-suite
+**5908 passed, 7 skipped**, 47 waarschuwingen. Deze reparatie verandert geen
+FINN-actiecontract, providerroute of frontendcode; de lokale FINN-actiematrix
+en providerselector zijn daarom voor deze kandidaat niet van toepassing.
+De [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46642594130)
+op de eerdere rebase had vijf geslaagde jobs; deze definitieve rebase op de
+profiel-feedstatus wacht een nieuwe PR-CI. De vorige FINN-kandidaat wacht nog
+onafhankelijke QA. Main-CI, Auto Deploy en publieke SHA-controle voor deze
+DCA-reparatie zijn nog open.
+
 ## FINN 3.0: profielvervolg en compacte feed (1 december 2026)
 
 Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. De handmatige profielchatketen is in de

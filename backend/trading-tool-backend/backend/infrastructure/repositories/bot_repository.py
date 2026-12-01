@@ -1012,14 +1012,15 @@ class BotRepository:
         })
         return [dict(r._mapping) for r in result.fetchall()]
 
-    async def has_dca_period_buy(self, user_id: int, bot_id: int,
-                                 period_start: date, period_end: date) -> bool:
-        """A manual and an automatic Paper buy share one saved DCA period.
+    async def get_dca_period_buy(self, user_id: int, bot_id: int,
+                                 period_start: date, period_end: date) -> dict | None:
+        """Return the order reserving a saved DCA period, including its state.
 
         The caller holds the bot_configs row lock when confirming a purchase.
         """
         result = await self.session.execute(text("""
-            SELECT 1 FROM bot_orders o
+            SELECT o.id AS order_id, o.status, o.decision_id
+            FROM bot_orders o
             WHERE o.user_id=:user_id AND o.bot_id=:bot_id
               AND o.execution_environment='paper' AND o.side='buy'
               AND o.status IN ('ready', 'pending', 'sending', 'sent',
@@ -1032,10 +1033,20 @@ class BotRepository:
                     THEN (o.created_at AT TIME ZONE 'Europe/Amsterdam')::date
                     ELSE (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Amsterdam')::date
                    END) < :period_end
+            ORDER BY CASE
+              WHEN o.status IN ('filled', 'partial') THEN 0
+              WHEN o.status IN ('sending', 'sent', 'unknown_exchange_state') THEN 1
+              ELSE 2 END, o.created_at DESC, o.id DESC
             LIMIT 1
         """), {"user_id": user_id, "bot_id": bot_id,
                "period_start": period_start, "period_end": period_end})
-        return result.first() is not None
+        row = result.first()
+        return dict(row._mapping) if row is not None else None
+
+    async def has_dca_period_buy(self, user_id: int, bot_id: int,
+                                 period_start: date, period_end: date) -> bool:
+        """Whether a Paper order already reserves this DCA period."""
+        return (await self.get_dca_period_buy(user_id, bot_id, period_start, period_end)) is not None
 
     async def get_owner_paper_fills(self, user_id: int, *, asset: str | None = None,
                                     quote_currency: str | None = None,
