@@ -1898,19 +1898,38 @@ def _plain_strategy_start_request(message: str, *, owner_setup_name: str) -> boo
 def _plain_strategy_guided_mode_transition(
     messages: list[str], *, owner_setup_name: str, strategy_name: str,
 ) -> bool:
-    """Only a fully typed bare start, optional exact name, and mode may skip review."""
-    if len(messages) not in {2, 3}:
+    """Skip model rule review only for a bare start followed by fixed fields."""
+    if not 2 <= len(messages) <= 10:
         return False
     if not _plain_strategy_start_request(messages[0], owner_setup_name=owner_setup_name):
         return False
-    if not _plain_strategy_execution_mode_reply(messages[-1]):
+    if len(messages) == 2:
+        return _plain_strategy_execution_mode_reply(messages[1])
+    name = " ".join(str(strategy_name or "").strip().split())
+    given_name = " ".join(str(messages[1] or "").strip().split()).rstrip(".")
+    named_reply = re.fullmatch(r"noem\s+(?:hem|haar|die|deze)\s+(.+)", given_name, re.I)
+    if named_reply:
+        given_name = named_reply.group(1).strip()
+    if not name or given_name.casefold() != name.casefold():
         return False
-    if len(messages) == 3:
-        name = " ".join(str(strategy_name or "").strip().split())
-        middle = " ".join(str(messages[1] or "").strip().split()).rstrip(".")
-        if not name or middle.casefold() != name.casefold():
-            return False
-    return True
+    if not _plain_strategy_execution_mode_reply(messages[2]):
+        return False
+    number = r"\d[\d.,]*"
+    currency = r"(?:euro|EUR|USD|USDT)"
+    fixed_replies = (
+        rf"{number}\s*{currency}",
+        rf"(?:entry|instap(?:prijs)?)\s*(?:rond|op|van|is)?\s*{number}\s*{currency}",
+        rf"(?:stop[- ]?loss|stop)\s*(?:op|van|is)?\s*{number}\s*{currency}",
+        rf"(?:targets?|doelen?)\s*(?:op|van|zijn)?\s*{number}"
+        rf"(?:\s*(?:,|en|and)\s*{number})*\s*{currency}",
+        currency,
+        r"(?:laag|gematigd|gebalanceerd|hoog|low|balanced|high)\s+(?:risico|risk)",
+    )
+    return all(
+        any(re.fullmatch(rf"\s*{pattern}\s*[.!]?\s*", reply, re.I)
+            for pattern in fixed_replies)
+        for reply in messages[3:]
+    )
 
 
 def _simple_coach_experiment_enabled() -> bool:

@@ -52,19 +52,28 @@ staan. Een gemengd koopverzoek leverde geen zichtbaar voorstel of order.
 Polling/SSE en backend-orderstatus zijn in deze browserproef niet afzonderlijk
 gemeten.
 
-De herstelkandidaat herkent de exact gemelde volledige portefeuillezin als
-antwoord op het open profielslot en behoudt voor een expliciete profielnotitie
-de append-modus tot en met het bevestigde actiecontract. De gerichte
-profieltests zijn **81/81** groen. Onafhankelijke QA- en Security-
-herbeoordeling van de reparatie vonden geen codeblocker. De volledige
-backendtest wordt op de definitieve reparatiebron herhaald. Frontend
-typecheck, command- en i18ntests, lint, build en
-high-severity audit slaagden; de audit meldt één matige bestaande Next.js-
-bevinding. De geïsoleerde workeractie `save_trader_profile` slaagde **1/1**
-vóór de laatste routerings- en projectieaanscherping en wordt herhaald.
-Volledige actiematrix, echte-provider checks, CI, deploy en onafhankelijke
-live hertest zijn voor deze kandidaat nog open. De vorige live QA-uitkomst
-blijft van kracht totdat een nieuwe exacte SHA onafhankelijk groen is.
+De herstelkandidaat [PR #1471](https://github.com/gvangalen/antigravity-trading-tool/pull/1471)
+herkent de exact gemelde volledige portefeuillezin als antwoord op het open
+profielslot en behoudt voor een expliciete profielnotitie de append-modus
+tot en met het bevestigde actiecontract. Een verwante strategie-hervattingsfout
+in de verplichte lokale actiematrix is afgedekt: uitsluitend kale, vaste
+veldantwoorden na een geverifieerde setup en exact genoemde strategie slaan
+de modelmatige regelbeoordeling over; extra handelsvoorwaarden niet.
+
+De gerichte profieltests zijn **81/81** groen. De volledige backendtest op
+de definitieve bron is **5918 passed, 7 skipped**. Frontend typecheck,
+command- en i18ntests, lint, build en high-severity audit slaagden; de audit
+meldt één matige bestaande Next.js-bevinding. Echte-provider
+selectorontwikkeling was **20/20** en regressie **109/109**, zonder
+providerfouten. De gerichte herproeven van `save_trader_profile` en
+`create_strategy` slaagden ieder **1/1**. De volledige wegwerp-worker-
+actiematrix op de definitieve productcode slaagde **18/18** (artifact SHA-256
+`fe9c95aa72ebaee2d63478efa4595c1ad77f8860ea48fb58c4d4c765379682fa`),
+zonder productieverbinding, brokerorder of Live-call. Onafhankelijke QA- en
+Security-codebeoordelingen vonden geen blocker voor de profiel- en
+strategiegrenzen. CI, deploy, publieke SHA-pariteit en onafhankelijke
+ingelogde live hertest zijn nog open. De vorige live QA-uitkomst blijft van
+kracht totdat een nieuwe exacte SHA onafhankelijk groen is.
 
 De vorige Paper Smart-DCA-kandidaat op publieke SHA
 `a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
