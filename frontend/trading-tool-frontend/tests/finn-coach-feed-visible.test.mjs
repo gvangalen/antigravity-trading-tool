@@ -47,6 +47,21 @@ test("read and handled notifications follow the same timeline as all updates", (
   assert.deepEqual(visibleCoachFeedItems(rows).map((row) => row.id), ["read", "handled", "new"]);
 });
 
+test("the compact feed omits a completed proposal but keeps other recent updates", () => {
+  const rows = [
+    item("saved-profile", "2026-12-01T06:23:00Z", {
+      event_type: "proposal_pending", status: "resolved",
+    }),
+    item("pending-plan", "2026-12-01T06:20:00Z", {
+      event_type: "proposal_pending", status: "unread",
+    }),
+    item("report", "2026-12-01T05:33:00Z", { event_type: "daily_report_ready" }),
+  ];
+  assert.deepEqual(visibleCoachFeedItems(rows).map((row) => row.id),
+    ["pending-plan", "report"]);
+  assert.equal(rows.length, 3);
+});
+
 test("the compact feed follows the expanded timeline rather than old unread reports", () => {
   const rows = [
     item("old-report-1", "2026-11-22T21:10:00Z", { event_type: "daily_report_ready" }),

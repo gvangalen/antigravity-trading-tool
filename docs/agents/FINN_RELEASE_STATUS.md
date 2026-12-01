@@ -4,6 +4,42 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: profielvervolg en compacte feed (1 december 2026)
+
+Phase: `BUILD_VALIDATED_PENDING_CI`. De handmatige profielchatketen is in de
+ingelogde Paper Test BTC AAPL-browser op publieke SHA `58842390343346617b67c493f4ee598917148f43`
+door Build getest. De eerste vraag bood drie concrete keuzes, de aanvulling
+`Maximaal 5% per idee.` vereiste afzonderlijke bevestiging, en na refresh
+stonden de oorspronkelijke 353 tekens plus de nieuwe zin in het profiel zonder
+verlies van gestructureerde voorkeuren. `Kies mijn aanpak` gaf een gerichte
+vervolgvraag; `Niets extra.` annuleerde zonder voorstel. De testaanvulling is
+vervolgens via de profiel-editor verwijderd en de oorspronkelijke tekst na
+refresh gecontroleerd. De bestaande QA-agent beoordeelde deze waarnemingen,
+maar kon de aan de hoofdchat gebonden Codex-browsertab niet zelf bedienen;
+dit is dus geen onafhankelijke browseracceptatie.
+
+Tijdens die proef toonde de compacte feed na geslaagde profielopslag een
+historische, als `resolved` gemarkeerde voorstelkaart met de tekst `Voorstel
+niet meer actief`. De oorzaak: de feed vraagt voor compact en uitgebreid
+dezelfde geschiedenis op; de compacte zichtbaarheid filterde afgesloten
+voorstellen niet uit. De nieuwe kandidaat `codex/onboarding-feed-finalize-20261201`
+verbergt alleen `proposal_pending` met status `resolved` in het compacte blok;
+`Alle updates` blijft de historische kaart tonen. De gerichte frontendtest is
+6/6 groen, commandtests 123/123, i18n-tests 46/46, voorsteltests 10/10;
+typecheck, productiebuild, i18n-lint en high-severity audit slaagden.
+De frontend-only wijziging raakt geen actiecontract of backend-runtime; de
+backend/provider-/worker-evidence van de vorige paragraaf blijft voor de
+ongewijzigde code van toepassing. Onafhankelijke read-only QA-codebeoordeling
+vond geen blocker. CI, deploy en browsercontrole van de nieuwe feedweergave
+moeten nog plaatsvinden.
+
+De automatische eenmalige profielchat direct na afronding van een **nieuwe**
+onboarding is nog niet live beproefd: het toegankelijke Paper Test-account
+was al onboarded. De browserproef hierboven bewijst de handmatige chatroute,
+niet de automatische handoff. Er bestaat nog geen beschermde runner voor een
+nieuwe onboardingidentiteit; dit blijft `UNTESTED` tot een veilige verse
+testidentiteit en toegestane lifecycle beschikbaar zijn.
+
 ## FINN 3.0: profielkeuze na onboarding (30 november 2026)
 
 Phase: `READY_FOR_INDEPENDENT_QA_AFTER_FINAL_SHA_PARITY`. Onafhankelijke ingelogde QA op
