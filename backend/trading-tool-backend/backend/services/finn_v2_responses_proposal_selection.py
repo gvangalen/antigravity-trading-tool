@@ -11,6 +11,7 @@ from backend.services.asset_catalog_service import (
 )
 from backend.services.finn_v2_request_analysis_service import FinnV2RequestAnalysisService
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
+from backend.domain.finn_trader_profile_action_contract import explicit_profile_note_addition
 from backend.domain.finn_v2_setup_input_catalog import FinnV2SetupInputCatalog
 from backend.schemas.finn_v2_orchestrator_schema import RequestAnalysisResult, RequestPlan
 from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService
@@ -89,6 +90,8 @@ def onboarding_portfolio_context_answer(message: str) -> bool:
         rf"(?:ik wil )?(?:een )?mix van {asset_list}(?: in mijn portefeuille)?",
         rf"ik wil {allocations}(?: in mijn portefeuille)?",
         rf"ik wil rustig opbouwen en mijn portefeuille over {asset_list} spreiden",
+        rf"{asset_list}\. ik wil rustig vermogen opbouwen voor de lange termijn "
+        rf"en ben (?:beginner|ervaren|gevorderd); houd het risico (?:beperkt|laag)",
         rf"ich möchte mein portfolio auf {asset_list} verteilen",
         rf"i want to (?:diversify|spread) my portfolio across {asset_list}",
         rf"mijn doel is (?:vermogensopbouw|vermogen opbouwen|sparen voor mijn pensioen)"
@@ -183,6 +186,10 @@ class FinnResponsesProposalSelection:
         if contract.mode not in {"CREATE_PROPOSAL", "ACTION_PROPOSAL"}:
             raise ValueError("proposal_operation_not_write_contract")
         inputs = dict(call.inputs)
+        explicit_profile_note = (
+            explicit_profile_note_addition(message)
+            if contract.operation_id == "save_trader_profile" else None
+        )
         is_onboarding_profile_intro = (
             contract.operation_id == "save_trader_profile"
             and onboarding_profile_intro(message)
@@ -206,6 +213,8 @@ class FinnResponsesProposalSelection:
                 onboarding_profile_model_answer(answer)
                 and not onboarding_profile_declined(answer)
             ) else {}
+        elif explicit_profile_note:
+            inputs["profile_fields"] = {"trader_context": explicit_profile_note}
         if contract.operation_id in {"update_setup", "update_strategy", "update_bot"}:
             from backend.services.setup_service import SetupService
             from backend.services.strategy_service import StrategyService
@@ -604,6 +613,8 @@ class FinnResponsesProposalSelection:
         operation_state = state.dict()
         if is_onboarding_profile_intro or onboarding_profile_answer:
             operation_state["onboarding_profile_discovery"] = True
+        if explicit_profile_note:
+            operation_state["explicit_profile_note_addition"] = True
         if awaiting_instrument and not replacement_asset and "symbol" in state.missing_required_inputs:
             # Ask for the new ticker before any remaining setup fields. The
             # old asset was explicitly withdrawn, so asking for type first

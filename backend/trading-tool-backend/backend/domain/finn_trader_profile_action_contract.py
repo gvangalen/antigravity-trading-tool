@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from backend.services.trader_profile_service import (
@@ -19,6 +20,24 @@ PROFILE_FIELD_OPTIONS = {
     "primary_timeframes": TIMEFRAME_VALUES,
     "behavior_flags": BEHAVIOR_FLAG_VALUES,
 }
+
+
+def explicit_profile_note_addition(message: str) -> str | None:
+    """Extract one bounded profile note without absorbing a second action."""
+    text = str(message or "").strip()
+    match = re.fullmatch(
+        r"voeg als profielnotitie toe dat (?P<note>[^.?!]{1,800})\.?(?:\s+"
+        r"toon eerst een voorstel en wijzig verder niets\.?)?",
+        text, re.I,
+    )
+    if not match:
+        return None
+    note = match.group("note").strip()
+    asset = r"(?:btc|bitcoin|crypto|aandelen|etf(?:'s|s)?)"
+    safe_note = rf"ik {asset}(?: en {asset})* wil combineren voor (?:rustige )?vermogensopbouw op lange termijn"
+    if not re.fullmatch(safe_note, note, re.I):
+        return None
+    return note or None
 
 
 def validate_profile_fields(fields: dict[str, Any]) -> dict[str, Any]:

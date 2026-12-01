@@ -4,13 +4,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.domain.finn_trader_profile_action_contract import validate_profile_fields
+from backend.domain.finn_trader_profile_action_contract import (
+    explicit_profile_note_addition, validate_profile_fields,
+)
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
 from backend.services.finn_v2_action_adapter_registry import FinnV2ActionAdapterRegistry
 from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
 from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
+from backend.services.finn_v2_responses_proposal_selection import onboarding_profile_guided_reply
 from backend.schemas.finn_v2_proposal_schema import TraderProfileChange
 from backend.schemas.finn_v2_reasoning_schema import ProposalCandidate
 from backend.schemas.finn_v2_reasoning_context_schema import ReasoningContextPackage, ReasoningPolicyContext
@@ -337,6 +340,7 @@ def test_model_misrouted_action_cannot_fill_onboarding_profile_slot(message):
     "Ik wil rustig vermogen opbouwen voor mijn pensioen.",
     "Mijn voorkeur is lage risico en lange termijn.",
     "I prefer slow growth with limited risk.",
+    "BTC en ETF's. Ik wil rustig vermogen opbouwen voor de lange termijn en ben beginner; houd het risico beperkt.",
 ])
 def test_model_selected_natural_profile_answer_remains_supported(message):
     from backend.services.finn_v2_responses_proposal_selection import FinnResponsesProposalSelection
@@ -605,6 +609,75 @@ def test_onboarding_profile_proposal_seals_append_intent_and_explains_it():
     }
     assert "eerdere profieltekst blijft bewaard" in draft.direct_answer
     assert "verandert geen posities, bot of order" in draft.proposal_candidate.impact_summary
+
+
+def test_full_portfolio_goal_answer_stays_in_onboarding_profile_draft():
+    answer = "BTC en ETF's. Ik wil rustig vermogen opbouwen voor de lange termijn en ben beginner; houd het risico beperkt."
+    assert onboarding_profile_guided_reply(answer)
+    assert not onboarding_profile_guided_reply(answer + " Koop nu BTC.")
+
+
+def test_explicit_profile_note_addition_uses_append_mode_after_onboarding():
+    message = (
+        "Voeg als profielnotitie toe dat ik BTC en ETF's wil combineren voor rustige "
+        "vermogensopbouw op lange termijn. Toon eerst een voorstel en wijzig verder niets."
+    )
+    note = "ik BTC en ETF's wil combineren voor rustige vermogensopbouw op lange termijn"
+    assert explicit_profile_note_addition(message) == note
+    assert FinnV2OperationClassificationService().classify(message=message).operation_id == "save_trader_profile"
+    contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
+    selected = FinnResponsesProposalSelection().from_call(
+        call=FinnResponsesToolCall(
+            name="save_trader_profile_proposal", operation_id="save_trader_profile",
+            inputs={"profile_fields": {"risk_profiles": ["aggressive"]}},
+            read_tools=(), required_inputs=contract.required_inputs, missing_inputs=(),
+            draft_intent="new",
+        ),
+        message=message, conversation_context={}, verified_asset=None,
+    )
+    assert selected.request_plan.referenced_entities["profile_fields"] == {"trader_context": note}
+    assert selected.request_plan.operation_state["explicit_profile_note_addition"] is True
+    from backend.services.finn_v2_orchestrator_service import FinnV2OrchestratorService
+    projected = FinnV2OrchestratorService._contract_operation_state_view({
+        "operation_id": "save_trader_profile",
+        "action_contract": {"version": contract.version},
+        "supplied_inputs": selected.request_plan.referenced_entities,
+        "missing_inputs": [],
+        "guided_state": selected.request_plan.operation_state,
+    })
+    assert projected["explicit_profile_note_addition"] is True
+    context = ReasoningContextPackage(
+        run_id="profile-explicit-append", user_id=390,
+        user_message=message, locale="nl-NL",
+        interaction_mode="CREATE_PROPOSAL", orchestrator_result_id="o1",
+        snapshot_id="s1", validation_id="v1", policy_decision_id="p1",
+        evidence_set_hash="hash",
+        policy=ReasoningPolicyContext(
+            policy_class="proposal", allowed=True, proposal_allowed=True,
+            confirmation_required=True, step_up_required=False,
+            execution_allowed=False, operation_type="save_trader_profile",
+        ),
+        request_plan={"operation_id": "save_trader_profile", "operation_state": projected},
+    )
+    draft = FinnV2ReasoningFallbackService().grounded_proposal_draft(
+        run_id=context.run_id, user_id=context.user_id, context=context,
+        model="deterministic", error_codes=[],
+    )
+    assert draft.proposal_candidate.proposed_changes["context_update_mode"] == "append"
+    assert "eerdere profieltekst blijft bewaard" in draft.direct_answer
+
+
+def test_profile_note_addition_rejects_mixed_trade_and_replacement_intent():
+    assert explicit_profile_note_addition(
+        "Voeg als profielnotitie toe dat ik BTC wil kopen; koop nu BTC. Toon eerst een voorstel en wijzig verder niets."
+    ) is None
+    assert explicit_profile_note_addition(
+        "Voeg als profielnotitie toe dat ik de oude tekst wil vervangen. Toon eerst een voorstel en wijzig verder niets."
+    ) is None
+    assert explicit_profile_note_addition(
+        "Voeg als profielnotitie toe dat ik BTC en ETF's wil combineren; haal al mijn cash van mijn account. "
+        "Toon eerst een voorstel en wijzig verder niets."
+    ) is None
 
 
 def test_confirmed_profile_write_changes_only_explicit_fields_and_checks_readback():
