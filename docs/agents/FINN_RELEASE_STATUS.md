@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
-Phase: `LIVE_QA_NOT_ACCEPTED_REPAIR_CANDIDATE`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
 laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
 één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
 `save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
@@ -71,9 +71,21 @@ actiematrix op de definitieve productcode slaagde **18/18** (artifact SHA-256
 `fe9c95aa72ebaee2d63478efa4595c1ad77f8860ea48fb58c4d4c765379682fa`),
 zonder productieverbinding, brokerorder of Live-call. Onafhankelijke QA- en
 Security-codebeoordelingen vonden geen blocker voor de profiel- en
-strategiegrenzen. CI, deploy, publieke SHA-pariteit en onafhankelijke
-ingelogde live hertest zijn nog open. De vorige live QA-uitkomst blijft van
-kracht totdat een nieuwe exacte SHA onafhankelijk groen is.
+strategiegrenzen. De onafhankelijke ingelogde live hertest blijft open. De
+vorige live QA-uitkomst blijft van kracht totdat een nieuwe exacte SHA
+onafhankelijk groen is.
+
+De herstelkandidaat [PR #1471](https://github.com/gvangalen/antigravity-trading-tool/pull/1471)
+is gemerged als `8352a4488d1b15d924ec6e715d948cdf36af819b`. De definitieve
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46743647061)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46745283018)
+hadden ieder vijf geslaagde jobs; [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46746828628)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact die SHA met HTTP 200. Dit is
+Build-deploymentidentiteit, geen onafhankelijke acceptatie. Deze
+status-only commit verandert straks de publieke SHA opnieuw; QA krijgt pas
+na de laatste CI, Auto Deploy en publieke SHA-pariteit de definitieve SHA.
+De ingelogde profielhertest is nog niet uitgevoerd.
 
 De vorige Paper Smart-DCA-kandidaat op publieke SHA
 `a8b3e4892bdd064da502edbd1cd72ee50aff06ec` is door onafhankelijke QA
