@@ -3938,10 +3938,10 @@ class FinnResponsesFrontDoor:
             return FinnResponsesFrontDoorResult(
                 FinnResponsesResult(
                     text={
-                        "en": "Which one fits you best: build steadily, conservative, or a maximum amount per idea? Reply with one choice; for a limit, write 'at most 5% per idea'.",
-                        "de": "Was passt am besten: ruhig aufbauen, konservativ oder eine Obergrenze pro Idee? Wähle eine Antwort; für eine Grenze schreibe 'maximal 5% pro Idee'.",
+                        "en": "You can mention your goal, experience or limit. How would you build your portfolio: around one asset or a mix of crypto, stocks or ETFs?",
+                        "de": "Du kannst Ziel, Erfahrung oder Grenze nennen. Wie möchtest du dein Portfolio aufbauen: mit einer Anlage oder als Mischung aus Krypto, Aktien oder ETFs?",
                     }.get(locale.split("-")[0].lower(),
-                          "Wat past het best bij jou: rustig opbouwen, conservatief, of een maximale inzet per idee? Kies één antwoord; voor een grens schrijf je bijvoorbeeld 'maximaal 5% per idee'."),
+                          "Je kunt je doel, ervaring of grens noemen. Hoe wil je jouw portefeuille opbouwen: rond één asset of gespreid over crypto, aandelen of ETF's?"),
                     response_id=f"verified-onboarding-profile-{self.run_id}",
                     tool_trace=({"name": "verified_onboarding_profile_discovery", "status": "completed",
                                  "result": {"operation_id": contract.operation_id}},),

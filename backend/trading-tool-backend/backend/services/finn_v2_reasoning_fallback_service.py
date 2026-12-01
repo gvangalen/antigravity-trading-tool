@@ -1240,9 +1240,14 @@ class FinnV2ReasoningFallbackService:
             proposal_copy["risk"] = labels[4]
             if changes.get("context_update_mode") == "append":
                 direct_answer = {
-                    "nl": "Ik voeg deze voorkeur toe aan je profiel. Je eerdere profieltekst blijft bewaard. Controleer de aanvulling hieronder.",
-                    "en": "I will add this preference to your profile. Your earlier profile text stays in place. Review the addition below.",
-                    "de": "Ich ergänze diese Vorliebe in deinem Profil. Dein bisheriger Profiltext bleibt erhalten. Prüfe die Ergänzung unten.",
+                    "nl": "Ik zet jouw toelichting in een profielvoorstel. Je eerdere profieltekst blijft bewaard. Controleer de aanvulling hieronder.",
+                    "en": "I have put your note in a profile proposal. Your earlier profile text stays in place. Review the addition below.",
+                    "de": "Ich habe deine Angabe in einen Profilvorschlag aufgenommen. Dein bisheriger Profiltext bleibt erhalten. Prüfe die Ergänzung unten.",
+                }[language]
+                impact_summary = {
+                    "nl": "Na jouw bevestiging bewaren we alleen deze toelichting naast je bestaande profiel. Een portefeuillewens verandert geen posities, bot of order.",
+                    "en": "After you confirm, only this note is saved alongside your existing profile. A portfolio intention changes no positions, bot or order.",
+                    "de": "Nach deiner Bestätigung wird nur diese Angabe neben deinem bestehenden Profil gespeichert. Ein Portfoliowunsch ändert keine Positionen, Bots oder Orders.",
                 }[language]
         elif contract.operation_id == "create_manual_trade_plan":
             plan = changes.get("plan_fields") or {}

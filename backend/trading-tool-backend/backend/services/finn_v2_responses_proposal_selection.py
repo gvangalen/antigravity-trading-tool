@@ -40,6 +40,64 @@ def onboarding_profile_declined(message: str) -> bool:
     ))
 
 
+def onboarding_portfolio_context_answer(message: str) -> bool:
+    """Accept a user's portfolio *intention* as profile text, never an action."""
+    text = str(message or "").strip()
+    if len(text) > 1000 or "?" in text or onboarding_profile_declined(text):
+        return False
+    normalized = text.casefold()
+    # A separate read, configuration or transaction request must be routed on
+    # its own contract instead of being silently saved as onboarding context.
+    if re.search(
+        r"\b(?:maak|maken|aanmaken|opzetten|plaats|plaatsen|koop|kopen|verkoop|verkopen|"
+        r"open|openen|sluit|sluiten|start|starten|activeer|activeren|toon|tonen|"
+        r"lees|lezen|analyseer|analyseren|beoordeel|beoordelen|vergelijk|"
+        r"vergelijken|geef|geven|zet|zetten|voeg|toevoegen|wijzig|wijzigen|"
+        r"koppel|koppelen|doe|aankoop|order|trade|handel|liquideer|liquideren|"
+        r"verplaats|verplaatsen|weghalen|uitbreiden|omzetten|omzet|uitschakelen|"
+        r"investeer|investeren|beleg|beleggen|negeer|ignore|"
+        r"create|buy|sell|show|read|activate|"
+        r"add|update|delete)\b",
+        normalized,
+    ):
+        return False
+    if re.search(r"\b(?:nu|vandaag|now|today|jetzt|heute)\b", normalized) and re.search(
+        r"\b(?:investeren|beleggen|invest|buy|kaufen|investieren)\b", normalized,
+    ):
+        return False
+    if re.search(r"[€$]|\b\d+(?:[,.]\d+)?\s*(?:euro|eur|dollar|usd)\b", normalized):
+        return False
+    percentages = re.findall(r"(\d+(?:[,.]\d+)?)\s*%", normalized)
+    if any(float(value.replace(",", ".")) > 100 for value in percentages):
+        return False
+    if len(percentages) > 1 and sum(float(value.replace(",", ".")) for value in percentages) > 100:
+        return False
+    # A complete, bounded sentence is required. A keyword match can swallow a
+    # second instruction ("... Voer dit nu uit") into a profile proposal.
+    answer = normalized.replace("’", "'").removesuffix(".")
+    asset = r"(?:btc|bitcoin|crypto|cryptovaluta|aandelen|stocks|shares|aktien|etf(?:'s|s)?|indexfondsen|cash|kas)"
+    asset_list = rf"{asset}(?:\s*(?:,|en|and|und)\s*{asset})*"
+    allocation = rf"\d+(?:[,.]\d+)?\s*%\s*{asset}"
+    allocations = rf"{allocation}(?:\s*(?:,|en|and|und)\s*{allocation})*"
+    safe_forms = (
+        asset_list,
+        rf"(?:ik wil )?(?:eerst )?(?:alleen|uitsluitend|only|nur)\s+{asset}(?: voorlopig)?",
+        rf"ik wil mijn portefeuille (?:voor de lange termijn )?(?:spreiden|verdelen) over {asset_list}",
+        rf"ik wil mijn portefeuille (?:voor de lange termijn )?opbouwen met {asset_list}",
+        rf"ik wil een gespreide portefeuille met {asset_list}",
+        rf"ik wil gespreid over {asset_list}",
+        rf"(?:ik wil )?(?:een )?mix van {asset_list}(?: in mijn portefeuille)?",
+        rf"ik wil {allocations}(?: in mijn portefeuille)?",
+        rf"ik wil rustig opbouwen en mijn portefeuille over {asset_list} spreiden",
+        rf"ich möchte mein portfolio auf {asset_list} verteilen",
+        rf"i want to (?:diversify|spread) my portfolio across {asset_list}",
+        rf"mijn doel is (?:vermogensopbouw|vermogen opbouwen|sparen voor mijn pensioen)"
+        rf"(?: met (?:{asset_list}|{allocations}))?(?:; ik ben (?:beginner|ervaren|gevorderd))?",
+        r"(?:lange termijn|vermogensopbouw|pensioen)",
+    )
+    return any(re.fullmatch(form, answer) for form in safe_forms)
+
+
 def onboarding_profile_guided_reply(message: str) -> bool:
     text = str(message or "").strip()
     if not text or len(text) > 1000 or "?" in text:
@@ -65,10 +123,19 @@ def onboarding_profile_guided_reply(message: str) -> bool:
         r"(?:van mijn (?:paper-kas|kapitaal|portefeuille) )?(?:per idee )?inzetten|"
         r"\d+(?:[,.]\d+)?\s*%)\.?"
     )
-    if not re.fullmatch(bounded_answers, text, re.I):
-        return False
-    percentage = re.search(r"(\d+(?:[,.]\d+)?)\s*%", text)
-    return percentage is None or 0 <= float(percentage.group(1).replace(",", ".")) <= 100
+    if re.fullmatch(bounded_answers, text, re.I):
+        percentage = re.search(r"(\d+(?:[,.]\d+)?)\s*%", text)
+        return percentage is None or 0 <= float(percentage.group(1).replace(",", ".")) <= 100
+    background_answer = (
+        r"(?:ik ben (?:beginner|ervaren|gevorderd)|"
+        r"ik heb (?:weinig|beperkte|veel) ervaring(?: met beleggen)?)"
+        r"(?: en (?:ik )?wil (?:voorzichtig|rustig|conservatief) beginnen|"
+        r" en (?:ik )?wil maximaal \d+(?:[,.]\d+)?\s*% per idee inzetten)?\.?"
+    )
+    if re.fullmatch(background_answer, text, re.I):
+        percentage = re.search(r"(\d+(?:[,.]\d+)?)\s*%", text)
+        return percentage is None or float(percentage.group(1).replace(",", ".")) <= 100
+    return onboarding_portfolio_context_answer(text)
 
 
 def onboarding_profile_model_answer(message: str) -> bool:
