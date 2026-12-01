@@ -33,6 +33,7 @@ from backend.services.finn_v2_responses_proposal_selection import (
     FinnResponsesProposalSelection, onboarding_profile_intro, onboarding_profile_declined,
     onboarding_profile_guided_reply,
 )
+from backend.domain.finn_trader_profile_action_contract import explicit_profile_note_addition
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
@@ -3912,6 +3913,32 @@ class FinnResponsesFrontDoor:
                     response_id=f"verified-feed-strategy-{self.run_id}",
                     tool_trace=({"name": "verified_feed_strategy_next_step", "status": "completed",
                                  "result": {"operation_id": "create_strategy"}},),
+                    response_id_reusable=False,
+                ),
+                selected, previous_response, locale=locale,
+            )
+        if (
+            imperative_operation == "save_trader_profile"
+            and explicit_profile_note_addition(message)
+            and pending_operation in {None, "save_trader_profile"}
+        ):
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=(),
+                    draft_intent="new",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+            )
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text="Ik heb je profielnotitie als aanvulling voorbereid. Opslaan volgt pas na jouw bevestiging.",
+                    response_id=f"verified-profile-note-{self.run_id}",
+                    tool_trace=({"name": "verified_profile_note_addition", "status": "completed",
+                                 "result": {"operation_id": contract.operation_id}},),
                     response_id_reusable=False,
                 ),
                 selected, previous_response, locale=locale,

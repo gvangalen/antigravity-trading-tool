@@ -617,7 +617,14 @@ def test_full_portfolio_goal_answer_stays_in_onboarding_profile_draft():
     assert not onboarding_profile_guided_reply(answer + " Koop nu BTC.")
 
 
-def test_explicit_profile_note_addition_uses_append_mode_after_onboarding():
+def test_explicit_profile_note_addition_uses_append_mode_after_onboarding(monkeypatch):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def unexpected_model_call(*args, **kwargs):
+        raise AssertionError("Bounded profile note must use the sealed action contract")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
     message = (
         "Voeg als profielnotitie toe dat ik BTC en ETF's wil combineren voor rustige "
         "vermogensopbouw op lange termijn. Toon eerst een voorstel en wijzig verder niets."
@@ -626,15 +633,12 @@ def test_explicit_profile_note_addition_uses_append_mode_after_onboarding():
     assert explicit_profile_note_addition(message) == note
     assert FinnV2OperationClassificationService().classify(message=message).operation_id == "save_trader_profile"
     contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
-    selected = FinnResponsesProposalSelection().from_call(
-        call=FinnResponsesToolCall(
-            name="save_trader_profile_proposal", operation_id="save_trader_profile",
-            inputs={"profile_fields": {"risk_profiles": ["aggressive"]}},
-            read_tools=(), required_inputs=contract.required_inputs, missing_inputs=(),
-            draft_intent="new",
-        ),
-        message=message, conversation_context={}, verified_asset=None,
-    )
+    front_door_result = asyncio.run(FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=390, run_id="profile-explicit-append",
+    ).run(message=message, instructions="", conversation_context={}, verified_asset=None))
+    assert front_door_result.response.tool_trace[0]["name"] == "verified_profile_note_addition"
+    selected = front_door_result.proposal_analysis
+    assert selected is not None
     assert selected.request_plan.referenced_entities["profile_fields"] == {"trader_context": note}
     assert selected.request_plan.operation_state["explicit_profile_note_addition"] is True
     from backend.services.finn_v2_orchestrator_service import FinnV2OrchestratorService

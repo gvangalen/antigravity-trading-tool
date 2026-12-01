@@ -205,6 +205,8 @@ class FinnResponsesProposalSelection:
             # Saved onboarding choices are evidence, not a new user answer.
             # Do not let a model copy them into an immediate proposal.
             inputs.pop("profile_fields", None)
+        elif explicit_profile_note:
+            inputs["profile_fields"] = {"trader_context": explicit_profile_note}
         elif onboarding_profile_answer:
             answer = str(message or "").strip()
             # Only the user's new words may enter this proposal. The model
@@ -213,8 +215,6 @@ class FinnResponsesProposalSelection:
                 onboarding_profile_model_answer(answer)
                 and not onboarding_profile_declined(answer)
             ) else {}
-        elif explicit_profile_note:
-            inputs["profile_fields"] = {"trader_context": explicit_profile_note}
         if contract.operation_id in {"update_setup", "update_strategy", "update_bot"}:
             from backend.services.setup_service import SetupService
             from backend.services.strategy_service import StrategyService
