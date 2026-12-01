@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: profielvervolg en compacte feed (1 december 2026)
 
-Phase: `BUILD_VALIDATED_PENDING_CI`. De handmatige profielchatketen is in de
+Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. De handmatige profielchatketen is in de
 ingelogde Paper Test BTC AAPL-browser op publieke SHA `58842390343346617b67c493f4ee598917148f43`
 door Build getest. De eerste vraag bood drie concrete keuzes, de aanvulling
 `Maximaal 5% per idee.` vereiste afzonderlijke bevestiging, en na refresh
@@ -30,15 +30,23 @@ typecheck, productiebuild, i18n-lint en high-severity audit slaagden.
 De frontend-only wijziging raakt geen actiecontract of backend-runtime; de
 backend/provider-/worker-evidence van de vorige paragraaf blijft voor de
 ongewijzigde code van toepassing. Onafhankelijke read-only QA-codebeoordeling
-vond geen blocker. CI, deploy en browsercontrole van de nieuwe feedweergave
-moeten nog plaatsvinden.
+vond geen blocker. PR #1466 had 5/5 CI groen en is gemerged als
+`6a697b6689b81ebe500ac1ef83830fa287a4a909`. De daaropvolgende main-CI
+`46640993514` was 5/5 groen; de laatste Auto Deploy `46642428402` slaagde.
+Op deze SHA gaven backend health en frontend build-info HTTP 200 en dezelfde
+SHA. In de ingelogde Paper Test BTC AAPL-browser ververste Build de compacte
+feed: de afgesloten voorstelkaart was verdwenen, terwijl `Alle updates` haar
+wel in de geschiedenis toonde. Dit is een Build-browsercontrole, geen
+onafhankelijke QA-acceptatie.
 
-De automatische eenmalige profielchat direct na afronding van een **nieuwe**
-onboarding is nog niet live beproefd: het toegankelijke Paper Test-account
-was al onboarded. De browserproef hierboven bewijst de handmatige chatroute,
-niet de automatische handoff. Er bestaat nog geen beschermde runner voor een
-nieuwe onboardingidentiteit; dit blijft `UNTESTED` tot een veilige verse
-testidentiteit en toegestane lifecycle beschikbaar zijn.
+Build bezocht ook de afrondingspagina van het al onboardede Paper Test-account.
+`Open dashboard en praat met FINN` opende automatisch precies één nieuwe chat
+met een gerichte profielvervolgvraag; na verversen verdween de eenmalige
+startparameter en begon geen tweede automatische chat. Dat bewijst de zichtbare
+browserhandoff op een bestaand account, maar niet de volledige lifecycle van
+een **nieuwe** onboarding. Er bestaat nog geen beschermde runner voor een
+nieuwe onboardingidentiteit; die eerste-aanmaakproef blijft `UNTESTED` tot een
+veilige verse testidentiteit en toegestane lifecycle beschikbaar zijn.
 
 ## FINN 3.0: profielkeuze na onboarding (30 november 2026)
 
