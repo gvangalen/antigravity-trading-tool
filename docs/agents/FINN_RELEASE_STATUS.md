@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## Paper Smart DCA: voorstel versus uitgevoerde koop (1 december 2026)
 
-Phase: `BUILD_VALIDATED_AWAITING_PRIOR_QA_AND_PR_CI`. [PR #1462](https://github.com/gvangalen/antigravity-trading-tool/pull/1462)
+Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1462](https://github.com/gvangalen/antigravity-trading-tool/pull/1462)
 maakt de bestaande periodetoets van een handmatige Paper DCA-koop
 statusbewust. Een gereserveerde periode met een `ready` of `pending` order
 wordt als voorstel of wachtende order uitgelegd; alleen `filled` of `partial`
@@ -21,11 +21,16 @@ gerichte backendregressies **210/210** en de volledige lokale backend-suite
 **5908 passed, 7 skipped**, 47 waarschuwingen. Deze reparatie verandert geen
 FINN-actiecontract, providerroute of frontendcode; de lokale FINN-actiematrix
 en providerselector zijn daarom voor deze kandidaat niet van toepassing.
-De [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46642594130)
-op de eerdere rebase had vijf geslaagde jobs; deze definitieve rebase op de
-profiel-feedstatus wacht een nieuwe PR-CI. De vorige FINN-kandidaat wacht nog
-onafhankelijke QA. Main-CI, Auto Deploy en publieke SHA-controle voor deze
-DCA-reparatie zijn nog open.
+De definitieve [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46644717700)
+had vijf geslaagde jobs. PR #1462 is gemerged als
+`f755bc9d6572974d654ae6a3e5df9f69abf2659f`; de
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46646369663)
+had vijf geslaagde jobs en de
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46647842430)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact die merge-SHA met HTTP 200.
+Dit is deploymentidentiteit, geen onafhankelijke ingelogde runtimeacceptatie.
+De eerdere profiel-feedkandidaat wacht eveneens nog onafhankelijke QA.
 
 ## FINN 3.0: profielvervolg en compacte feed (1 december 2026)
 
