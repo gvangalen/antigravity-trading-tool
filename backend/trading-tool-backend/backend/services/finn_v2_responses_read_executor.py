@@ -107,6 +107,10 @@ class FinnResponsesReadExecutor:
                 # Personal plan advice needs the owner's account-wide exposure;
                 # the selected setup asset remains scoped on the other reads.
                 selector = {key: value for key, value in call.inputs.items() if key != "asset"}
+                if call.name == "get_personal_asset_outlook":
+                    # The personal outlook names Paper cash and positions. A
+                    # mixed Paper/Live projection cannot provide those totals.
+                    selector = {**selector, "environment": "paper"}
             if (read_tool == "read_review_history" and call.name == "get_closed_trade_review"
                     and self.verified_review_id is not None):
                 selector = {**call.inputs, "_verified_review_id": self.verified_review_id}

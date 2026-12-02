@@ -3352,6 +3352,23 @@ class FinnResponsesAnswerVerifier:
             return FinnResponsesVerifiedAnswer("completed", expected, "factual_source_verified", evidence)
         if result.answer_kind == "factual_source":
             calls = result.tool_trace
+            if any(isinstance(call, dict) and call.get("name") == "get_personal_asset_outlook"
+                   for call in calls):
+                from backend.services.finn_v2_personal_asset_outlook_answer import render_personal_asset_outlook_answer
+                assets = mentioned_catalog_symbols(message)
+                expected = (render_personal_asset_outlook_answer(
+                    calls, asset=next(iter(assets)), locale=locale or "nl",
+                    user_time_zone=user_time_zone,
+                ) if len(assets) == 1 else None)
+                if expected is None or expected != result.text:
+                    return FinnResponsesVerifiedAnswer(
+                        "unavailable", self._fallback_copy(
+                            "responses_evidence_not_verified", message=message, locale=locale,
+                        ), "factual_source_mismatch", evidence,
+                    )
+                return FinnResponsesVerifiedAnswer(
+                    "completed", expected, "factual_source_verified", evidence,
+                )
             if result.response_id.startswith("bot-hold-quote-coach-"):
                 symbols = mentioned_catalog_symbols(message)
                 decision_call = calls[0] if len(calls) in {1, 2, 3} else None

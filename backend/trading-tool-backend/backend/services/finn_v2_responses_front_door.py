@@ -60,6 +60,7 @@ from backend.services.watchlist_conversation_service import ambiguous_asset_chan
 from backend.services.finn_v2_tool_adapters.review_tool_adapter import ReviewToolAdapter
 from backend.services.finn_v2_account_bundle_answer import render_account_bundle_answer
 from backend.services.finn_v2_profile_paper_fit_answer import render_profile_paper_fit_answer
+from backend.services.finn_v2_personal_asset_outlook_answer import render_personal_asset_outlook_answer
 from backend.services.finn_v2_analysis_setup_coaching import (
     matching_analysis_setups, render_analysis_setup_coaching,
 )
@@ -7762,6 +7763,17 @@ class FinnResponsesFrontDoor:
                 if trace_item.get("name") != "get_personal_asset_outlook":
                     continue
                 scope = (trace_item.get("result") or {}).get("personal_asset_scope") or {}
+                if scope.get("market_scope") in {"exact", "asset"} and scope.get("asset") in mentioned_assets:
+                    personal_answer = render_personal_asset_outlook_answer(
+                        result.tool_trace, asset=str(scope["asset"]), locale=locale,
+                        user_time_zone=workspace_hints.get("time_zone"),
+                    )
+                    if personal_answer is not None:
+                        result = replace(
+                            result, text=personal_answer, answer_kind="factual_source",
+                            model_led_coach=False, model_owned_repair=False,
+                            response_id_reusable=False,
+                        )
                 if (scope.get("market_scope") in {
                         "unresolved", "unsupported_requested_pair",
                         "excluded_requested_pair", "multiple_requested_pairs",
