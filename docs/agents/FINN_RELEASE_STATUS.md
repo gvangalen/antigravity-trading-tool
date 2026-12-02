@@ -4,9 +4,45 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: persoonlijke antwoorden op open assetvragen (2 december 2026)
+
+Phase: `CANDIDATE_CI_GREEN_PENDING_RELEASE`. [PR #1476](https://github.com/gvangalen/antigravity-trading-tool/pull/1476)
+laat FINN bij open vragen zoals “Wat vind je van BTC op dit moment?” het
+opgeslagen profiel, de volledige portefeuille, setups en watchlist lezen.
+Een markt- en scorelezing volgt alleen voor een expliciet of eenduidig
+eigenaargebonden handelspaar. Bij BTC/EUR en BTC/USDT samen vraagt FINN
+welk paar bedoeld wordt; een pagina- of modelhint kiest dat niet stilzwijgend.
+De route is alleen-lezen en wijzigt geen actie- of ordercontract.
+
+Op producthead `17b589878df3bddeeceba321d72640f8a21e0248` slaagden
+de volledige lokale backendtest (**5926 passed, 7 skipped**), de gerichte
+nieuwe regressies (**7/7**) en [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46950364344)
+(vijf geslaagde jobs). Onafhankelijke QA- en Security-codebeoordelingen
+vonden geen blocker. Een lokale proef met de echte Responses-provider op
+vooroudercommit `2354e12aeca8d748068362d399262de28908a272` gaf voor
+een synthetische gebruiker een persoonlijk BTC/USDT-antwoord en vroeg bij
+BTC/EUR plus BTC/USDT om het exacte paar. Op de definitieve producthead
+zijn de echte-providerselectorontwikkeling **20/20** en regressie
+**109/109** geslaagd, elk zonder provider-, schema-, timeout-, parse- of
+validatiefout. De artifacts hebben respectievelijk SHA-256
+`f864d4e324f1bfdbcaffce7c2524bee361e6fe27d0d4c4804d4af32234b869c4`
+en `d15a34f723e49fd4e5c29fc63c8ff9ab3d101f7a7d715652ca351570b02d569f`.
+Deployment is nog open. De lokale providerproef op de
+vooroudercommit bewijst de latere paar- en stockguards niet; die zijn met
+gerichte tests en codebeoordeling gecontroleerd. De ingelogde live QA
+van deze nieuwe route is nog niet uitgevoerd.
+
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
+Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Onafhankelijke browser-QA op
+publieke SHA `0e8ab489a36493e5ab276c2c74f32d3109d35fce` accepteerde
+de gemeten onboardingflow: één openingsvraag, geen tweede vraag na refresh,
+een afzonderlijk bevestigbaar lang BTC/ETF-profielantwoord, annuleren zonder
+wijziging en idempotente bevestiging van dezelfde notitie. Het gemengde
+koopverzoek gaf geen profielvoorstel of zichtbare handelsactie. Een kort
+antwoord op die eenmalige openingsvraag, polling/SSE-pariteit en een
+rechtstreeks backend-orderaantal zijn niet gemeten; dit is geen acceptatie
+van de volledige matrix. [PR #1469](https://github.com/gvangalen/antigravity-trading-tool/pull/1469)
 laat FINN na onboarding één open vraag stellen over het doel van de portefeuille,
 één asset of een mix, ervaring en grenzen. Een antwoord wordt via het bestaande
 `save_trader_profile`-contract uitsluitend als toevoeging aan `trader_context`
