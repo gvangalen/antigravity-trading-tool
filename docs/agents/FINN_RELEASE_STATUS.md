@@ -22,8 +22,12 @@ vonden geen blocker. Een lokale proef met de echte Responses-provider op
 vooroudercommit `2354e12aeca8d748068362d399262de28908a272` gaf voor
 een synthetische gebruiker een persoonlijk BTC/USDT-antwoord en vroeg bij
 BTC/EUR plus BTC/USDT om het exacte paar. Op de definitieve producthead
-is de echte-providerselectorontwikkeling **20/20** geslaagd; de
-regressieronde en deployment zijn nog open. De lokale providerproef op de
+zijn de echte-providerselectorontwikkeling **20/20** en regressie
+**109/109** geslaagd, elk zonder provider-, schema-, timeout-, parse- of
+validatiefout. De artifacts hebben respectievelijk SHA-256
+`f864d4e324f1bfdbcaffce7c2524bee361e6fe27d0d4c4804d4af32234b869c4`
+en `d15a34f723e49fd4e5c29fc63c8ff9ab3d101f7a7d715652ca351570b02d569f`.
+Deployment is nog open. De lokale providerproef op de
 vooroudercommit bewijst de latere paar- en stockguards niet; die zijn met
 gerichte tests en codebeoordeling gecontroleerd. De ingelogde live QA
 van deze nieuwe route is nog niet uitgevoerd.
