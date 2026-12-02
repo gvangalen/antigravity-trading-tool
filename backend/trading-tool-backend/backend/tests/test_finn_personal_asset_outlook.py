@@ -13,6 +13,7 @@ from backend.services.finn_v2_run_service import _responses_clarification_origin
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
+from backend.services.finn_v2_personal_asset_outlook_answer import render_personal_asset_outlook_answer
 
 
 def _owner_rows(*pairs):
@@ -35,6 +36,182 @@ def _owner_rows(*pairs):
                         for number, quote in enumerate(pairs, 1)],
         }},
     ]
+
+
+def test_personal_outlook_keeps_other_pair_plan_and_dated_sources_separate():
+    rows = _owner_rows("EUR")
+    rows[2]["data"]["setups"][0]["name"] = "Wekelijkse BTC DCA"
+    rows[1]["data"] = {
+        "environment": "paper", "global": {"cash_balance": 1000, "invested_value": 0},
+    }
+    rows.extend([
+        {"scope": "read_asset_scores", "status": "completed", "data": {
+            "symbol": "BTC", "pair": "BTC/USDT", "source_status": "available",
+            "benchmark_score": 42.7, "as_of": "2026-11-27",
+        }},
+        {"scope": "read_market_snapshot", "status": "completed", "data": {
+            "symbol": "BTC", "pair": "BTC/USDT", "quote_currency": "USDT",
+            "price": 91420.5, "source_observed_at_utc": "2026-11-27T18:00:00+00:00",
+        }},
+    ])
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "BTC", "pair": "BTC/USDT", "market_scope": "exact"},
+        "results": rows,
+    }},)
+    text = render_personal_asset_outlook_answer(
+        trace, asset="BTC", locale="nl", user_time_zone="Europe/Amsterdam",
+    )
+    assert "geen opgeslagen setup voor BTC/USDT" in text
+    assert "BTC-plan voor BTC/EUR" in text
+    assert "42,7/100 (score van 27-11-2026)" in text
+    assert "91420,50 USDT (bronmoment 27-11-2026 19:00 CET)" in text
+    assert "€0,00 belegd" in text and "€1000,00 kas" in text
+    assert "swing-setup, gewone DCA en Smart DCA" in text
+    assert "koopsein" not in text and "verouderd" not in text
+
+
+def test_personal_outlook_does_not_borrow_other_market_score_or_quote():
+    rows = _owner_rows("EUR")
+    rows.extend([
+        {"scope": "read_asset_scores", "status": "completed", "data": {
+            "symbol": "BTC", "pair": "BTC/EUR", "source_status": "available", "benchmark_score": 80,
+            "as_of": "2026-11-27",
+        }},
+        {"scope": "read_market_snapshot", "status": "completed", "data": {
+            "symbol": "BTC", "pair": "BTC/EUR", "quote_currency": "EUR", "price": 100000,
+            "source_observed_at_utc": "2026-11-27T18:00:00+00:00",
+        }},
+    ])
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "BTC", "pair": "BTC/USDT", "market_scope": "exact"},
+        "results": rows,
+    }},)
+    text = render_personal_asset_outlook_answer(trace, asset="BTC", locale="nl")
+    assert "80/100" not in text and "100000" not in text
+    assert "niet onderbouwd" in text and "niet beschikbaar" in text
+
+
+def test_personal_outlook_keeps_stock_setup_on_its_catalog_market():
+    rows = [
+        {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+            "complete": True, "setups": [{"symbol": "AAPL", "pair": "AAPL/USD",
+                                          "name": "AAPL swing", "setup_id": 4}],
+        }},
+        {"scope": "read_asset_scores", "status": "completed", "data": {
+            "symbol": "AAPL", "quote_currency": "USD", "pair": None,
+            "source_status": "available", "benchmark_score": 65, "as_of": "2026-11-27",
+        }},
+        {"scope": "read_market_snapshot", "status": "completed", "data": {
+            "symbol": "AAPL", "quote_currency": "USD", "pair": None,
+            "price": 341.92, "source_observed_at_utc": "2026-11-27T18:00:00+00:00",
+        }},
+    ]
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "AAPL", "pair": None, "market_scope": "asset"},
+        "results": rows,
+    }},)
+    text = render_personal_asset_outlook_answer(
+        trace, asset="AAPL", locale="nl", user_time_zone="Europe/Amsterdam",
+    )
+    assert "Je opgeslagen AAPL-setup is ‘AAPL swing’" in text
+    assert "geen opgeslagen setup" not in text
+    assert "65,0/100 (score van 27-11-2026)" in text
+    assert "341,92 USD (bronmoment 27-11-2026 19:00 CET)" in text
+    assert "voorwaarden van je AAPL-setup" in text
+    rows[2]["data"]["quote_currency"] = "EUR"
+    assert "341,92" not in render_personal_asset_outlook_answer(trace, asset="AAPL", locale="nl")
+
+
+def test_personal_outlook_verifier_recomputes_pair_bound_answer():
+    rows = _owner_rows("EUR")
+    rows.extend([
+        {"scope": "read_asset_scores", "status": "completed", "data": {
+            "symbol": "BTC", "pair": "BTC/USDT", "source_status": "available", "benchmark_score": 42.7,
+            "as_of": "2026-11-27",
+        }},
+        {"scope": "read_market_snapshot", "status": "completed", "data": {
+            "symbol": "BTC", "pair": "BTC/USDT", "quote_currency": "USDT", "price": 91420.5,
+            "source_observed_at_utc": "2026-11-27T18:00:00+00:00",
+        }},
+    ])
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "BTC", "pair": "BTC/USDT", "market_scope": "exact"},
+        "results": rows,
+    }},)
+    text = render_personal_asset_outlook_answer(
+        trace, asset="BTC", locale="nl", user_time_zone="Europe/Amsterdam",
+    )
+    answer = FinnResponsesResult(
+        text=text, response_id="verified-personal", tool_trace=trace,
+        answer_kind="factual_source", model_led_coach=True,
+    )
+    verifier = FinnResponsesAnswerVerifier(client=object())
+    good = asyncio.run(verifier.verify(
+        message="Wat vind je van BTC/USDT?", result=answer, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ))
+    assert good.status == "completed"
+    bad = asyncio.run(verifier.verify(
+        message="Wat vind je van BTC/USDT?",
+        result=FinnResponsesResult(
+            text=text + " Je BTC/USDT-plan koopt elke maandag.",
+            response_id="verified-personal", tool_trace=trace,
+            answer_kind="factual_source", model_led_coach=True,
+        ), locale="nl", user_time_zone="Europe/Amsterdam",
+    ))
+    assert bad.status == "unavailable"
+
+
+def test_direct_explicit_pair_replaces_model_plan_claim_with_typed_answer(monkeypatch):
+    async def loop_run(loop, **_kwargs):
+        call = loop.catalog.validate("get_personal_asset_outlook", {"asset": "BTC"})
+        read = await loop.executor(call)
+        return FinnResponsesResult(
+            text="Je BTC/USDT-plan is een wekelijkse DCA. De koers is nu 91.420 USDT.",
+            response_id="unsafe-cross-pair", answer_kind="free_text", model_led_coach=True,
+            tool_trace=({"name": call.name, "status": read["status"], "result": read},),
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="explicit-usdt",
+        model_led_coach=True,
+    )
+
+    async def fake_read(call):
+        if call.name == "get_personal_asset_outlook":
+            rows = _owner_rows("EUR")
+            rows[1]["data"] = {"environment": "paper", "valuation_status": "empty",
+                               "global": {"cash_balance": None, "invested_value": None}}
+            rows[2]["data"]["setups"][0]["name"] = "Wekelijkse BTC DCA"
+            return {"status": "completed", "results": rows}
+        return {"status": "completed", "results": [
+            {"scope": "read_asset_scores", "status": "completed", "data": {
+                "symbol": "BTC", "pair": "BTC/USDT", "source_status": "available",
+                "benchmark_score": 42.7, "as_of": "2026-11-27",
+            }},
+            {"scope": "read_market_snapshot", "status": "completed", "data": {
+                "symbol": "BTC", "pair": "BTC/USDT", "quote_currency": "USDT",
+                "price": 91420.5, "source_observed_at_utc": "2026-11-27T18:00:00+00:00",
+            }},
+            {"scope": "read_setup_market_matches", "status": "completed", "data": {}},
+        ]}
+
+    front.reads = AsyncMock(side_effect=fake_read)
+    output = asyncio.run(front.run(
+        message="Wat vind je van BTC/USDT op dit moment?", instructions="",
+        conversation_context={}, verified_asset=None,
+        workspace_hints={"time_zone": "Europe/Amsterdam"},
+    ))
+    assert output.response.answer_kind == "factual_source"
+    assert output.response.model_led_coach is False
+    assert "geen opgeslagen setup voor BTC/USDT" in output.response.text
+    assert "BTC-plan voor BTC/EUR" in output.response.text
+    assert "91.420 USDT" not in output.response.text
+    assert "bronmoment 27-11-2026 19:00 CET" in output.response.text
+    assert "nog geen belegde botpositie" in output.response.text
 
 
 def test_open_asset_opinion_routes_only_open_read_only_questions():
@@ -135,6 +312,7 @@ def test_personal_asset_portfolio_read_stays_account_wide():
     )))
     assert selectors["read_profile"]["asset"] == "BTC"
     assert "asset" not in selectors["read_portfolio"]
+    assert selectors["read_portfolio"]["environment"] == "paper"
     assert selectors["read_saved_setup_inventory"]["asset"] == "BTC"
 
 
@@ -334,7 +512,11 @@ def test_pair_reply_resumes_original_open_question_with_exact_market_read(
     ]
     assert calls[1].inputs == {"asset": "BTC", "quote_currency": selected.split("/")[1]}
     assert observed[0]["personal_asset_scope"]["pair"] == selected
-    assert output.response.text == f"Ik vergelijk {selected} met jouw profiel."
+    if locale == "nl":
+        assert f"Voor {selected}" in output.response.text
+        assert "opgeslagen" in output.response.text
+    else:
+        assert output.response.text == f"Ik vergelijk {selected} met jouw profiel."
     assert all(call["name"] != "ask_for_clarification" for call in output.response.tool_trace)
 
 

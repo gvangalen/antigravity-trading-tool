@@ -4,9 +4,42 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: paargebonden persoonlijk antwoord met bronmomenten (2 december 2026)
+
+Phase: `PR_CANDIDATE_CI_PENDING`. De onafhankelijke browserproef op publieke SHA
+`8ee20c3e9d5b3e3c0d3bad2d8e57fb9389022708` bevestigde de nieuwe
+paarverduidelijking en hervatting na `BTC/USDT`, ook na refresh. De volledige
+antwoordmatrix was **NOT_ACCEPTED**: bij een rechtstreekse BTC/USDT-vraag
+werd een opgeslagen BTC/EUR-plan zonder paarlabel genoemd; score en koers
+hadden in de eindtekst geen zichtbaar bronmoment en de Paper-portefeuille
+ontbrak na verduidelijking. Er waren geen zichtbare voorstellen of orders.
+De lege Paper-portefeuille maakte bedragen en budgetten niet apart toetsbaar;
+polling/SSE, backend-orders en runbinding bleven ongemeten.
+
+De huidige kandidaat bouwt voor de Nederlandse open assetvraag het korte
+antwoord uit getypeerde, eigenaargebonden bronnen. Hij noemt het exacte
+handelspaar van iedere opgeslagen setup, toont de scorerapportdatum en het
+koersbronmoment afzonderlijk in de tijdzone van de gebruiker en gebruikt
+uitsluitend de Paper-portefeuille voor Paper-kas en belegde waarde. Een
+ontbrekende bron krijgt geen verzonnen waarde. De verifier berekent hetzelfde
+antwoord opnieuw uit de tooltrace. De actie- en ordercontracten wijzigen niet.
+Daarom is de worker-actiematrix voor deze read-only reparatie niet van toepassing.
+De gerichte lokale regressies zijn **21/21** groen; onafhankelijke QA- en
+Security-codebeoordelingen vonden na een AAPL/USD-herstel geen blocker.
+Frontend typecheck, build, commandtests (**124/124**), i18ntests (**46/46**),
+i18n-lint en high-severity audit slaagden. De audit meldde één bestaande
+matige Next.js-bevinding. Echte-providerselectorontwikkeling was **20/20**
+(artifact SHA-256 `e1c9e6ccac3e296dabc5903304b494df929ed0483a2b2492022befe59a37eac2`)
+en regressie **109/109**
+(artifact SHA-256 `2ba991dd11f73caa5677de6d35f854d8351e6c184e89c696d86adb2cc956c150`),
+zonder provider-, schema-, timeout-, parse- of validatiefout.
+De definitieve volledige backendcheck was **5940 passed, 7 skipped**.
+Er is nog geen PR-CI,
+deploy of onafhankelijke live hertest voor deze kandidaat.
+
 ## FINN 3.0: exacte paarvraag bij open crypto-advies (2 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. De ingelogde browserproef van de vorige
+Phase: `QA_NOT_ACCEPTED` voor de volledige persoonlijke-antwoordmatrix. De ingelogde browserproef van de vorige
 release vond dat “Wat vind je van BTC op dit moment?” zonder verduidelijking
 BTC/EUR koos terwijl ook BTC/USDT zichtbaar was. Deze herstelkandidaat vraagt
 bij een open crypto-assetvraag eerst het exacte handelspaar en bewaart de
