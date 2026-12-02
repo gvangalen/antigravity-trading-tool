@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: exacte paarvraag bij open crypto-advies (2 december 2026)
 
-Phase: `PR_CI_IN_PROGRESS`. De ingelogde browserproef van de vorige
+Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. De ingelogde browserproef van de vorige
 release vond dat “Wat vind je van BTC op dit moment?” zonder verduidelijking
 BTC/EUR koos terwijl ook BTC/USDT zichtbaar was. Deze herstelkandidaat vraagt
 bij een open crypto-assetvraag eerst het exacte handelspaar en bewaart de
@@ -26,7 +26,16 @@ De echte-providerselectorontwikkeling was **20/20** en de regressie **109/109**,
 zonder provider-, schema-, timeout-, parse- of validatiefout. De artifacts
 hebben SHA-256 `d6fea75684c2dbb1e14d366acf903b788991f157688bea60e9103ab994f0d267`
 en `3418a5965fb3829243d762db3bf9945fe94270a9b9e18a45fd659ec2b90a07e0`.
-PR-CI, deploy en onafhankelijke live-QA volgen pas na meting.
+[PR #1479](https://github.com/gvangalen/antigravity-trading-tool/pull/1479)
+is gemerged als `06a6d9fe7ad8d651c71d1f899c33e95bf4ad5159` nadat de
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46972532224)
+vijf geslaagde jobs had. De [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46974216896)
+had vijf geslaagde jobs; [Auto Deploy 46975744517](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46975744517)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact
+`06a6d9fe7ad8d651c71d1f899c33e95bf4ad5159` met HTTP 200. Dit bewijst
+deploymentidentiteit, geen ingelogde productacceptatie. De onafhankelijke
+live-QA van deze herstelrelease is nog niet uitgevoerd.
 
 ## FINN 3.0: persoonlijke antwoorden op open assetvragen (2 december 2026)
 
