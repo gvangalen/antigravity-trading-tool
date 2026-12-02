@@ -2,10 +2,14 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from backend.services.finn_v2_responses_front_door import (
     FinnResponsesFrontDoor, _personal_asset_market_scope,
     _personal_asset_outlook_request,
 )
+from backend.services.finn_v2_responses_answer_verifier import FinnResponsesAnswerVerifier
+from backend.services.finn_v2_run_service import _responses_clarification_original_message
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
@@ -36,6 +40,7 @@ def _owner_rows(*pairs):
 def test_open_asset_opinion_routes_only_open_read_only_questions():
     assert _personal_asset_outlook_request("Wat vind je van BTC op dit moment?", read_only=True)
     assert _personal_asset_outlook_request("What do you think about BTC today?", read_only=True)
+    assert _personal_asset_outlook_request("Was hältst du von BTC/USDT?", read_only=True)
     assert not _personal_asset_outlook_request("Wat is RSI?", read_only=True)
     assert not _personal_asset_outlook_request("Wat vind je van mijn BTC/USDT-setup?", read_only=True)
     assert not _personal_asset_outlook_request("Wat vind je van de BTC-koers?", read_only=True)
@@ -52,13 +57,21 @@ def test_open_asset_opinion_routes_only_open_read_only_questions():
     )
 
 
-def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
+def test_market_scope_requires_exact_pair_for_open_crypto_question():
     assert _personal_asset_market_scope(_owner_rows("USDT"), asset="BTC", explicit_pair=None) == (
-        ("BTC", "USDT"), ("BTC/USDT",),
+        None, ("BTC/USDT",),
     )
     assert _personal_asset_market_scope(_owner_rows("EUR", "USDT"), asset="BTC", explicit_pair=None) == (
         None, ("BTC/EUR", "BTC/USDT"),
     )
+    assert _personal_asset_market_scope(
+        _owner_rows("EUR"), asset="BTC", explicit_pair=None,
+        workspace_pair=("BTC", "USDT"),
+    ) == (None, ("BTC/EUR", "BTC/USDT"))
+    assert _personal_asset_market_scope(
+        _owner_rows(), asset="BTC", explicit_pair=None,
+        workspace_pair=("BTC", "USDT"),
+    )[0] is None
     assert _personal_asset_market_scope(
         _owner_rows("EUR", "USDT"), asset="BTC", explicit_pair=("BTC", "EUR"),
     ) == (("BTC", "EUR"), ("BTC/EUR",))
@@ -85,7 +98,7 @@ def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
     assert _personal_asset_market_scope(
         _owner_rows("EUR", "USDT"), asset="BTC", explicit_pair=None,
         excluded_pairs=("BTC/USDT",),
-    ) == (("BTC", "EUR"), ("BTC/EUR",))
+    ) == (None, ("BTC/EUR",))
     assert _personal_asset_market_scope(
         _owner_rows("USDT"), asset="BTC", explicit_pair=("BTC", "EUR"),
         pair_mentions=("BTC/EUR",), excluded_pairs=("BTC/USDT",),
@@ -163,7 +176,7 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
     )
     for saved_pairs, message, expected_pair, expected_reads, market_scope, available in (
-        (("USDT",), "Wat vind je van BTC op dit moment?", "BTC/USDT", 2, "exact", ["BTC/USDT"]),
+        (("USDT",), "Wat vind je van BTC op dit moment?", None, 1, "unresolved", ["BTC/USDT"]),
         (("EUR", "USDT"), "Wat vind je van BTC op dit moment?", None, 1, "unresolved", ["BTC/EUR", "BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/USD?", None, 1, "unsupported_requested_pair", ["BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/EUR versus BTC/USDT?", None, 1, "multiple_requested_pairs", ["BTC/USDT"]),
@@ -192,7 +205,8 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         asyncio.run(front.run(
             message=message, instructions="",
             conversation_context={}, verified_asset=None,
-            workspace_hints={"page": "/asset", "symbol": "BTC", "quote_currency": "EUR"},
+            workspace_hints={"page": "/asset", "symbol": "BTC",
+                             "quote_currency": saved_pairs[0] if saved_pairs else "EUR"},
         ))
         assert len(calls) == expected_reads
         assert calls[0].inputs == {
@@ -212,6 +226,169 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
             }
         else:
             assert observed[-1]["personal_asset_scope"]["available_pairs"] == available
+
+
+def test_open_btc_question_clarifies_conflicting_workspace_before_market_read(monkeypatch):
+    calls = []
+
+    async def loop_run(loop, **_kwargs):
+        call = loop.catalog.validate("get_personal_asset_outlook", {"asset": "BTC"})
+        result = await loop.executor(call)
+        return FinnResponsesResult(
+            text="BTC/EUR heeft nu score 42 en daarom zou ik deze markt kiezen.",
+            response_id="unsafe-market-answer",
+            tool_trace=({"name": call.name, "status": result["status"], "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="personal-btc",
+        model_led_coach=True,
+    )
+
+    async def fake_read(call):
+        calls.append(call)
+        return {"status": "completed", "results": _owner_rows("EUR")}
+
+    front.reads = AsyncMock(side_effect=fake_read)
+    output = asyncio.run(front.run(
+        message="Wat vind je van BTC op dit moment?", instructions="",
+        conversation_context={}, verified_asset=None,
+        workspace_hints={"page": "/asset", "symbol": "BTC", "quote_currency": "USDT"},
+    ))
+    assert [call.name for call in calls] == ["get_personal_asset_outlook"]
+    assert output.response.text == (
+        "Welk paar wil je bekijken: BTC/EUR of BTC/USDT? Dan pak ik je opgeslagen gegevens erbij."
+    )
+    assert output.response.response_id_reusable is False
+    assert output.response.tool_trace[-1]["name"] == "ask_for_clarification"
+    assert output.response.tool_trace[-1]["status"] == "needs_input"
+    assert output.response.tool_trace[-1]["result"]["reason"] == "personal_asset_pair_required"
+    verified = asyncio.run(FinnResponsesAnswerVerifier(client=object()).verify(
+        message="Wat vind je van BTC op dit moment?", result=output.response, locale="nl",
+    ))
+    assert verified.status == "clarification_required"
+    assert verified.clarification["reason"] == "personal_asset_pair_required"
+    assert verified.clarification["original_message"] == "Wat vind je van BTC op dit moment?"
+
+
+@pytest.mark.parametrize("original,selected,locale", (
+    ("Wat vind je van BTC op dit moment?", "BTC/USDT", "nl"),
+    ("Wat vind je van Bitcoin op dit moment?", "BTC/USDT", "nl"),
+    ("Wat vind je van BTC/USD?", "BTC/USDT", "nl"),
+    ("Wat vind je van BTC/USDT? Dat paar wil ik niet.", "BTC/EUR", "nl"),
+    ("Wat vind je van BTC/EUR versus BTC/USDT?", "BTC/USDT", "nl"),
+    ("Was hältst du von Bitcoin?", "BTC/USDT", "de"),
+))
+def test_pair_reply_resumes_original_open_question_with_exact_market_read(
+    monkeypatch, original, selected, locale,
+):
+    calls = []
+    observed = []
+
+    async def loop_run(loop, **_kwargs):
+        call = loop.catalog.validate("get_personal_asset_outlook", {"asset": "BTC"})
+        result = await loop.executor(call)
+        observed.append(result)
+        return FinnResponsesResult(
+            text=f"Ik vergelijk {result['personal_asset_scope']['pair']} met jouw profiel.",
+            response_id="resumed-read",
+            tool_trace=({"name": call.name, "status": result["status"], "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    front = FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="personal-btc-resume",
+        model_led_coach=True,
+    )
+
+    async def fake_read(call):
+        calls.append(call)
+        if call.name == "get_personal_asset_outlook":
+            return {"status": "completed", "results": _owner_rows("EUR")}
+        return {"status": "completed", "results": [
+            {"scope": scope, "status": "completed", "asset": "BTC"}
+            for scope in call.read_tools
+        ]}
+
+    front.reads = AsyncMock(side_effect=fake_read)
+    output = asyncio.run(front.run(
+        message=selected, instructions="",
+        conversation_context={"responses_clarification": {
+            "reason": "personal_asset_pair_required",
+            "original_message": original,
+            "question": "Welk paar wil je bekijken?",
+            "choices": ["BTC/EUR", "BTC/USDT"],
+        }},
+        resuming_clarification=True, verified_asset=None, locale=locale,
+        workspace_hints={"page": "/asset", "symbol": "BTC", "quote_currency": "EUR"},
+    ))
+    assert [call.name for call in calls] == [
+        "get_personal_asset_outlook", "get_personal_asset_market",
+    ]
+    assert calls[1].inputs == {"asset": "BTC", "quote_currency": selected.split("/")[1]}
+    assert observed[0]["personal_asset_scope"]["pair"] == selected
+    assert output.response.text == f"Ik vergelijk {selected} met jouw profiel."
+    assert all(call["name"] != "ask_for_clarification" for call in output.response.tool_trace)
+
+
+def test_unverified_market_scopes_never_keep_model_score_claim(monkeypatch):
+    async def loop_run(loop, **_kwargs):
+        call = loop.catalog.validate("get_personal_asset_outlook", {"asset": "BTC"})
+        result = await loop.executor(call)
+        return FinnResponsesResult(
+            text="BTC/USDT heeft score 42.", response_id="unsafe-score",
+            tool_trace=({"name": call.name, "status": result["status"], "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    for question in (
+        "Wat vind je van BTC/USD?",
+        "Wat vind je van BTC/USDT? Dat paar wil ik niet.",
+        "Wat vind je van BTC/EUR versus BTC/USDT?",
+    ):
+        front = FinnResponsesFrontDoor(
+            client=object(), session=object(), user_id=7, run_id="personal-btc-invalid",
+            model_led_coach=True,
+        )
+        front.reads = AsyncMock(return_value={"status": "completed", "results": _owner_rows("EUR")})
+        output = asyncio.run(front.run(
+            message=question, instructions="", conversation_context={}, verified_asset=None,
+        ))
+        assert "score 42" not in output.response.text
+        assert output.response.tool_trace[-1]["name"] == "ask_for_clarification"
+
+
+def test_repeated_pair_clarification_preserves_original_question():
+    original = "Wat vind je van BTC op dit moment?"
+    front = FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="personal-btc-repeat",
+        model_led_coach=True,
+    )
+    output = asyncio.run(front.run(
+        message="weet ik niet", instructions="", verified_asset=None,
+        conversation_context={"responses_clarification": {
+            "reason": "personal_asset_pair_required", "original_message": original,
+            "question": "Welk paar?", "choices": ["BTC/EUR", "BTC/USDT"],
+        }}, resuming_clarification=True,
+    ))
+    verified = asyncio.run(FinnResponsesAnswerVerifier(client=object()).verify(
+        message="weet ik niet", result=output.response, locale="nl",
+    ))
+    assert verified.status == "clarification_required"
+    assert _responses_clarification_original_message(
+        reason=verified.clarification["reason"],
+        clarification=verified.clarification, run_message="weet ik niet",
+    ) == original
 
 
 def test_stock_pair_request_never_substitutes_catalog_usd_for_eur(monkeypatch):

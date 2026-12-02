@@ -417,6 +417,7 @@ def _excluded_instrument_pair_mentions(message: str, *, asset: str) -> tuple[str
 def _personal_asset_market_scope(
     results: list[dict[str, Any]], *, asset: str, explicit_pair: tuple[str, str] | None,
     pair_mentions: tuple[str, ...] = (), excluded_pairs: tuple[str, ...] = (),
+    workspace_pair: tuple[str, str] | None = None,
 ) -> tuple[tuple[str, str] | None, tuple[str, ...]]:
     """Choose a market only from the user's pair or a complete owner read."""
     if explicit_pair is not None:
@@ -443,6 +444,12 @@ def _personal_asset_market_scope(
         quote = str(row.get("quote_currency") or "").upper()
         if str(row.get("symbol") or "").upper() == asset and quote in {"EUR", "USDT"}:
             pairs.add((asset, quote))
+    # A selected workspace market is useful evidence of ambiguity, but cannot
+    # by itself establish the owner's preferred market for an open question.
+    if (workspace_pair is not None and workspace_pair[0] == asset
+            and workspace_pair[1] in {"EUR", "USDT"}
+            and "/".join(workspace_pair) not in excluded_pairs):
+        pairs.add(workspace_pair)
     pairs = {pair for pair in pairs if "/".join(pair) not in excluded_pairs}
     labels = tuple("/".join(pair) for pair in sorted(pairs))
     if pair_mentions:
@@ -451,7 +458,44 @@ def _personal_asset_market_scope(
         return None, labels
     if inventory is None or watchlist is None or inventory_data.get("complete") is not True:
         return None, labels
-    return (next(iter(pairs)) if len(pairs) == 1 else None), labels
+    # One saved market is not proof that the user meant that market when they
+    # asked about the base asset. The catalog can offer another quote even if
+    # it has not yet been saved to this owner's watchlist or setups.
+    return None, labels
+
+
+def _personal_asset_pair_question(asset: str, choices: list[str], locale: str) -> str:
+    language = str(locale).split("-", 1)[0].lower()
+    if language == "en":
+        if len(choices) > 1:
+            return f"Which pair do you mean: {' or '.join(choices)}? Then I can check your saved context for that pair."
+        if choices:
+            return f"Do you mean {choices[0]} or another {asset} pair? Then I can check your saved context."
+        return f"Which trading pair do you mean for {asset}? Then I can check your saved context."
+    if language == "de":
+        if len(choices) > 1:
+            return f"Welches Paar meinst du: {' oder '.join(choices)}? Dann kann ich deine gespeicherten Angaben dazu prüfen."
+        if choices:
+            return f"Meinst du {choices[0]} oder ein anderes {asset}-Paar? Dann kann ich deine gespeicherten Angaben prüfen."
+        return f"Welches Handelspaar meinst du für {asset}? Dann kann ich deine gespeicherten Angaben prüfen."
+    if len(choices) > 1:
+        return f"Welk paar wil je bekijken: {' of '.join(choices)}? Dan pak ik je opgeslagen gegevens erbij."
+    if choices:
+        return f"Bedoel je {choices[0]} of een ander {asset}-paar? Dan pak ik je opgeslagen gegevens erbij."
+    return f"Welk handelspaar bedoel je voor {asset}? Dan pak ik je opgeslagen gegevens erbij."
+
+
+def _personal_asset_pair_clarification_trace(
+    question: str, choices: list[str], original_message: str,
+) -> dict[str, Any]:
+    return {
+        "name": "ask_for_clarification", "status": "needs_input",
+        "result": {
+            "status": "needs_input", "reason": "personal_asset_pair_required",
+            "question": question, "choices": choices,
+            "original_message": original_message,
+        },
+    }
 
 
 def _saved_indicator_configuration_read(facts) -> bool:
@@ -2403,6 +2447,47 @@ class FinnResponsesFrontDoor:
                 smart_dca_resumed = True
                 smart_dca_selected_name = chosen_name
                 smart_dca_original = original
+        if (resuming_clarification
+                and prior_clarification.get("reason") == "personal_asset_pair_required"):
+            original = str(prior_clarification.get("original_message") or "").strip()
+            original_assets = mentioned_catalog_symbols(original)
+            asset = next(iter(original_assets)) if len(original_assets) == 1 else None
+            exact_reply = re.fullmatch(
+                rf"(?:{re.escape(asset)}/)?(EUR|USDT)[.!]?" if asset else r"(?!)",
+                message.strip(), re.I,
+            )
+            if not (asset and exact_reply):
+                choices = [value for value in prior_clarification.get("choices") or []
+                           if isinstance(value, str) and re.fullmatch(r"[A-Z0-9]+/(?:EUR|USDT)", value)]
+                question = _personal_asset_pair_question(asset or "deze asset", choices, locale)
+                return FinnResponsesFrontDoorResult(
+                    FinnResponsesResult(
+                        text=question, response_id=f"personal-pair-{self.run_id}",
+                        tool_trace=(_personal_asset_pair_clarification_trace(question, choices, original),),
+                        answer_kind="free_text", response_id_reusable=False,
+                    ), None, locale=locale,
+                )
+            selected_pair = f"{asset}/{exact_reply.group(1).upper()}"
+            if selected_pair in _excluded_instrument_pair_mentions(original, asset=asset):
+                choices = [value for value in prior_clarification.get("choices") or []
+                           if isinstance(value, str) and value != selected_pair]
+                question = _personal_asset_pair_question(asset, choices, locale)
+                return FinnResponsesFrontDoorResult(
+                    FinnResponsesResult(
+                        text=question, response_id=f"personal-pair-{self.run_id}",
+                        tool_trace=(_personal_asset_pair_clarification_trace(question, choices, original),),
+                        answer_kind="free_text", response_id_reusable=False,
+                    ), None, locale=locale,
+                )
+            language = str(locale).split("-", 1)[0].lower()
+            message = {
+                "en": f"What do you think about {selected_pair} now?",
+                "de": f"Was hältst du von {selected_pair}?",
+            }.get(language, f"Wat vind je van {selected_pair} op dit moment?")
+            model_message = message
+            resuming_clarification = False
+            conversation_context = dict(conversation_context)
+            conversation_context.pop("responses_clarification", None)
         active_strategy_draft = dict(conversation_context.get("active_guided_operation") or {}).get(
             "operation_id"
         ) == "create_strategy"
@@ -5977,11 +6062,22 @@ class FinnResponsesFrontDoor:
                     read_result = await self.reads(call)
                 if call.name == "get_personal_asset_outlook" and len(mentioned_assets) == 1:
                     named_asset = next(iter(mentioned_assets))
+                    workspace_symbol = str(
+                        workspace_hints.get("symbol") or workspace_hints.get("workspace_asset") or ""
+                    ).strip().upper()
+                    workspace_quote = str(workspace_hints.get("quote_currency") or "").strip().upper()
+                    workspace_pair = (
+                        (workspace_symbol, workspace_quote)
+                        if (str((DEFAULT_ASSET_CATALOG.get(named_asset) or {}).get("asset_class") or "") == "crypto"
+                            and workspace_symbol == named_asset and workspace_quote in {"EUR", "USDT"})
+                        else None
+                    )
                     pair, candidates = _personal_asset_market_scope(
                         list(read_result.get("results") or []), asset=named_asset,
                         explicit_pair=requested_catalog_trading_pair(message),
                         pair_mentions=_positive_crypto_pair_mentions(message, asset=named_asset),
                         excluded_pairs=_excluded_instrument_pair_mentions(message, asset=named_asset),
+                        workspace_pair=workspace_pair,
                     )
                     asset_class = str((DEFAULT_ASSET_CATALOG.get(named_asset) or {}).get("asset_class") or "")
                     requested_pairs = _positive_crypto_pair_mentions(message, asset=named_asset)
@@ -7661,6 +7757,27 @@ class FinnResponsesFrontDoor:
         result = _complete_report_current_score_answer(result, feed_evidence, locale)
         if is_read_only_turn and workspace_hints.get("feed_draft_edited") is not True:
             result = _complete_selected_strategy_advice(result, feed_evidence, locale)
+        if is_read_only_turn and result.answer_kind == "free_text":
+            for trace_item in reversed(result.tool_trace):
+                if trace_item.get("name") != "get_personal_asset_outlook":
+                    continue
+                scope = (trace_item.get("result") or {}).get("personal_asset_scope") or {}
+                if (scope.get("market_scope") in {
+                        "unresolved", "unsupported_requested_pair",
+                        "excluded_requested_pair", "multiple_requested_pairs",
+                    } and scope.get("asset") in mentioned_assets):
+                    choices = [value for value in scope.get("available_pairs") or []
+                               if isinstance(value, str) and re.fullmatch(r"[A-Z0-9]+/(?:EUR|USDT)", value)]
+                    asset_label = str(scope["asset"])
+                    question = _personal_asset_pair_question(asset_label, choices, locale)
+                    result = replace(
+                        result, text=question,
+                        tool_trace=(*result.tool_trace,
+                                    _personal_asset_pair_clarification_trace(question, choices, message)),
+                        model_owned_repair=False,
+                        response_id_reusable=False,
+                    )
+                break
         recent_action_result = dict(conversation_context.get("previous_action_result") or {})
         if recent_action_result.get("owner_user_id") != self.user_id or recent_action_result.get("result_status") != "succeeded":
             recent_action_result = {}

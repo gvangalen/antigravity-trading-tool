@@ -1659,7 +1659,7 @@ def _smart_dca_identity_resume_input(
 def _responses_clarification_original_message(
     *, reason: str, clarification: dict[str, object], run_message: str,
 ) -> str:
-    if reason == "smart_dca_identity_unverified":
+    if reason in {"smart_dca_identity_unverified", "personal_asset_pair_required"}:
         return str(clarification.get("original_message") or run_message)
     return run_message
 
