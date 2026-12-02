@@ -5562,9 +5562,18 @@ class FinnResponsesFrontDoor:
                         message, asset=named_asset,
                     ):
                         stated_pair = None
+                    catalog_asset = DEFAULT_ASSET_CATALOG.get(named_asset) or {}
+                    stock_quote = str(catalog_asset.get("quote_currency") or "").upper()
+                    stated_instruments = _positive_instrument_pair_mentions(message, asset=named_asset)
+                    stock_quote_requested = (
+                        catalog_asset.get("asset_class") in {"stock", "etf"}
+                        and not _excluded_instrument_pair_mentions(message, asset=named_asset)
+                        and (not stated_instruments or stated_instruments == (f"{named_asset}/{stock_quote}",))
+                    )
                     call = replace(call, inputs={
                         "asset": named_asset,
-                        **({"quote_currency": stated_pair[1]} if stated_pair else {}),
+                        **({"quote_currency": stated_pair[1]} if stated_pair else
+                           {"quote_currency": stock_quote} if stock_quote_requested else {}),
                     })
                     model_asset = named_asset
                 if model_asset:
@@ -5990,7 +5999,8 @@ class FinnResponsesFrontDoor:
                         has_saved_setups = bool(((inventory or {}).get("data") or {}).get("setups"))
                         market_call = replace(
                             call, name="get_personal_asset_market",
-                            inputs={"asset": named_asset, **({"quote_currency": pair[1]} if pair else {})},
+                            inputs={"asset": named_asset, **({"quote_currency": pair[1]} if pair else
+                                                         {"quote_currency": catalog_quote} if noncrypto_market_ok else {})},
                             read_tools=("read_asset_scores", "read_market_snapshot")
                             + (("read_setup_market_matches",) if has_saved_setups else ()),
                         )

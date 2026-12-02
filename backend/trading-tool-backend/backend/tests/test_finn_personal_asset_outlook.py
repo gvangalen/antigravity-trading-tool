@@ -234,6 +234,7 @@ def test_stock_pair_request_never_substitutes_catalog_usd_for_eur(monkeypatch):
         for quote, expected_reads, market_scope in (
             ("EUR", 1, "unsupported_requested_pair"),
             ("USD", 2, "asset"),
+            ("bare", 2, "asset"),
         ):
             front = FinnResponsesFrontDoor(
                 client=object(), session=object(), user_id=7, run_id="stock-outlook",
@@ -255,10 +256,16 @@ def test_stock_pair_request_never_substitutes_catalog_usd_for_eur(monkeypatch):
 
             front.reads = AsyncMock(side_effect=fake_read)
             asyncio.run(front.run(
-                message=f"Wat vind je van {symbol}/{quote}?", instructions="",
+                message=(f"Wat vind je van {symbol}?" if quote == "bare" else
+                         f"Wat vind je van {symbol}/{quote}?"), instructions="",
                 conversation_context={}, verified_asset=None,
-                workspace_hints={"page": "/asset", "symbol": symbol, "quote_currency": "USD"},
+                workspace_hints={"page": "/asset", "symbol": symbol, "quote_currency": "EUR"},
             ))
-            assert calls[0].inputs == {"asset": symbol}
+            assert calls[0].inputs == {
+                "asset": symbol,
+                **({"quote_currency": "USD"} if quote != "EUR" else {}),
+            }
             assert len(calls) == expected_reads
+            if quote != "EUR":
+                assert calls[1].inputs == {"asset": symbol, "quote_currency": "USD"}
             assert observed[-1]["personal_asset_scope"]["market_scope"] == market_scope
