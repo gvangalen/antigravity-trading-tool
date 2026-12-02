@@ -1268,16 +1268,15 @@ class FinnResponsesLoop:
                         remaining = remaining_lifecycle_seconds()
                         if remaining is not None and remaining <= 3.25:
                             raise FinnResponsesError("responses_lifecycle_budget_exhausted")
+                        tool_timeout = (
+                            max(self.tool_timeout_seconds, 18.0)
+                            if call.evaluation_operation_id or call.name == "get_personal_asset_outlook"
+                            else max(self.tool_timeout_seconds, 8.0)
+                            if call.operation_id else self.tool_timeout_seconds
+                        )
                         output = await asyncio.wait_for(
                             self.executor(call),
-                            timeout=min(
-                                (max(self.tool_timeout_seconds, 18.0) if call.evaluation_operation_id else
-                                 max(self.tool_timeout_seconds, 8.0) if call.operation_id else self.tool_timeout_seconds),
-                                remaining - 3.0 if remaining is not None else (
-                                    (max(self.tool_timeout_seconds, 18.0) if call.evaluation_operation_id else
-                                     max(self.tool_timeout_seconds, 8.0) if call.operation_id else self.tool_timeout_seconds)
-                                ),
-                            ),
+                            timeout=min(tool_timeout, remaining - 3.0 if remaining is not None else tool_timeout),
                         )
                     if not isinstance(output, dict):
                         raise FinnResponsesToolError("tool_output_not_typed_json")

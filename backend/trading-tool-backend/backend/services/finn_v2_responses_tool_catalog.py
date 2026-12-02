@@ -117,6 +117,9 @@ class FinnResponsesToolCatalog:
         # add a new action/evaluation operation to the sealed registry matrix.
         self.read_tools["get_saved_setup_inventory"] = ("read_saved_setup_inventory",)
         self.read_tools["get_profile_portfolio_and_bots"] = ("read_profile", "read_portfolio")
+        self.read_tools["get_personal_asset_outlook"] = (
+            "read_profile", "read_portfolio", "read_saved_setup_inventory", "read_watchlist",
+        )
         self.read_tools["get_forward_returns"] = ("read_active_asset", "read_forward_returns")
         self.read_tools["get_saved_setup"] = ("read_active_setup", "read_asset_scores")
         self.read_tools["get_current_asset_scores"] = ("read_active_asset", "read_asset_scores")
@@ -201,6 +204,16 @@ class FinnResponsesToolCatalog:
                     "allocation. Read the full owner portfolio without an asset filter; "
                     "distinguish total Paper cash from each bot's Paper cash and budget "
                     "limit. A preference does not prove personal suitability."
+                )
+            if name == "get_personal_asset_outlook":
+                description += (
+                    " Use for an open personal opinion about one named asset. The server reads "
+                    "the owner's profile, full portfolio, saved setups and watchlist first, "
+                    "then reads the score, latest quote and setup matches only for a verified "
+                    "single market. If several pairs remain possible, ask which pair the trader "
+                    "means; do not silently use the workspace pair. Ground the answer in one "
+                    "relevant saved preference and plan when present. A profile preference or "
+                    "benchmark score alone does not establish an entry or a suitable trade."
                 )
             if name == "get_active_plan_and_strategy":
                 description += (
@@ -363,6 +376,7 @@ class FinnResponsesToolCatalog:
             }
             if name in {"get_current_asset_scores", "get_setup_market_matches",
                         "get_market_snapshot", "get_forward_returns", "get_saved_setup", "get_active_plan_and_strategy",
+                        "get_personal_asset_outlook",
                         "get_indicator_snapshot", "get_current_technical_snapshot"}:
                 properties["quote_currency"] = {
                     "type": ["string", "null"], "enum": ["EUR", "USDT", None],
@@ -658,6 +672,7 @@ class FinnResponsesToolCatalog:
             allowed = {"asset", "timeframe"}
             if name in {"get_current_asset_scores", "get_setup_market_matches",
                         "get_market_snapshot", "get_forward_returns", "get_saved_setup", "get_active_plan_and_strategy",
+                        "get_personal_asset_outlook",
                         "get_indicator_snapshot", "get_current_technical_snapshot"}:
                 allowed.add("quote_currency")
             if name == "get_closed_trade_review":

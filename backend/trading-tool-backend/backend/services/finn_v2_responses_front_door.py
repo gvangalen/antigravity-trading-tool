@@ -338,6 +338,61 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
     return None
 
 
+def _personal_asset_outlook_request(message: str, *, read_only: bool) -> bool:
+    """An open asset opinion is personal, even without the word 'my'."""
+    if not read_only or len(mentioned_catalog_symbols(message)) != 1:
+        return False
+    if not re.search(
+        r"\b(?:wat\s+(?:vind|denk)\s+(?:je|jij)\s+van|hoe\s+kijk\s+je\s+naar|"
+        r"what\s+do\s+you\s+think\s+(?:of|about)|how\s+do\s+you\s+view|"
+        r"was\s+h[aä]ltst\s+du\s+von)\b",
+        message, re.I,
+    ):
+        return False
+    # Specific plan, quote, chart and account questions retain their existing
+    # exact-source routes. This path is only for an open asset outlook.
+    return not bool(re.search(
+        r"\b(?:setup\w*|plan\w*|strateg\w*|bot\w*|portefeuille|portfolio|"
+        r"positie\w*|position\w*|score\w*|benchmark\w*|indicator\w*|"
+        r"koers\w*|prijs\w*|price\w*|chart\w*|grafiek\w*|"
+        r"koop\w*|buy|verkoop\w*|sell)\b",
+        message, re.I,
+    ))
+
+
+def _personal_asset_market_scope(
+    results: list[dict[str, Any]], *, asset: str, explicit_pair: tuple[str, str] | None,
+) -> tuple[tuple[str, str] | None, tuple[str, ...]]:
+    """Choose a market only from the user's pair or a complete owner read."""
+    if explicit_pair is not None:
+        return explicit_pair, ("/".join(explicit_pair),)
+    inventory = next((item for item in results if item.get("scope") == "read_saved_setup_inventory"
+                      and item.get("status") == "completed"), None)
+    watchlist = next((item for item in results if item.get("scope") == "read_watchlist"
+                      and item.get("status") == "completed"), None)
+    pairs: set[tuple[str, str]] = set()
+    inventory_data = (inventory or {}).get("data") or {}
+    if inventory_data.get("complete") is True:
+        for row in inventory_data.get("setups") or []:
+            if (not isinstance(row, dict) or type(row.get("market_id")) is not int
+                    or row["market_id"] <= 0):
+                continue
+            quote = str(row.get("quote_currency") or "").upper()
+            if str(row.get("symbol") or "").upper() == asset and quote in {"EUR", "USDT"}:
+                pairs.add((asset, quote))
+    for row in ((watchlist or {}).get("data") or {}).get("symbols") or []:
+        if (not isinstance(row, dict) or type(row.get("market_id")) is not int
+                or row["market_id"] <= 0):
+            continue
+        quote = str(row.get("quote_currency") or "").upper()
+        if str(row.get("symbol") or "").upper() == asset and quote in {"EUR", "USDT"}:
+            pairs.add((asset, quote))
+    labels = tuple("/".join(pair) for pair in sorted(pairs))
+    if inventory is None or watchlist is None or inventory_data.get("complete") is not True:
+        return None, labels
+    return (next(iter(pairs)) if len(pairs) == 1 else None), labels
+
+
 def _saved_indicator_configuration_read(facts) -> bool:
     """A stored indicator setting needs its owner-scoped indicator read first."""
     return (
@@ -1180,6 +1235,16 @@ class FinnResponsesFrontDoor:
             "Lead the conversation: answer directly when general reasoning suffices, ask one "
             "useful follow-up when a choice is missing, and call one or more FINN tools when "
             "the answer needs saved account facts, a personal assessment, or current data. "
+            "For an open opinion about one named asset, get_personal_asset_outlook is the "
+            "personal context for this turn. Start with one relevant saved profile choice "
+            "and the owner's actual plan or position when present. Compare a saved setup "
+            "condition with a current measured score only when the exact pair and source "
+            "status are verified. Explain one practical next step in plain language. If "
+            "several pairs remain possible, name them and ask which to assess; never use "
+            "the displayed page's pair without owner evidence. Do not recite a generic "
+            "indicator checklist, repeat a canned score disclaimer, or ask again for a "
+            "saved profile preference. Explain any missing or dated source only when it "
+            "changes the practical answer, using ordinary language. "
             "When discussing the saved trader profile, connect one relevant saved preference "
             "to the user's current goal, plan, setup, or bot proposal. If the next choice is "
             "unclear, ask one concrete question about it; do not ask for profile facts already "
@@ -5427,6 +5492,16 @@ class FinnResponsesFrontDoor:
                             if key != "strategy_name"
                         })
                 model_asset = call.inputs.get("asset")
+                if call.name == "get_personal_asset_outlook" and len(mentioned_assets) == 1:
+                    # The named asset, never a model argument or workspace tab,
+                    # owns this read. A quote is accepted only from the user.
+                    named_asset = next(iter(mentioned_assets))
+                    stated_pair = requested_catalog_trading_pair(message)
+                    call = replace(call, inputs={
+                        "asset": named_asset,
+                        **({"quote_currency": stated_pair[1]} if stated_pair else {}),
+                    })
+                    model_asset = named_asset
                 if model_asset:
                     pair_match = re.fullmatch(r"([A-Z][A-Z0-9]*)/(EUR|USDT)", str(model_asset), re.I)
                     named_pair = (
@@ -5826,6 +5901,47 @@ class FinnResponsesFrontDoor:
                     }
                 else:
                     read_result = await self.reads(call)
+                if call.name == "get_personal_asset_outlook" and len(mentioned_assets) == 1:
+                    named_asset = next(iter(mentioned_assets))
+                    pair, candidates = _personal_asset_market_scope(
+                        list(read_result.get("results") or []), asset=named_asset,
+                        explicit_pair=requested_catalog_trading_pair(message),
+                    )
+                    asset_class = str((DEFAULT_ASSET_CATALOG.get(named_asset) or {}).get("asset_class") or "")
+                    if pair is not None or (asset_class != "crypto" and not candidates):
+                        inventory = next((item for item in read_result.get("results") or []
+                                          if item.get("scope") == "read_saved_setup_inventory"
+                                          and item.get("status") == "completed"), None)
+                        has_saved_setups = bool(((inventory or {}).get("data") or {}).get("setups"))
+                        market_call = replace(
+                            call, name="get_personal_asset_market",
+                            inputs={"asset": named_asset, **({"quote_currency": pair[1]} if pair else {})},
+                            read_tools=("read_asset_scores", "read_market_snapshot")
+                            + (("read_setup_market_matches",) if has_saved_setups else ()),
+                        )
+                        market_result = await self.reads(market_call)
+                        read_result = {
+                            **read_result,
+                            "results": [*(read_result.get("results") or []),
+                                        *(market_result.get("results") or [])],
+                            "status": ("completed" if read_result.get("status") == "completed"
+                                       and market_result.get("status") == "completed" else "partial"),
+                        }
+                    read_result["personal_asset_scope"] = {
+                        "asset": named_asset,
+                        "pair": "/".join(pair) if pair else None,
+                        "available_pairs": list(candidates),
+                        "market_scope": "exact" if pair else "asset" if asset_class != "crypto" else "unresolved",
+                    }
+                    read_result["evidence_boundary"] = (
+                        "Use the saved profile and this owner's actual portfolio and plans to answer personally. "
+                        "A plan condition is an entry rule only when its typed fields prove it. "
+                        "If market_scope is unresolved, ask which exact pair to assess; never borrow the "
+                        "workspace pair or describe a current score or quote. If a market read is unavailable, "
+                        "state what is known from the saved plan and what cannot yet be assessed. "
+                        "Do not treat Paper cash or a bot budget as invested value. Give one useful next step."
+                    )
+                    read_result["finalize_now"] = True
                 if (recent_smart_dca_target and call.name == "get_active_plan_and_strategy"
                         and call.operation_id is None
                         and call.inputs.get("setup_id") == recent_smart_dca_target[0]
@@ -7149,6 +7265,9 @@ class FinnResponsesFrontDoor:
             required_read_tool_name=(
                 independent_read_tool
                 if independent_read_tool
+                else "get_personal_asset_outlook"
+                if (is_read_only_turn and not pending_operation and not resuming_clarification
+                    and _personal_asset_outlook_request(message, read_only=True))
                 else "get_open_plan_draft"
                 if guided_draft_question
                 else "get_market_snapshot"

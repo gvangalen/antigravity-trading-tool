@@ -1,0 +1,168 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from backend.services.finn_v2_responses_front_door import (
+    FinnResponsesFrontDoor, _personal_asset_market_scope,
+    _personal_asset_outlook_request,
+)
+from backend.services.finn_v2_responses_loop import FinnResponsesResult
+from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
+from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
+
+
+def _owner_rows(*pairs):
+    return [
+        {"scope": "read_profile", "status": "completed", "data": {
+            "has_profile": True, "trader_profile": {"asset_focus": ["bitcoin"]},
+        }},
+        {"scope": "read_portfolio", "status": "completed", "asset": None,
+         "data": {"global": {"cash_balance": 1000, "invested_value": 0}}},
+        {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+            "complete": True, "setups": [
+                {"setup_id": number, "symbol": "BTC", "market_id": number,
+                 "quote_currency": quote, "pair": f"BTC/{quote}"}
+                for number, quote in enumerate(pairs, 1)
+            ],
+        }},
+        {"scope": "read_watchlist", "status": "completed", "data": {
+            "symbols": [{"symbol": "BTC", "market_id": number,
+                         "quote_currency": quote, "pair": f"BTC/{quote}"}
+                        for number, quote in enumerate(pairs, 1)],
+        }},
+    ]
+
+
+def test_open_asset_opinion_routes_only_open_read_only_questions():
+    assert _personal_asset_outlook_request("Wat vind je van BTC op dit moment?", read_only=True)
+    assert _personal_asset_outlook_request("What do you think about BTC today?", read_only=True)
+    assert not _personal_asset_outlook_request("Wat is RSI?", read_only=True)
+    assert not _personal_asset_outlook_request("Wat vind je van mijn BTC/USDT-setup?", read_only=True)
+    assert not _personal_asset_outlook_request("Wat vind je van de BTC-koers?", read_only=True)
+    assert not _personal_asset_outlook_request("Wat vind je van BTC kopen?", read_only=False)
+
+
+def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
+    assert _personal_asset_market_scope(_owner_rows("USDT"), asset="BTC", explicit_pair=None) == (
+        ("BTC", "USDT"), ("BTC/USDT",),
+    )
+    assert _personal_asset_market_scope(_owner_rows("EUR", "USDT"), asset="BTC", explicit_pair=None) == (
+        None, ("BTC/EUR", "BTC/USDT"),
+    )
+    assert _personal_asset_market_scope(
+        _owner_rows("EUR", "USDT"), asset="BTC", explicit_pair=("BTC", "EUR"),
+    ) == (("BTC", "EUR"), ("BTC/EUR",))
+    rows = _owner_rows("USDT")
+    rows[2]["data"]["complete"] = False
+    assert _personal_asset_market_scope(rows, asset="BTC", explicit_pair=None)[0] is None
+    rows = _owner_rows("USDT")
+    rows[3]["status"] = "unavailable"
+    assert _personal_asset_market_scope(rows, asset="BTC", explicit_pair=None)[0] is None
+
+
+def test_personal_asset_tool_is_read_only_and_validates_quote():
+    catalog = FinnResponsesToolCatalog()
+    assert catalog.read_tools["get_personal_asset_outlook"] == (
+        "read_profile", "read_portfolio", "read_saved_setup_inventory", "read_watchlist",
+    )
+    call = catalog.validate("get_personal_asset_outlook", {
+        "asset": "BTC", "timeframe": None, "quote_currency": "USDT",
+    })
+    assert call.operation_id is None
+    assert call.inputs["quote_currency"] == "USDT"
+
+
+def test_personal_asset_portfolio_read_stays_account_wide():
+    selectors = {}
+
+    class Reads:
+        async def execute_tool(self, **kwargs):
+            selectors[kwargs["tool_name"]] = kwargs["selector"]
+            return SimpleNamespace(
+                success=True, availability="available", freshness_status="unknown",
+                source="owner_database", asset="BTC", result={}, error_codes=[], as_of=None,
+            )
+
+    executor = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="personal-btc")
+    executor.reads = Reads()
+    asyncio.run(executor(FinnResponsesToolCatalog().validate(
+        "get_personal_asset_outlook", {"asset": "BTC", "quote_currency": "USDT"},
+    )))
+    assert selectors["read_profile"]["asset"] == "BTC"
+    assert "asset" not in selectors["read_portfolio"]
+    assert selectors["read_saved_setup_inventory"]["asset"] == "BTC"
+
+
+def test_frontdoor_requires_personal_read_for_open_btc_opinion(monkeypatch):
+    front = FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="personal-btc",
+        model_led_coach=True,
+    )
+    loop_run = AsyncMock(return_value=FinnResponsesResult(
+        text="Ik lees je BTC-context.", response_id="personal-read", tool_trace=(),
+        answer_kind="free_text", model_led_coach=True,
+    ))
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    asyncio.run(front.run(
+        message="Wat vind je van BTC op dit moment?", instructions="",
+        conversation_context={}, verified_asset=None,
+    ))
+    assert loop_run.await_args.kwargs["required_read_tool_name"] == "get_personal_asset_outlook"
+
+
+def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch):
+    observed = []
+
+    async def loop_run(loop, **_kwargs):
+        call = loop.catalog.validate("get_personal_asset_outlook", {
+            "asset": "ETH", "timeframe": None, "quote_currency": None,
+        })
+        result = await loop.executor(call)
+        observed.append(result)
+        return FinnResponsesResult(
+            text="Ik bespreek je opgeslagen BTC-context.", response_id="personal-read",
+            tool_trace=({"name": call.name, "status": result["status"], "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    for saved_pairs, expected_pair, expected_reads in (
+        (("USDT",), "BTC/USDT", 2),
+        (("EUR", "USDT"), None, 1),
+    ):
+        front = FinnResponsesFrontDoor(
+            client=object(), session=object(), user_id=7, run_id="personal-btc",
+            model_led_coach=True,
+        )
+        async def fake_read(call):
+            calls.append(call)
+            if call.name == "get_personal_asset_outlook":
+                return {"status": "completed", "results": _owner_rows(*saved_pairs)}
+            return {"status": "completed", "results": [
+                {"scope": tool, "status": "completed", "asset": "BTC"}
+                for tool in call.read_tools
+            ]}
+        calls = []
+        front.reads = AsyncMock(side_effect=fake_read)
+        asyncio.run(front.run(
+            message="Wat vind je van BTC op dit moment?", instructions="",
+            conversation_context={}, verified_asset=None,
+            workspace_hints={"page": "/asset", "symbol": "BTC", "quote_currency": "EUR"},
+        ))
+        assert len(calls) == expected_reads
+        assert calls[0].inputs == {"asset": "BTC"}
+        assert observed[-1]["personal_asset_scope"]["pair"] == expected_pair
+        if expected_pair:
+            assert calls[1].inputs == {"asset": "BTC", "quote_currency": "USDT"}
+            assert {row["scope"] for row in observed[-1]["results"]} >= {
+                "read_profile", "read_portfolio", "read_saved_setup_inventory",
+                "read_asset_scores", "read_market_snapshot", "read_setup_market_matches",
+            }
+        else:
+            assert observed[-1]["personal_asset_scope"]["available_pairs"] == [
+                "BTC/EUR", "BTC/USDT",
+            ]
