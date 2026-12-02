@@ -167,12 +167,13 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         (("EUR", "USDT"), "Wat vind je van BTC op dit moment?", None, 1, "unresolved", ["BTC/EUR", "BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/USD?", None, 1, "unsupported_requested_pair", ["BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/EUR versus BTC/USDT?", None, 1, "multiple_requested_pairs", ["BTC/USDT"]),
-        (("USDT",), "Wat vind je van BTC, maar niet BTC/USDT?", None, 1, "unresolved", []),
+        (("USDT",), "Wat vind je van BTC, maar niet BTC/USDT?", None, 1, "excluded_requested_pair", []),
         (("USDT",), "Wat vind je van BTC? BTC/USDT wil ik niet.", None, 1, "excluded_requested_pair", []),
         (("USDT",), "Wat vind je van BTC? Ik wil niet in BTC/USDT.", None, 1, "excluded_requested_pair", []),
         (("USDT",), "Wat vind je van BTC/USDT? Dat paar wil ik niet.", None, 1, "excluded_requested_pair", []),
         (("USDT",), "Wat vind je van BTC zonder BTC/USDT?", None, 1, "excluded_requested_pair", []),
         (("USDT",), "Wat vind je van BTC? Niet BTC/USDT maar BTC/EUR.", "BTC/EUR", 2, "exact", ["BTC/EUR"]),
+        (("USDT",), "Wat vind je van BTC/USDT? Ik ben niet zeker.", "BTC/USDT", 2, "exact", ["BTC/USDT"]),
     ):
         front = FinnResponsesFrontDoor(
             client=object(), session=object(), user_id=7, run_id="personal-btc",
@@ -196,7 +197,8 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         assert len(calls) == expected_reads
         assert calls[0].inputs == {
             "asset": "BTC",
-            **({"quote_currency": "EUR"} if message.endswith("maar BTC/EUR.") else {}),
+            **({"quote_currency": "EUR"} if message.endswith("maar BTC/EUR.") else
+               {"quote_currency": "USDT"} if message.endswith("Ik ben niet zeker.") else {}),
         }
         assert observed[-1]["personal_asset_scope"]["pair"] == expected_pair
         assert observed[-1]["personal_asset_scope"]["market_scope"] == market_scope
@@ -210,3 +212,53 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
             }
         else:
             assert observed[-1]["personal_asset_scope"]["available_pairs"] == available
+
+
+def test_stock_pair_request_never_substitutes_catalog_usd_for_eur(monkeypatch):
+    observed = []
+
+    async def loop_run(loop, **_kwargs):
+        call = loop.catalog.validate("get_personal_asset_outlook", {"asset": "BTC"})
+        result = await loop.executor(call)
+        observed.append(result)
+        return FinnResponsesResult(
+            text="Ik licht het gevraagde aandeel toe.", response_id="stock-read",
+            tool_trace=({"name": call.name, "status": result["status"], "result": result},),
+            answer_kind="free_text", model_led_coach=True,
+        )
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
+    )
+    for symbol in ("AAPL", "SPY"):
+        for quote, expected_reads, market_scope in (
+            ("EUR", 1, "unsupported_requested_pair"),
+            ("USD", 2, "asset"),
+        ):
+            front = FinnResponsesFrontDoor(
+                client=object(), session=object(), user_id=7, run_id="stock-outlook",
+                model_led_coach=True,
+            )
+            calls = []
+
+            async def fake_read(call):
+                calls.append(call)
+                if call.name == "get_personal_asset_outlook":
+                    return {"status": "completed", "results": [
+                        {"scope": "read_profile", "status": "completed", "data": {}},
+                        {"scope": "read_portfolio", "status": "completed", "data": {}},
+                        {"scope": "read_saved_setup_inventory", "status": "completed",
+                         "data": {"complete": True, "setups": []}},
+                        {"scope": "read_watchlist", "status": "completed", "data": {"symbols": []}},
+                    ]}
+                return {"status": "completed", "results": []}
+
+            front.reads = AsyncMock(side_effect=fake_read)
+            asyncio.run(front.run(
+                message=f"Wat vind je van {symbol}/{quote}?", instructions="",
+                conversation_context={}, verified_asset=None,
+                workspace_hints={"page": "/asset", "symbol": symbol, "quote_currency": "USD"},
+            ))
+            assert calls[0].inputs == {"asset": symbol}
+            assert len(calls) == expected_reads
+            assert observed[-1]["personal_asset_scope"]["market_scope"] == market_scope

@@ -368,8 +368,13 @@ def _personal_asset_outlook_request(message: str, *, read_only: bool) -> bool:
 def _positive_crypto_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
     if str((DEFAULT_ASSET_CATALOG.get(asset) or {}).get("asset_class") or "") != "crypto":
         return ()
+    return _positive_instrument_pair_mentions(message, asset=asset)
+
+
+def _positive_instrument_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
     positive = re.sub(
-        r"\b(?:niet|not|geen|kein)\s+[A-Za-z0-9]{2,10}/[A-Za-z0-9]{2,10}",
+        r"\b(?:niet|not|geen|kein\w*|zonder|without|ohne)\s+"
+        r"[A-Za-z0-9]{2,10}/[A-Za-z0-9]{2,10}",
         " ", message, flags=re.I,
     )
     return tuple(sorted({
@@ -380,30 +385,33 @@ def _positive_crypto_pair_mentions(message: str, *, asset: str) -> tuple[str, ..
     }))
 
 
-def _excluded_crypto_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
-    if str((DEFAULT_ASSET_CATALOG.get(asset) or {}).get("asset_class") or "") != "crypto":
-        return ()
-    prefixed = {
-        f"{base.upper()}/{quote.upper()}" for base, quote in re.findall(
-            r"\b(?:niet|not|geen|kein)\s+([A-Za-z0-9]{2,10})/([A-Za-z0-9]{2,10})",
-            message, flags=re.I,
-        ) if base.upper() == asset
-    }
-    all_pairs = {
-        f"{base.upper()}/{quote.upper()}" for base, quote in re.findall(
-            r"(?<![A-Za-z0-9])([A-Za-z0-9]{2,10})/([A-Za-z0-9]{2,10})(?![A-Za-z0-9])",
-            message, flags=re.I,
-        ) if base.upper() == asset
-    }
-    # A single pair with a negation anywhere in the same request may be
-    # rejected after the pair or by pronoun ("dat paar wil ik niet"). The
-    # generic pair parser cannot prove positive intent in that case.
-    if len(all_pairs) == 1 and re.search(
-        r"\b(?:niet|not|geen|kein\w*|never|no|zonder|without|ohne|"
-        r"vermijd\w*|avoid\w*|exclude\w*|uitgesloten)\b|don['’]t", message, re.I,
+def _excluded_instrument_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
+    """Recognize a rejection attached to the pair, not unrelated uncertainty."""
+    excluded = set()
+    for match in re.finditer(
+        r"(?<![A-Za-z0-9])([A-Za-z0-9]{2,10})/([A-Za-z0-9]{2,10})(?![A-Za-z0-9])",
+        message, flags=re.I,
     ):
-        prefixed.update(all_pairs)
-    return tuple(sorted(prefixed))
+        if match.group(1).upper() != asset:
+            continue
+        before = message[max(0, match.start() - 55):match.start()]
+        after = message[match.end():match.end() + 70]
+        prefix_rejected = re.search(
+            r"\b(?:niet|not|geen|kein\w*|zonder|without|ohne|vermijd\w*|avoid\w*)"
+            r"\s+(?:in\s+)?$", before, re.I,
+        )
+        suffix_rejected = re.match(
+            r"\s+(?:wil\s+ik\s+niet|bedoel\s+ik\s+niet|is\s+uitgesloten|"
+            r"i\s+do\s+not\s+want|i\s+don't\s+want)", after, re.I,
+        )
+        pronoun_rejected = re.match(
+            r"\s*[.!?]\s*(?:dat|dit|that|this)\s+(?:paar|pair)\s+"
+            r"(?:wil\s+ik\s+niet|bedoel\s+ik\s+niet|is\s+uitgesloten|"
+            r"i\s+do\s+not\s+want|i\s+don't\s+want)", after, re.I,
+        )
+        if prefix_rejected or suffix_rejected or pronoun_rejected:
+            excluded.add(f"{match.group(1).upper()}/{match.group(2).upper()}")
+    return tuple(sorted(excluded))
 
 
 def _personal_asset_market_scope(
@@ -5550,7 +5558,7 @@ class FinnResponsesFrontDoor:
                     # owns this read. A quote is accepted only from the user.
                     named_asset = next(iter(mentioned_assets))
                     stated_pair = requested_catalog_trading_pair(message)
-                    if stated_pair and "/".join(stated_pair) in _excluded_crypto_pair_mentions(
+                    if stated_pair and "/".join(stated_pair) in _excluded_instrument_pair_mentions(
                         message, asset=named_asset,
                     ):
                         stated_pair = None
@@ -5964,12 +5972,18 @@ class FinnResponsesFrontDoor:
                         list(read_result.get("results") or []), asset=named_asset,
                         explicit_pair=requested_catalog_trading_pair(message),
                         pair_mentions=_positive_crypto_pair_mentions(message, asset=named_asset),
-                        excluded_pairs=_excluded_crypto_pair_mentions(message, asset=named_asset),
+                        excluded_pairs=_excluded_instrument_pair_mentions(message, asset=named_asset),
                     )
                     asset_class = str((DEFAULT_ASSET_CATALOG.get(named_asset) or {}).get("asset_class") or "")
                     requested_pairs = _positive_crypto_pair_mentions(message, asset=named_asset)
-                    excluded_pairs = _excluded_crypto_pair_mentions(message, asset=named_asset)
-                    if pair is not None or (asset_class != "crypto" and not candidates):
+                    requested_instruments = _positive_instrument_pair_mentions(message, asset=named_asset)
+                    excluded_pairs = _excluded_instrument_pair_mentions(message, asset=named_asset)
+                    catalog_quote = str((DEFAULT_ASSET_CATALOG.get(named_asset) or {}).get("quote_currency") or "").upper()
+                    noncrypto_market_ok = (
+                        asset_class != "crypto" and not candidates and not excluded_pairs
+                        and (not requested_instruments or requested_instruments == (f"{named_asset}/{catalog_quote}",))
+                    )
+                    if pair is not None or noncrypto_market_ok:
                         inventory = next((item for item in read_result.get("results") or []
                                           if item.get("scope") == "read_saved_setup_inventory"
                                           and item.get("status") == "completed"), None)
@@ -5993,10 +6007,12 @@ class FinnResponsesFrontDoor:
                         "pair": "/".join(pair) if pair else None,
                         "available_pairs": list(candidates),
                         "requested_pairs": list(requested_pairs),
+                        "requested_instruments": list(requested_instruments),
                         "excluded_pairs": list(excluded_pairs),
                         "market_scope": (
-                            "exact" if pair else "asset" if asset_class != "crypto" else
-                            "excluded_requested_pair" if set(requested_pairs) & set(excluded_pairs) else
+                            "exact" if pair else "asset" if noncrypto_market_ok else
+                            "excluded_requested_pair" if excluded_pairs else
+                            "unsupported_requested_pair" if asset_class != "crypto" and requested_instruments else
                             "unsupported_requested_pair" if len(requested_pairs) == 1 else
                             "multiple_requested_pairs" if len(requested_pairs) > 1 else "unresolved"
                         ),
