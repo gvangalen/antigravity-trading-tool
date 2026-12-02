@@ -342,6 +342,11 @@ def _personal_asset_outlook_request(message: str, *, read_only: bool) -> bool:
     """An open asset opinion is personal, even without the word 'my'."""
     if not read_only or len(mentioned_catalog_symbols(message)) != 1:
         return False
+    named_asset = next(iter(mentioned_catalog_symbols(message)))
+    if len(_positive_crypto_pair_mentions(message, asset=named_asset)) > 1:
+        # A comparison needs two separately verified markets, never this
+        # single-market outlook route.
+        return False
     if not re.search(
         r"\b(?:wat\s+(?:vind|denk)\s+(?:je|jij)\s+van|hoe\s+kijk\s+je\s+naar|"
         r"what\s+do\s+you\s+think\s+(?:of|about)|how\s+do\s+you\s+view|"
@@ -360,8 +365,24 @@ def _personal_asset_outlook_request(message: str, *, read_only: bool) -> bool:
     ))
 
 
+def _positive_crypto_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
+    if str((DEFAULT_ASSET_CATALOG.get(asset) or {}).get("asset_class") or "") != "crypto":
+        return ()
+    positive = re.sub(
+        r"\b(?:niet|not|geen|kein)\s+[A-Za-z0-9]{2,10}/[A-Za-z0-9]{2,10}",
+        " ", message, flags=re.I,
+    )
+    return tuple(sorted({
+        f"{base.upper()}/{quote.upper()}" for base, quote in re.findall(
+            r"(?<![A-Za-z0-9])([A-Za-z0-9]{2,10})/([A-Za-z0-9]{2,10})(?![A-Za-z0-9])",
+            positive, flags=re.I,
+        ) if base.upper() == asset
+    }))
+
+
 def _personal_asset_market_scope(
     results: list[dict[str, Any]], *, asset: str, explicit_pair: tuple[str, str] | None,
+    pair_mentions: tuple[str, ...] = (),
 ) -> tuple[tuple[str, str] | None, tuple[str, ...]]:
     """Choose a market only from the user's pair or a complete owner read."""
     if explicit_pair is not None:
@@ -388,6 +409,10 @@ def _personal_asset_market_scope(
         if str(row.get("symbol") or "").upper() == asset and quote in {"EUR", "USDT"}:
             pairs.add((asset, quote))
     labels = tuple("/".join(pair) for pair in sorted(pairs))
+    if pair_mentions:
+        # Explain the supported owner alternatives without reading a market
+        # that the user did not select.
+        return None, labels
     if inventory is None or watchlist is None or inventory_data.get("complete") is not True:
         return None, labels
     return (next(iter(pairs)) if len(pairs) == 1 else None), labels
@@ -5906,8 +5931,10 @@ class FinnResponsesFrontDoor:
                     pair, candidates = _personal_asset_market_scope(
                         list(read_result.get("results") or []), asset=named_asset,
                         explicit_pair=requested_catalog_trading_pair(message),
+                        pair_mentions=_positive_crypto_pair_mentions(message, asset=named_asset),
                     )
                     asset_class = str((DEFAULT_ASSET_CATALOG.get(named_asset) or {}).get("asset_class") or "")
+                    requested_pairs = _positive_crypto_pair_mentions(message, asset=named_asset)
                     if pair is not None or (asset_class != "crypto" and not candidates):
                         inventory = next((item for item in read_result.get("results") or []
                                           if item.get("scope") == "read_saved_setup_inventory"
@@ -5931,13 +5958,20 @@ class FinnResponsesFrontDoor:
                         "asset": named_asset,
                         "pair": "/".join(pair) if pair else None,
                         "available_pairs": list(candidates),
-                        "market_scope": "exact" if pair else "asset" if asset_class != "crypto" else "unresolved",
+                        "requested_pairs": list(requested_pairs),
+                        "market_scope": (
+                            "exact" if pair else "asset" if asset_class != "crypto" else
+                            "unsupported_requested_pair" if len(requested_pairs) == 1 else
+                            "multiple_requested_pairs" if len(requested_pairs) > 1 else "unresolved"
+                        ),
                     }
                     read_result["evidence_boundary"] = (
                         "Use the saved profile and this owner's actual portfolio and plans to answer personally. "
                         "A plan condition is an entry rule only when its typed fields prove it. "
                         "If market_scope is unresolved, ask which exact pair to assess; never borrow the "
-                        "workspace pair or describe a current score or quote. If a market read is unavailable, "
+                        "workspace pair or describe a current score or quote. If the requested pair is "
+                        "unsupported or several pairs were requested, do not substitute an owner pair; "
+                        "explain the scope and ask one useful clarification. If a market read is unavailable, "
                         "state what is known from the saved plan and what cannot yet be assessed. "
                         "Do not treat Paper cash or a bot budget as invested value. Give one useful next step."
                     )

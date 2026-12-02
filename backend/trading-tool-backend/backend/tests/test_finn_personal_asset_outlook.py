@@ -40,6 +40,10 @@ def test_open_asset_opinion_routes_only_open_read_only_questions():
     assert not _personal_asset_outlook_request("Wat vind je van mijn BTC/USDT-setup?", read_only=True)
     assert not _personal_asset_outlook_request("Wat vind je van de BTC-koers?", read_only=True)
     assert not _personal_asset_outlook_request("Wat vind je van BTC kopen?", read_only=False)
+    assert not _personal_asset_outlook_request(
+        "Wat vind je van BTC/EUR versus BTC/USDT?", read_only=True,
+    )
+    assert _personal_asset_outlook_request("Wat vind je van BTC/USD?", read_only=True)
 
 
 def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
@@ -58,6 +62,16 @@ def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
     rows = _owner_rows("USDT")
     rows[3]["status"] = "unavailable"
     assert _personal_asset_market_scope(rows, asset="BTC", explicit_pair=None)[0] is None
+    # Explicit but unsupported and multiple user pairs never become the one
+    # pair saved in the account.
+    assert _personal_asset_market_scope(
+        _owner_rows("USDT"), asset="BTC", explicit_pair=None,
+        pair_mentions=("BTC/USD",),
+    ) == (None, ("BTC/USDT",))
+    assert _personal_asset_market_scope(
+        _owner_rows("USDT"), asset="BTC", explicit_pair=None,
+        pair_mentions=("BTC/EUR", "BTC/USDT"),
+    ) == (None, ("BTC/USDT",))
 
 
 def test_personal_asset_tool_is_read_only_and_validates_quote():
@@ -130,9 +144,11 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
     monkeypatch.setattr(
         "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", loop_run,
     )
-    for saved_pairs, expected_pair, expected_reads in (
-        (("USDT",), "BTC/USDT", 2),
-        (("EUR", "USDT"), None, 1),
+    for saved_pairs, message, expected_pair, expected_reads, market_scope, available in (
+        (("USDT",), "Wat vind je van BTC op dit moment?", "BTC/USDT", 2, "exact", ["BTC/USDT"]),
+        (("EUR", "USDT"), "Wat vind je van BTC op dit moment?", None, 1, "unresolved", ["BTC/EUR", "BTC/USDT"]),
+        (("USDT",), "Wat vind je van BTC/USD?", None, 1, "unsupported_requested_pair", ["BTC/USDT"]),
+        (("USDT",), "Wat vind je van BTC/EUR versus BTC/USDT?", None, 1, "multiple_requested_pairs", ["BTC/USDT"]),
     ):
         front = FinnResponsesFrontDoor(
             client=object(), session=object(), user_id=7, run_id="personal-btc",
@@ -149,13 +165,14 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         calls = []
         front.reads = AsyncMock(side_effect=fake_read)
         asyncio.run(front.run(
-            message="Wat vind je van BTC op dit moment?", instructions="",
+            message=message, instructions="",
             conversation_context={}, verified_asset=None,
             workspace_hints={"page": "/asset", "symbol": "BTC", "quote_currency": "EUR"},
         ))
         assert len(calls) == expected_reads
         assert calls[0].inputs == {"asset": "BTC"}
         assert observed[-1]["personal_asset_scope"]["pair"] == expected_pair
+        assert observed[-1]["personal_asset_scope"]["market_scope"] == market_scope
         if expected_pair:
             assert calls[1].inputs == {"asset": "BTC", "quote_currency": "USDT"}
             assert {row["scope"] for row in observed[-1]["results"]} >= {
@@ -163,6 +180,4 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
                 "read_asset_scores", "read_market_snapshot", "read_setup_market_matches",
             }
         else:
-            assert observed[-1]["personal_asset_scope"]["available_pairs"] == [
-                "BTC/EUR", "BTC/USDT",
-            ]
+            assert observed[-1]["personal_asset_scope"]["available_pairs"] == available
