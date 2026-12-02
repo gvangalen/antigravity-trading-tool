@@ -629,7 +629,7 @@ def test_explicit_profile_note_addition_uses_append_mode_after_onboarding(monkey
         "Voeg als profielnotitie toe dat ik BTC en ETF's wil combineren voor rustige "
         "vermogensopbouw op lange termijn. Toon eerst een voorstel en wijzig verder niets."
     )
-    note = "ik BTC en ETF's wil combineren voor rustige vermogensopbouw op lange termijn"
+    note = "Ik wil BTC en ETF's combineren voor rustige vermogensopbouw op lange termijn"
     assert explicit_profile_note_addition(message) == note
     assert FinnV2OperationClassificationService().classify(message=message).operation_id == "save_trader_profile"
     contract = FinnV2OperationRegistry().require_supported("save_trader_profile")
@@ -825,7 +825,7 @@ def test_profile_repository_repeated_confirmed_note_is_idempotent_after_refresh(
             pass
 
     repository = UserRepository(_Session())
-    note = "ik wil BTC en ETF's combineren voor rustige vermogensopbouw op lange termijn"
+    note = "Ik wil BTC en ETF's combineren voor rustige vermogensopbouw op lange termijn"
     before = dict(user.ai_preferences)
     for _ in range(2):
         asyncio.run(repository.update_ai_preferences(

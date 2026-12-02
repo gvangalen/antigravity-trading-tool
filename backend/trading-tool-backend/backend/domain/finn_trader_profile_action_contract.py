@@ -37,7 +37,12 @@ def explicit_profile_note_addition(message: str) -> str | None:
     safe_note = rf"ik {asset}(?: en {asset})* wil combineren voor (?:rustige )?vermogensopbouw op lange termijn"
     if not re.fullmatch(safe_note, note, re.I):
         return None
-    return note or None
+    # Removing "dat" leaves Dutch subordinate word order ("ik BTC wil ...").
+    # Store a readable standalone note after the user's existing profile text.
+    return re.sub(
+        r"^ik (.+?) wil combineren\b", r"Ik wil \1 combineren", note,
+        count=1, flags=re.I,
+    )
 
 
 def validate_profile_fields(fields: dict[str, Any]) -> dict[str, Any]:
