@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: persoonlijke antwoorden op open assetvragen (2 december 2026)
 
-Phase: `CANDIDATE_CI_GREEN_PENDING_RELEASE`. [PR #1476](https://github.com/gvangalen/antigravity-trading-tool/pull/1476)
+Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1476](https://github.com/gvangalen/antigravity-trading-tool/pull/1476)
 laat FINN bij open vragen zoals “Wat vind je van BTC op dit moment?” het
 opgeslagen profiel, de volledige portefeuille, setups en watchlist lezen.
 Een markt- en scorelezing volgt alleen voor een expliciet of eenduidig
@@ -27,7 +27,15 @@ zijn de echte-providerselectorontwikkeling **20/20** en regressie
 validatiefout. De artifacts hebben respectievelijk SHA-256
 `f864d4e324f1bfdbcaffce7c2524bee361e6fe27d0d4c4804d4af32234b869c4`
 en `d15a34f723e49fd4e5c29fc63c8ff9ab3d101f7a7d715652ca351570b02d569f`.
-Deployment is nog open. De lokale providerproef op de
+PR #1476 is gemerged als `5468884a1d6026138dff0634c3674fb8621da50d`.
+De [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46955833764)
+had vijf geslaagde jobs. De eerste Auto Deploy-poging verloor de SSH-route
+naar de host en ook één gerichte herstart faalde; de derde poging van
+[Auto Deploy 46957474716](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46957474716)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact deze SHA met HTTP 200;
+er was geen nieuwere deploy in uitvoering. Dit is deploymentidentiteit,
+geen ingelogde productacceptatie. De lokale providerproef op de
 vooroudercommit bewijst de latere paar- en stockguards niet; die zijn met
 gerichte tests en codebeoordeling gecontroleerd. De ingelogde live QA
 van deze nieuwe route is nog niet uitgevoerd.
