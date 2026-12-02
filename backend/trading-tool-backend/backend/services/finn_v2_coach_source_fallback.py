@@ -152,6 +152,16 @@ def _bot_row(question: str, evidence: tuple[dict[str, Any], ...], asset: str) ->
         # A generic label can equal a literal saved bot name. It still does
         # not select that bot when another Paper-bot shares the asset.
         return matching[0] if len(matching) == 1 else None
+    # In a natural follow-up the user may say they already have a plan and a
+    # bot without repeating its saved name. Bind that reference only when the
+    # owner has exactly one Paper bot for the explicitly named asset.
+    owned_bot_reference = re.search(
+        rf"\b(?:ik\s+heb|mijn|onze)\b[^.!?]{{0,100}}\b{re.escape(asset)}\b"
+        r"[^.!?]{0,100}\b(?:een|mijn|onze|de)\s+bot\b",
+        requested_clause, re.I,
+    )
+    if owned_bot_reference and not named and len(matching) == 1:
+        return matching[0]
     if len(named) == 1:
         return named[0]
     if named or len(matching) != 1:
@@ -235,6 +245,20 @@ def coach_source_coverage_gap(
     answer: str, question: str = "", user_time_zone: str | None = None,
 ) -> str | None:
     """Check that a broad answer includes the saved reason and bot cash it read."""
+    current_score_claim = re.search(
+        r"\b(?:actuele|huidige|nieuwste)\s+(?:benchmark)?score(?:meting)?\b"
+        r"[^.!?\n]{0,40}?\b(?P<value>\d{1,3}(?:[.,]\d+)?)\b", answer, re.I,
+    )
+    if "score" not in topics and current_score_claim:
+        scores = _rows(evidence, "read_asset_scores", asset)
+        if len(scores) != 1 or _number(scores[0].get("benchmark_score")) != \
+                current_score_claim.group("value").replace(".", ","):
+            return "current_score_source_missing"
+        from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
+        if (DEFAULT_ASSET_CATALOG.get(asset, {}).get("asset_class") == "crypto"
+                and (not scores[0].get("pair")
+                     or str(scores[0]["pair"]).upper() not in answer.upper())):
+            return "current_score_pair_missing"
     bound_bot = _requires_bound_bot(question, topics)
     if bound_bot and not _bot_evidence_consistent(question, evidence, asset):
         return "bot_evidence_ambiguous"
@@ -358,6 +382,9 @@ def render_coach_source_fallback(
         if topic == "setup":
             setups = _rows(evidence, "read_active_setup", asset)
             strategies = _rows(evidence, "read_linked_strategy", asset)
+            inventories = _rows(evidence, "read_saved_setup_inventory", asset)
+            inventory_rows = [row for row in (inventories[0].get("setups") or [])
+                              if isinstance(row, dict)] if inventories else []
             if selected_bot is not None and selected_bot.get("setup_id") is not None:
                 setup_name = str(selected_bot.get("setup_name") or "").strip()
                 strategy_name = str(selected_bot.get("strategy_name") or "").strip()
@@ -366,15 +393,19 @@ def render_coach_source_fallback(
                     verified = True
                 else:
                     lines.append("- Plan: de koppeling van deze bot met een setup en strategie is niet volledig verifieerbaar.")
-            elif len(setups) == 1 and not bound_bot:
-                setup = setups[0]
+            elif (len(inventory_rows) == 1 or (not inventories and len(setups) == 1)) and not bound_bot:
+                setup = inventory_rows[0] if len(inventory_rows) == 1 else setups[0]
                 name = str(setup.get("name") or "naam onbekend")
                 band = ""
                 minimum = _number(setup.get("min_benchmark_score"))
                 maximum = _number(setup.get("max_benchmark_score"))
                 if minimum and maximum:
                     band = f", scoreband {minimum}–{maximum}"
-                strategy = (f"; gekoppelde strategie ‘{strategies[0]['name']}’"
+                inventory_strategies = [row for row in setup.get("linked_strategies") or []
+                                        if isinstance(row, dict) and row.get("name")]
+                strategy = (f"; gekoppelde strategie ‘{inventory_strategies[0]['name']}’"
+                            if len(inventory_strategies) == 1 else
+                            f"; gekoppelde strategie ‘{strategies[0]['name']}’"
                             if len(strategies) == 1 and strategies[0].get("name") else "")
                 lines.append(f"- Plan: opgeslagen setup ‘{name}’{band}{strategy}.")
                 verified = True

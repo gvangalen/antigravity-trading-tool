@@ -16,10 +16,15 @@ export function finnInstrumentOptions(watchlist = [], current = null) {
     const symbol = normalizeScopedAssetSymbol(item?.symbol);
     if (!symbol) continue;
     const quote = String(item?.quote_currency || "").trim().toUpperCase();
-    const quote_currency = /^(EUR|USDT)$/.test(quote) ? quote : null;
+    const assetClass = String(item?.asset_class || watchlist.find((row) =>
+      normalizeScopedAssetSymbol(row?.symbol) === symbol && row?.asset_class)?.asset_class || "")
+      .trim().toLowerCase();
+    // Stock and ETF watchlist rows are assets, even if an upstream context
+    // carries a crypto quote from the previously selected instrument.
+    const quote_currency = assetClass && assetClass !== "crypto"
+      ? null : /^(EUR|USDT)$/.test(quote) ? quote : null;
     // A base crypto symbol is not a tradable instrument. The current page may
     // provide a base symbol, but only an explicit pair belongs in this list.
-    const assetClass = String(item?.asset_class || "").trim().toLowerCase();
     if (!quote_currency && (item === current || !assetClass || assetClass === "crypto")) continue;
     const key = feedHeaderInstrument(symbol, quote_currency);
     if (seen.has(key)) continue;

@@ -1126,6 +1126,17 @@ def test_explicit_plan_scope_questions_read_owner_setup_collection_without_provi
         assert all(row["name"] in verified.text for row in rows)
 
 
+def test_saved_setup_inventory_accepts_explicit_pair_selector():
+    catalog = FinnResponsesToolCatalog()
+    definition = next(tool for tool in catalog.definitions()
+                      if tool["name"] == "get_saved_setup_inventory")
+    assert definition["parameters"]["properties"]["quote_currency"]["enum"] == ["EUR", "USDT", None]
+    call = catalog.validate("get_saved_setup_inventory", {
+        "asset": "ETH", "timeframe": "4H", "quote_currency": "EUR",
+    })
+    assert call.inputs == {"asset": "ETH", "timeframe": "4H", "quote_currency": "EUR"}
+
+
 @pytest.mark.parametrize("requested_tool,message,expected_inputs", [
     ("get_saved_setup_inventory",
      "Vergelijk al mijn drie opgeslagen ETH-setups. Noem per setup de gekoppelde strategie en eventuele bot.",
@@ -17332,6 +17343,67 @@ def test_multi_asset_report_bot_question_names_unavailable_report_without_invent
     ))
     assert checked.status == "completed"
     assert checked.text == result.response.text
+
+
+@pytest.mark.parametrize("question", [
+    "Apple beweegt vandaag nauwelijks. Is dit voor mijn plan een koopmoment of kan ik beter wachten?",
+    "Bitcoin is flink gestegen. Is dit voor mij een goed moment om te kopen, of kan ik beter wachten?",
+])
+def test_natural_personal_buy_question_requires_owner_plan_read(monkeypatch, question):
+    from backend.services.asset_catalog_service import mentioned_catalog_symbols
+    assets = mentioned_catalog_symbols(question)
+    assert len(assets) == 1
+    front = FinnResponsesFrontDoor(client=object(), session=object(), user_id=7,
+                                   run_id="natural-plan-read")
+    front.model_led_coach = True
+    captured = {}
+
+    async def capture_loop(_self, **kwargs):
+        captured.update(kwargs)
+        return FinnResponsesResult("Ik lees je plan en score.", "answer", ())
+
+    monkeypatch.setattr(
+        "backend.services.finn_v2_responses_front_door.FinnResponsesLoop.run", capture_loop,
+    )
+    asyncio.run(front.run(
+        message=question, instructions="Lees feiten", conversation_context={},
+        verified_asset=next(iter(assets)), workspace_hints={"page": "/asset", "symbol": next(iter(assets))},
+    ))
+    assert captured["required_read_tool_name"] == "get_active_plan_and_strategy"
+
+
+@pytest.mark.parametrize("question", [
+    "Is de ETH/EUR 4H-voorwaarde 61–75 werkelijk opgeslagen in mijn plan?",
+    "Is mijn afzonderlijke ETH/EUR 4H-setup passend bij de actuele score?",
+])
+def test_saved_pair_timeframe_confirmation_uses_filtered_inventory(question):
+    selected_calls = []
+
+    class FakeRead:
+        async def __call__(self, call):
+            selected_calls.append(call)
+            return {"status": "completed", "results": [{
+                "scope": "read_saved_setup_inventory", "status": "completed",
+                "data": {"setups": [], "setup_count": 0, "complete": True},
+            }]}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=FakeResponses(
+            response("inventory-read", calls=[tool_call(
+                "call-inventory", "get_active_plan_and_strategy", {"asset": "ETH"},
+            )]),
+            response("inventory-answer", text="Ik heb de opgeslagen ETH/EUR 4H-plannen gecontroleerd."),
+        )), session=object(), user_id=7, run_id="saved-eth-timeframe", model_led_coach=True,
+    )
+    front.reads = FakeRead()
+    asyncio.run(front.run(
+        message=question, instructions=front._model_led_instructions("nl"),
+        conversation_context={}, verified_asset="ETH",
+        workspace_hints={"page": "/asset", "symbol": "ETH", "quote_currency": "EUR"},
+    ))
+    assert selected_calls
+    assert selected_calls[0].name == "get_saved_setup_inventory"
+    assert selected_calls[0].inputs == {"asset": "ETH", "timeframe": "4H", "quote_currency": "EUR"}
 
 
 @pytest.mark.parametrize("selected_tool", ["get_active_plan_and_strategy", "get_decision_history"])

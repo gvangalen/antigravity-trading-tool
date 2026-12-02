@@ -58,6 +58,17 @@ test("FINN never offers a bare crypto symbol, including before pairs load", () =
   ], current).map((item) => item.key), ["AAPL"]);
 });
 
+test("FINN never labels a stock with a leftover crypto quote", () => {
+  const options = finnInstrumentOptions([
+    {symbol: "AAPL", asset_class: "stock", quote_currency: "USDT"},
+    {symbol: "BTC", asset_class: "crypto", quote_currency: "EUR"},
+  ], {symbol: "BTC", quote_currency: "EUR"});
+  assert.deepEqual(options.map((item) => item.key), ["BTC/EUR", "AAPL"]);
+  assert.deepEqual(finnInstrumentOptions([
+    {symbol: "AAPL", asset_class: "stock", quote_currency: "USDT"},
+  ], {symbol: "AAPL", quote_currency: "USDT"}).map((item) => item.key), ["AAPL"]);
+});
+
 test("FINN uses the requested asset's pair when a command switches away from the page", () => {
   const submitted = resolveFinnSubmissionContext({
     pathname: "/asset",

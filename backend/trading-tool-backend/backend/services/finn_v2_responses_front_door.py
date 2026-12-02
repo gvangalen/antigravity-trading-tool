@@ -4589,8 +4589,16 @@ class FinnResponsesFrontDoor:
             and not mixed_bot_position
             and re.search(r"\b(?:plan\w*|setup\w*|concept\w*|opzet\w*)\b", message, re.I)
         )
+        saved_timeframe_confirmation = bool(
+            is_read_only_turn and len(mentioned_assets) == 1
+            and (re.search(r"\b(?:opgeslagen|vastgelegd|bestaat|bestaan|saved)\b", message, re.I)
+                 or len(mentioned_pairs) == 1)
+            and re.search(r"\b(?:plan|setup|voorwaarde\w*)\b", message, re.I)
+            and re.search(r"\b(?:1m|5m|15m|30m|1h|4h|1d|1w|1mo)\b", message, re.I)
+        )
         normalized_inventory_read = (
             complete_collection_read or setup_relationship_read or named_plan_comparison
+            or saved_timeframe_confirmation
         )
         if (
             getattr(self, "model_led_coach", False)
@@ -5092,9 +5100,17 @@ class FinnResponsesFrontDoor:
                 # Normalize the read before relevance selection. A narrower
                 # strategy/bot tool cannot represent every saved setup.
                 all_assets = entity_resolution_module.FinnV2EntityResolutionService.is_all_assets_collection_request(message)
+                requested_timeframe = re.search(
+                    r"\b(?:1m|5m|15m|30m|1h|4h|1d|1w|1mo)\b", message, re.I,
+                ) if saved_timeframe_confirmation else None
+                requested_pair = next(iter(mentioned_pairs)) if saved_timeframe_confirmation \
+                    and len(mentioned_pairs) == 1 else None
                 call = replace(
                     call, name="get_saved_setup_inventory",
-                    inputs=({"asset": next(iter(mentioned_assets))}
+                    inputs=({"asset": next(iter(mentioned_assets)),
+                             **({"timeframe": requested_timeframe.group().upper()}
+                                if requested_timeframe else {}),
+                             **({"quote_currency": requested_pair[1]} if requested_pair else {})}
                             if len(mentioned_assets) == 1 and not all_assets else {}),
                     setup_names=(), read_tools=("read_saved_setup_inventory",),
                     required_inputs=(), missing_inputs=(),

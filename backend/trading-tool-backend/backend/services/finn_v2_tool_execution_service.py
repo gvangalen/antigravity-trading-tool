@@ -680,6 +680,7 @@ class FinnV2ToolExecutionService:
             # query. Workspace hints and active-setup selection do not apply.
             asset_filter = str(selector.get("asset") or "").strip().upper() or None
             timeframe_filter = str(selector.get("timeframe") or "").strip().upper() or None
+            quote_filter = str(selector.get("quote_currency") or "").strip().upper() or None
             rows = [dict(row) for row in await self.resolver.setups.get_user_setups(user_id)]
             complete = len(rows) < 200  # repository caps this read at 200
             reference_ids = selector.get("setup_ids")
@@ -692,6 +693,8 @@ class FinnV2ToolExecutionService:
                 rows = [row for row in rows if str(row.get("symbol") or "").upper() == asset_filter]
             if timeframe_filter:
                 rows = [row for row in rows if str(row.get("timeframe") or "").upper() == timeframe_filter]
+            if quote_filter:
+                rows = [row for row in rows if str(row.get("quote_currency") or "").upper() == quote_filter]
             # One owner-scoped collection includes relationships for every
             # returned setup. A broad comparison can then answer from one
             # typed read instead of depending on a second model tool choice.

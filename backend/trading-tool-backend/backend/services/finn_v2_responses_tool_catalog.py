@@ -363,7 +363,7 @@ class FinnResponsesToolCatalog:
             }
             if name in {"get_current_asset_scores", "get_setup_market_matches",
                         "get_market_snapshot", "get_forward_returns", "get_saved_setup", "get_active_plan_and_strategy",
-                        "get_indicator_snapshot", "get_current_technical_snapshot"}:
+                        "get_indicator_snapshot", "get_current_technical_snapshot", "get_saved_setup_inventory"}:
                 properties["quote_currency"] = {
                     "type": ["string", "null"], "enum": ["EUR", "USDT", None],
                     "description": "Only the quote currency explicitly chosen by the user; the server resolves the market ID.",
@@ -671,7 +671,7 @@ class FinnResponsesToolCatalog:
             if name == "get_active_plan_and_strategy":
                 allowed.add("strategy_name")
             if name == "get_saved_setup_inventory":
-                allowed.update({"answer_mode", "setup_names", "strategy_name"})
+                allowed.update({"answer_mode", "setup_names", "strategy_name", "quote_currency"})
             if set(arguments).difference(allowed):
                 raise FinnResponsesToolError("read_arguments_invalid")
             raw_names = arguments.get("setup_names")
