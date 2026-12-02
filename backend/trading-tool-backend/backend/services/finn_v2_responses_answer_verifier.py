@@ -4096,6 +4096,9 @@ class FinnResponsesAnswerVerifier:
                     "question": str(clarification["question"]),
                     "reason": str(clarification["reason"]),
                     "choices": list(clarification.get("choices") or []),
+                    **({"original_message": str(clarification["original_message"])}
+                       if clarification.get("reason") == "personal_asset_pair_required"
+                       and isinstance(clarification.get("original_message"), str) else {}),
                 },
             )
         if result.model_led_coach:

@@ -4,9 +4,33 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: exacte paarvraag bij open crypto-advies (2 december 2026)
+
+Phase: `PR_CI_IN_PROGRESS`. De ingelogde browserproef van de vorige
+release vond dat “Wat vind je van BTC op dit moment?” zonder verduidelijking
+BTC/EUR koos terwijl ook BTC/USDT zichtbaar was. Deze herstelkandidaat vraagt
+bij een open crypto-assetvraag eerst het exacte handelspaar en bewaart de
+oorspronkelijke vraag voor een antwoord zoals `BTC/USDT`. Ook bij een niet
+ondersteund, afgewezen of meervoudig genoemd paar blijft een onbewezen score-
+of koersclaim niet staan. Er is geen wijziging aan order- of actiecontracten.
+
+De gerichte lokale tests zijn **16/16** groen en de definitieve volledige
+lokale backendtest was **5935 passed, 7 skipped**. Onafhankelijke QA- en
+Security-codebeoordelingen vonden geen blocker.
+Een lokale synthetische proef met de echte Responses-provider leverde na
+ownerreads een getypeerde `clarification_required`-paarvraag; de korte reply
+`BTC/USDT` veroorzaakte in de vervolgbeurt exact een owner-contextread en
+BTC/USDT-marktread, zonder tweede verduidelijking. Deze proef gebruikte
+synthetische leesresultaten en bewijst geen ingelogde productieflow.
+De echte-providerselectorontwikkeling was **20/20** en de regressie **109/109**,
+zonder provider-, schema-, timeout-, parse- of validatiefout. De artifacts
+hebben SHA-256 `d6fea75684c2dbb1e14d366acf903b788991f157688bea60e9103ab994f0d267`
+en `3418a5965fb3829243d762db3bf9945fe94270a9b9e18a45fd659ec2b90a07e0`.
+PR-CI, deploy en onafhankelijke live-QA volgen pas na meting.
+
 ## FINN 3.0: persoonlijke antwoorden op open assetvragen (2 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. [PR #1476](https://github.com/gvangalen/antigravity-trading-tool/pull/1476)
+Phase: `QA_NOT_ACCEPTED`. [PR #1476](https://github.com/gvangalen/antigravity-trading-tool/pull/1476)
 laat FINN bij open vragen zoals “Wat vind je van BTC op dit moment?” het
 opgeslagen profiel, de volledige portefeuille, setups en watchlist lezen.
 Een markt- en scorelezing volgt alleen voor een expliciet of eenduidig
@@ -37,8 +61,14 @@ slaagde. GitHub main, publieke backend `/api/health` en frontend
 er was geen nieuwere deploy in uitvoering. Dit is deploymentidentiteit,
 geen ingelogde productacceptatie. De lokale providerproef op de
 vooroudercommit bewijst de latere paar- en stockguards niet; die zijn met
-gerichte tests en codebeoordeling gecontroleerd. De ingelogde live QA
-van deze nieuwe route is nog niet uitgevoerd.
+gerichte tests en codebeoordeling gecontroleerd. De onafhankelijke ingelogde
+browserproef op publieke SHA `679d88aac3f3af808ba90c77ab3563460128a2ed`
+vond **NOT_ACCEPTED**: de open BTC-vraag koos in twee nieuwe gesprekken,
+ook na refresh, BTC/EUR zonder naar het paar te vragen. Expliciete BTC/USDT-
+en BTC/EUR-vragen bleven wel bij het juiste paar en gebruikten profiel,
+opgeslagen plan en de lege Paper-portefeuille correct. Er was geen zichtbare
+voorstel- of orderactie. AAPL, polling/SSE, tooltrace en backend-orderstatus
+zijn in deze browserproef niet gemeten.
 
 ## FINN 3.0: portefeuilledoel na onboarding (1 december 2026)
 
