@@ -47,6 +47,9 @@ def test_open_asset_opinion_routes_only_open_read_only_questions():
     assert _personal_asset_outlook_request(
         "Wat vind je van BTC, maar niet BTC/USDT?", read_only=True,
     )
+    assert _personal_asset_outlook_request(
+        "Wat vind je van BTC? BTC/USDT wil ik niet.", read_only=True,
+    )
 
 
 def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
@@ -165,6 +168,11 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         (("USDT",), "Wat vind je van BTC/USD?", None, 1, "unsupported_requested_pair", ["BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/EUR versus BTC/USDT?", None, 1, "multiple_requested_pairs", ["BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC, maar niet BTC/USDT?", None, 1, "unresolved", []),
+        (("USDT",), "Wat vind je van BTC? BTC/USDT wil ik niet.", None, 1, "excluded_requested_pair", []),
+        (("USDT",), "Wat vind je van BTC? Ik wil niet in BTC/USDT.", None, 1, "excluded_requested_pair", []),
+        (("USDT",), "Wat vind je van BTC/USDT? Dat paar wil ik niet.", None, 1, "excluded_requested_pair", []),
+        (("USDT",), "Wat vind je van BTC zonder BTC/USDT?", None, 1, "excluded_requested_pair", []),
+        (("USDT",), "Wat vind je van BTC? Niet BTC/USDT maar BTC/EUR.", "BTC/EUR", 2, "exact", ["BTC/EUR"]),
     ):
         front = FinnResponsesFrontDoor(
             client=object(), session=object(), user_id=7, run_id="personal-btc",
@@ -186,11 +194,16 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
             workspace_hints={"page": "/asset", "symbol": "BTC", "quote_currency": "EUR"},
         ))
         assert len(calls) == expected_reads
-        assert calls[0].inputs == {"asset": "BTC"}
+        assert calls[0].inputs == {
+            "asset": "BTC",
+            **({"quote_currency": "EUR"} if message.endswith("maar BTC/EUR.") else {}),
+        }
         assert observed[-1]["personal_asset_scope"]["pair"] == expected_pair
         assert observed[-1]["personal_asset_scope"]["market_scope"] == market_scope
         if expected_pair:
-            assert calls[1].inputs == {"asset": "BTC", "quote_currency": "USDT"}
+            assert calls[1].inputs == {
+                "asset": "BTC", "quote_currency": expected_pair.split("/", 1)[1],
+            }
             assert {row["scope"] for row in observed[-1]["results"]} >= {
                 "read_profile", "read_portfolio", "read_saved_setup_inventory",
                 "read_asset_scores", "read_market_snapshot", "read_setup_market_matches",
