@@ -23,6 +23,18 @@ test("pair-scoped suggestion preserves the exact quote", () => {
     evidence: {trading_pair: "AAPL"}}), "/asset?symbol=AAPL");
 });
 
+test("feed items without an asset never link to an empty symbol", () => {
+  assert.equal(coachFeedDetailsHref({event_type: "proposal_pending", subject_type: "proposal",
+    status: "resolved"}), "/asset");
+  assert.equal(coachFeedDetailsHref({event_type: "proposal_pending", subject_type: "proposal",
+    status: "resolved",
+    evidence: {trading_pair: "BTC/EUR"}}), "/asset?symbol=BTC");
+  assert.equal(coachFeedDetailsHref({subject_type: "proposal",
+    evidence: {operation_type: "save_trader_profile"}}), "/profile");
+  assert.equal(coachFeedDetailsHref({subject_type: "proposal", symbol: "ETH",
+    evidence: {target_type: "setup", target_id: 12}}), "/setup?symbol=ETH&setup_id=12");
+});
+
 test("missing-indicator bot notice opens the manual trade review", () => {
   assert.equal(coachFeedDetailsHref({subject_type: "bot", subject_id: 42,
     symbol: "ETH", event_type: "data_blocked",

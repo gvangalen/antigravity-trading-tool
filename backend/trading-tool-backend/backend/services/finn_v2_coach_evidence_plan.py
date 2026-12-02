@@ -56,10 +56,36 @@ def coach_evidence_plan(message: str, *, named_asset_count: int, read_only: bool
         return None
     chosen = [(name, tools) for name, pattern, tools in _TOPICS
               if re.search(pattern, message, re.I)]
+    # A trader commonly asks for a decision in plain language. The personal
+    # plan and current score are still required even when those nouns are not
+    # both present in the question.
+    personal_trade_decision = bool(re.search(
+        r"\b(?:koopmoment|instapmoment|kopen|koop|instappen|wachten|buy|wait)\b",
+        message, re.I,
+    ) and re.search(
+        r"\b(?:voor\s+(?:mijn|mij)|volgens\s+mijn|bij\s+mijn|mijn\s+plan|"
+        r"for\s+me|my\s+plan)\b", message, re.I,
+    ))
+    if personal_trade_decision:
+        present = {name for name, _ in chosen}
+        chosen.extend((name, tools) for name, _pattern, tools in _TOPICS
+                      if name in {"setup", "score"} and name not in present)
+        topic_order = {name: index for index, (name, *_rest) in enumerate(_TOPICS)}
+        chosen.sort(key=lambda item: topic_order[item[0]])
     if len(chosen) < 2:
         return None
     topics = tuple(name for name, _ in chosen)
     reads = tuple(dict.fromkeys(tool for _, tools in chosen for tool in tools))
+    if "setup" in topics and re.search(
+        r"\b[A-Z]{2,10}/(?:EUR|USDT)\b[^.!?]{0,80}\b"
+        r"(?:1m|5m|15m|30m|1h|4h|1d|1w|1mo)\b", message, re.I,
+    ):
+        # A timeframe-specific saved plan is an inventory selection. The
+        # score-best active setup can be a different timeframe on this asset.
+        reads = tuple(dict.fromkeys(("read_saved_setup_inventory", *(
+            tool for tool in reads
+            if tool not in {"read_active_setup", "read_linked_strategy"}
+        ))))
     pure_bot_lineage = (set(topics) == {"setup", "bot"}
                         and asks_about_bot_plan_lineage(message)
                         and not asks_about_bot_decision(message)

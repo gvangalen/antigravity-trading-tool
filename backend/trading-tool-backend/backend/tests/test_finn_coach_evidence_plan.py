@@ -23,6 +23,77 @@ def test_named_asset_coach_question_plans_each_requested_source():
     assert coach_evidence_plan(question, named_asset_count=1, read_only=False) is None
 
 
+def test_plain_language_personal_trade_question_reads_saved_plan_and_current_score():
+    for question in (
+        "Apple beweegt vandaag nauwelijks. Is dit voor mijn plan een koopmoment of kan ik beter wachten?",
+        "Bitcoin is flink gestegen. Is dit voor mij een goed moment om te kopen, of kan ik beter wachten?",
+    ):
+        plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+        assert plan is not None
+        assert plan.topics == ("setup", "score")
+        assert {"read_active_setup", "read_asset_scores"} <= set(plan.read_tools)
+    assert coach_evidence_plan("Wat is DCA?", named_asset_count=0, read_only=True) is None
+
+
+def test_natural_follow_up_binds_only_a_unique_owner_paper_bot():
+    question = "Maar ik heb al een AAPL-plan en een bot. Waarom kocht die vandaag niet?"
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None and "read_portfolio" in plan.read_tools
+    evidence = (
+        {"scope": "read_portfolio", "status": "completed", "data": {"bots": [
+            {"bot_id": 130, "name": "AAPL strategy bot", "symbol": "AAPL",
+             "is_live": False, "setup_id": 31, "strategy_id": 32,
+             "setup_name": "AAPL plan", "strategy_name": "AAPL strategy"},
+        ]}},
+        {"scope": "read_review_history", "status": "completed", "data": {
+            "latest_bot_decisions": [{"bot_id": 130, "symbol": "AAPL", "action": "hold",
+                                      "decision_at": "2026-12-02T19:00:00Z",
+                                      "safety_reason": "Opgeslagen setupvoorwaarden passen niet bij de actuele benchmark."}] }},
+    )
+    answer = render_coach_source_fallback(
+        asset="AAPL", topics=plan.topics, evidence=evidence, question=question,
+    )
+    assert answer is not None
+    assert "Opgeslagen setupvoorwaarden passen niet" in answer
+    second_bot = {**evidence[0]["data"]["bots"][0], "bot_id": 131, "name": "Other AAPL bot"}
+    ambiguous = ({**evidence[0], "data": {"bots": [*evidence[0]["data"]["bots"], second_bot]}},
+                 evidence[1])
+    assert render_coach_source_fallback(
+        asset="AAPL", topics=plan.topics, evidence=ambiguous, question=question,
+    ) is None
+
+
+def test_bot_answer_cannot_call_an_unread_score_current():
+    question = "Wat zeggen mijn BTC-plan en bot nu: kopen of wachten?"
+    answer = "Wachten: de actuele scoremeting is 31,7."
+    assert coach_source_coverage_gap(
+        asset="BTC", topics=("setup", "bot"), evidence=(),
+        answer=answer, question=question,
+    ) == "current_score_source_missing"
+    assert coach_source_coverage_gap(
+        asset="BTC", topics=("setup", "bot"), evidence=({
+            "scope": "read_asset_scores", "status": "completed",
+            "data": {"benchmark_score": 31.7, "pair": "BTC/EUR"},
+        },), answer=answer, question=question,
+    ) == "current_score_pair_missing"
+
+
+def test_exact_pair_timeframe_plan_uses_saved_inventory_not_best_active_setup():
+    question = "Is mijn afzonderlijke ETH/EUR 4H-setup passend bij de actuele score?"
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    assert "read_saved_setup_inventory" in plan.read_tools
+    assert "read_active_setup" not in plan.read_tools
+    evidence = ({"scope": "read_saved_setup_inventory", "status": "completed",
+                 "data": {"setups": [{"name": "ETH/EUR 4H herstel", "symbol": "ETH",
+                                      "quote_currency": "EUR", "timeframe": "4H",
+                                      "min_benchmark_score": 61, "max_benchmark_score": 75}]}},)
+    answer = render_coach_source_fallback(
+        asset="ETH", topics=("setup",), evidence=evidence, question=question,
+    )
+    assert answer is not None and "ETH/EUR 4H herstel" in answer
+
+
 def test_bot_decision_plus_score_reads_bot_identity_even_without_cash_question():
     question = "Waarom is mijn BTC Paper-bot geblokkeerd en wat zegt de actuele benchmarkscore? Lees alleen."
     plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
