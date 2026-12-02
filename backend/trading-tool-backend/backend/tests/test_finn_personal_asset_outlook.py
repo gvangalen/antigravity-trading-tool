@@ -44,6 +44,9 @@ def test_open_asset_opinion_routes_only_open_read_only_questions():
         "Wat vind je van BTC/EUR versus BTC/USDT?", read_only=True,
     )
     assert _personal_asset_outlook_request("Wat vind je van BTC/USD?", read_only=True)
+    assert _personal_asset_outlook_request(
+        "Wat vind je van BTC, maar niet BTC/USDT?", read_only=True,
+    )
 
 
 def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
@@ -72,6 +75,18 @@ def test_market_scope_requires_exact_pair_or_complete_unique_owner_pair():
         _owner_rows("USDT"), asset="BTC", explicit_pair=None,
         pair_mentions=("BTC/EUR", "BTC/USDT"),
     ) == (None, ("BTC/USDT",))
+    assert _personal_asset_market_scope(
+        _owner_rows("USDT"), asset="BTC", explicit_pair=None,
+        excluded_pairs=("BTC/USDT",),
+    ) == (None, ())
+    assert _personal_asset_market_scope(
+        _owner_rows("EUR", "USDT"), asset="BTC", explicit_pair=None,
+        excluded_pairs=("BTC/USDT",),
+    ) == (("BTC", "EUR"), ("BTC/EUR",))
+    assert _personal_asset_market_scope(
+        _owner_rows("USDT"), asset="BTC", explicit_pair=("BTC", "EUR"),
+        pair_mentions=("BTC/EUR",), excluded_pairs=("BTC/USDT",),
+    ) == (("BTC", "EUR"), ("BTC/EUR",))
 
 
 def test_personal_asset_tool_is_read_only_and_validates_quote():
@@ -149,6 +164,7 @@ def test_frontdoor_binds_owner_pair_and_adds_market_only_when_unique(monkeypatch
         (("EUR", "USDT"), "Wat vind je van BTC op dit moment?", None, 1, "unresolved", ["BTC/EUR", "BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/USD?", None, 1, "unsupported_requested_pair", ["BTC/USDT"]),
         (("USDT",), "Wat vind je van BTC/EUR versus BTC/USDT?", None, 1, "multiple_requested_pairs", ["BTC/USDT"]),
+        (("USDT",), "Wat vind je van BTC, maar niet BTC/USDT?", None, 1, "unresolved", []),
     ):
         front = FinnResponsesFrontDoor(
             client=object(), session=object(), user_id=7, run_id="personal-btc",
