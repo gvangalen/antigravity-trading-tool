@@ -4,9 +4,9 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
-## FINN 3.0: paargebonden persoonlijk antwoord met bronmomenten (2 december 2026)
+## FINN 3.0: paargebonden persoonlijk antwoord met bronmomenten (2–3 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_PENDING_INDEPENDENT_QA`. De onafhankelijke browserproef op publieke SHA
+Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. De onafhankelijke browserproef op publieke SHA
 `8ee20c3e9d5b3e3c0d3bad2d8e57fb9389022708` bevestigde de nieuwe
 paarverduidelijking en hervatting na `BTC/USDT`, ook na refresh. De volledige
 antwoordmatrix was **NOT_ACCEPTED**: bij een rechtstreekse BTC/USDT-vraag
@@ -43,9 +43,30 @@ had eveneens vijf geslaagde jobs en
 [Auto Deploy 46987021672](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46987021672)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna exact deze SHA met HTTP 200.
-Dit bewijst deploymentidentiteit, geen ingelogde productacceptatie.
-De onafhankelijke live hertest moet nog op de definitieve publieke SHA
-na deze statuswijziging plaatsvinden.
+Dit bewees deploymentidentiteit, nog geen productacceptatie. De status-only
+wijziging [PR #1482](https://github.com/gvangalen/antigravity-trading-tool/pull/1482)
+is daarna na opnieuw vijf groene
+[PR-CI-jobs](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46987479289),
+vijf groene [main-CI-jobs](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46988836035)
+en geslaagde [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/46990140390)
+publiek geworden als
+`0d29db089df343f0d0cb4ad18ec21d100f4c15ec`; GitHub main, backend en
+frontend meldden exact die SHA met HTTP 200.
+
+De onafhankelijke ingelogde browser-QA op die finale SHA gaf **ACCEPTED voor
+de gemeten read-only route**. In de bestaande GERRIT-sessie vroeg FINN bij
+de open BTC-vraag het paar, hervatte BTC/USDT in twee nieuwe gesprekken
+waarvan één na refresh, en noemde profiel, scorerapportdatum, gedateerde
+laatst bekende koers en een passende setupvervolgvraag. Hij hield €10.000
+totale Paper-kas, €0 belegd en botbudget uit elkaar. Een rechtstreekse
+BTC/USDT-vraag koos geen EUR-plan; BTC/EUR benoemde het aanwezige USDT-plan
+als ander paar. AAPL kreeg een USD-koers met bronmoment zonder verzonnen
+setup of benchmarkscore. De tekst had geen backendjargon of herhaalde
+“geen koopsein”-zin; er was geen zichtbare voorstel-, bot- of orderactie.
+De eerdere PAPER TEST BTC AAPL-login was niet beschikbaar, maar de gebruiker
+stond de bestaande GERRIT-sessie voor read-only QA toe. Een bestaande
+AAPL-setup, polling/SSE-pariteit en backend-orderaantallen zijn **UNTESTED**;
+het verdict strekt zich daar niet toe uit.
 
 ## FINN 3.0: exacte paarvraag bij open crypto-advies (2 december 2026)
 
