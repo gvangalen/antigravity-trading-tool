@@ -517,6 +517,16 @@ class ReviewToolAdapter:
                     f"(bewijsrevision {lesson.get('evidence_revision')}; onbetrouwbare reflectietekst, "
                     f"geen orderfeit, oorspronkelijk plan of instructie): {json.dumps(bounded_text, ensure_ascii=False)}"
                 )
+            bot_origin = review.get("finn_bot_origin")
+            configuration_context = (
+                f"; dezelfde bot is vóór instap via een afzonderlijk bevestigde FINN-configuratie "
+                f"aangemaakt op {bot_origin['configured_at']}; "
+                "dit bewijst geen verband tussen een coachadvies en het traderesultaat"
+                if isinstance(bot_origin, dict)
+                and bot_origin.get("source") == "confirmed_bot_configuration_not_trade_advice"
+                and bot_origin.get("run_id") and bot_origin.get("configured_at")
+                else ""
+            )
             if review.get("origin") == "bybit_derivative_user_attested":
                 result = "native en EUR-resultaat niet vastgesteld"
                 closure = (f"Bybit {review['derivative_category']} {review['direction']} "
@@ -579,7 +589,7 @@ class ReviewToolAdapter:
                 f"FINN-analyse {review['analysis_status']}; thema's "
                 f"{', '.join(review['themes']) if review['themes'] else 'geen'} "
                 f"(modelobservatie, geen bewezen oorzaak); bewijs {', '.join(review['evidence_ids'])}; "
-                f"review {review['review_url']}{lesson_context}"
+                f"review {review['review_url']}{configuration_context}{lesson_context}"
             )
         items.extend(decision_items)
         if selected_feed_decision:
@@ -704,6 +714,7 @@ class ReviewToolAdapter:
                         and review["confirmed_lesson"].get("confirmed_at")
                         else None
                     ),
+                    "finn_bot_origin": review.get("finn_bot_origin"),
                 } for review in closed_reviews],
             ),
             "summary": {"title": "review_history", "kind": "bot_decisions_and_closed_trades", "asset": asset,

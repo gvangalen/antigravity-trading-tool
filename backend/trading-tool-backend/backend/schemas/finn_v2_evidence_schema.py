@@ -406,6 +406,12 @@ class ConfirmedTradeLessonEvidenceData(BaseModel):
     source: str = "user_confirmed_reflection_not_trade_fact_or_original_plan"
 
 
+class FinnBotOriginEvidenceData(BaseModel):
+    run_id: str
+    configured_at: datetime
+    source: Literal["confirmed_bot_configuration_not_trade_advice"]
+
+
 class ClosedTradeEvidenceData(BaseModel):
     review_id: int
     symbol: str
@@ -423,6 +429,7 @@ class ClosedTradeEvidenceData(BaseModel):
     paper_exit_decision_at: Optional[datetime] = None
     evidence_ids: List[str] = Field(default_factory=list)
     confirmed_lesson: Optional[ConfirmedTradeLessonEvidenceData] = None
+    finn_bot_origin: Optional[FinnBotOriginEvidenceData] = None
 
 
 class ReviewHistoryData(BaseModel):

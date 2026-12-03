@@ -74,6 +74,17 @@ class FinnClosedTradeReflectionService:
                     WHERE l.user_id=:user_id AND l.review_id=r.id
                       AND l.status='active' AND l.evidence_revision=r.input_revision
                    ) AS confirmed_lesson,
+                   (SELECT jsonb_build_object('run_id',e.run_id,'completed_at',e.completed_at)
+                    FROM finn_v2_executions e
+                    WHERE e.user_id=r.user_id AND e.operation_type='create_bot'
+                      AND e.status='succeeded' AND e.completed_at <= r.entry_at
+                      AND e.result_json->>'id'=r.bot_id::text
+                      AND e.result_json->>'is_live'='false'
+                      AND EXISTS (SELECT 1 FROM finn_v2_confirmations c
+                                  WHERE c.user_id=e.user_id AND c.proposal_id=e.proposal_id
+                                    AND c.confirmed=TRUE)
+                    ORDER BY e.completed_at DESC, e.id DESC LIMIT 1
+                   ) AS finn_bot_origin,
                    EXISTS (SELECT 1 FROM finn_trade_review_screenshots s
                            WHERE s.user_id=:user_id AND s.review_id=r.id) AS has_screenshot,
                    fills
@@ -136,6 +147,17 @@ class FinnClosedTradeReflectionService:
                     WHERE l.user_id=:user_id AND l.review_id=r.id
                       AND l.status='active' AND l.evidence_revision=r.input_revision
                    ) AS confirmed_lesson,
+                   (SELECT jsonb_build_object('run_id',e.run_id,'completed_at',e.completed_at)
+                    FROM finn_v2_executions e
+                    WHERE e.user_id=r.user_id AND e.operation_type='create_bot'
+                      AND e.status='succeeded' AND e.completed_at <= r.entry_at
+                      AND e.result_json->>'id'=r.bot_id::text
+                      AND e.result_json->>'is_live'='false'
+                      AND EXISTS (SELECT 1 FROM finn_v2_confirmations c
+                                  WHERE c.user_id=e.user_id AND c.proposal_id=e.proposal_id
+                                    AND c.confirmed=TRUE)
+                    ORDER BY e.completed_at DESC, e.id DESC LIMIT 1
+                   ) AS finn_bot_origin,
                    EXISTS (SELECT 1 FROM finn_trade_review_screenshots s
                            WHERE s.user_id=:user_id AND s.review_id=r.id) AS has_screenshot,
                    fills
@@ -266,6 +288,13 @@ class FinnClosedTradeReflectionService:
             evidence_ids.append("chart:binance-eur")
         if row.get("has_screenshot"):
             evidence_ids.append("screenshot:user-upload")
+        finn_origin = row.get("finn_bot_origin")
+        if not (isinstance(finn_origin, dict)
+                and isinstance(finn_origin.get("run_id"), str)
+                and isinstance(finn_origin.get("completed_at"), (str, datetime))):
+            finn_origin = None
+        if finn_origin:
+            evidence_ids.append("finn:confirmed_bot_configuration")
         return {
             "review_id": int(row["id"]), "review_url": REVIEW_PATH.format(review_id=int(row["id"])),
             "symbol": re.sub(r"[^A-Z0-9._-]", "", str(row["symbol"]).upper())[:24],
@@ -302,6 +331,11 @@ class FinnClosedTradeReflectionService:
                 row.get("entry_decision_source_plan"))
                 if has_proven_plan else None,
             "confirmed_lesson": confirmed_lesson,
+            "finn_bot_origin": ({
+                "run_id": finn_origin["run_id"],
+                "configured_at": str(finn_origin["completed_at"]),
+                "source": "confirmed_bot_configuration_not_trade_advice",
+            } if finn_origin else None),
             "analysis_status": str(row["analysis_status"]),
             "chart_status": str(row["candles_status"]),
             "has_screenshot": bool(row.get("has_screenshot")),
