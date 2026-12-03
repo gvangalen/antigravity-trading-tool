@@ -1,11 +1,13 @@
 import asyncio
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from backend.services.technical_data_service import TechnicalDataService
+from backend.schemas.market_provider_schema import AssetRecord, OHLCVCandleDTO
+from backend.utils.technical_interpreter import calculate_rsi
 from backend.services.providers.twelve_data_technical_indicator_adapter import TechnicalSourceRateLimited
 from backend.api.technical_data_api import add_technical_indicator as add_technical_indicator_api
 
@@ -34,40 +36,55 @@ def test_missing_score_rule_rejects_indicator_before_preference_is_saved():
     service._fetch_indicator_value.assert_not_awaited()
 
 
-def test_crypto_rsi_reuses_distinct_completed_market_source_days():
+def _binance_rsi_candles(*, current_close=40.0, include_today=True):
     today = datetime.now(timezone.utc).date()
-    rows = [
-        (datetime.combine(today - timedelta(days=offset), time(23, 59, 59)),
-         100.0 + (16 - offset))
-        for offset in range(16, 0, -1)
-    ]
-    rows.append((rows[-1][0], 9999.0))  # newest saved row wins for that day
-    rows.append((datetime.combine(today, time.min), 1.0))  # incomplete day is excluded by query
-    session = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(all=lambda: rows[:-1])))
+    closes = [100.0 + (index % 7) - index * 0.1 for index in range(399)]
+    if include_today:
+        closes.append(current_close)
+    candles = []
+    for offset, close in enumerate(closes):
+        day = today - timedelta(days=len(closes) - 1 - offset + (0 if include_today else 1))
+        candles.append(OHLCVCandleDTO(
+            symbol="BTC", provider="binance", provider_symbol="BTCUSDT",
+            timeframe="1d", open=close, high=close, low=close, close=close,
+            period_start=datetime.combine(day, datetime.min.time(), timezone.utc),
+        ))
+    return candles
+
+
+def test_crypto_rsi_uses_live_open_binance_candle_and_long_history():
+    candles = _binance_rsi_candles(current_close=40.0)
+    provider = SimpleNamespace(provider_name="binance", fetch_candles=AsyncMock(return_value=candles))
+    session = SimpleNamespace(execute=AsyncMock(side_effect=AssertionError("no stored snapshots")))
     service = TechnicalDataService(session)
+    service.market_provider_registry = SimpleNamespace(resolve_for_asset=lambda _: provider)
+    asset = AssetRecord(symbol="BTC", display_name="Bitcoin", asset_class="crypto",
+                        primary_provider="binance", provider_symbol="BTCUSDT", quote_currency="USDT")
 
-    reading = asyncio.run(service._rsi_from_dated_market_history("ETH"))
+    reading = asyncio.run(service._rsi_from_live_market_candles(asset))
 
-    assert reading is not None
-    assert reading["observed_at"].date() == today - timedelta(days=1)
-    assert 0 <= reading["value"] <= 100
-    session.execute.assert_awaited_once()
-
-
-def test_crypto_rsi_needs_fifteen_dated_days_before_local_calculation():
-    today = datetime.now(timezone.utc).date()
-    rows = [
-        (datetime.combine(today - timedelta(days=offset), time(23, 59, 59)), 100.0 + offset)
-        for offset in range(14, 0, -1)
-    ]
-    session = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(all=lambda: rows)))
-
-    assert asyncio.run(TechnicalDataService(session)._rsi_from_dated_market_history("ETH")) is None
+    assert reading["value"] == calculate_rsi([candle.close for candle in candles])
+    assert reading["value"] < calculate_rsi([candle.close for candle in candles[:-1]])
+    assert reading["observed_at"].date() == datetime.now(timezone.utc).date()
+    provider.fetch_candles.assert_awaited_once_with(asset, "1d", limit=400)
+    session.execute.assert_not_awaited()
 
 
-def test_crypto_rsi_prefers_verified_market_history_over_new_provider_call(monkeypatch):
+def test_crypto_rsi_rejects_missing_live_day_instead_of_reusing_old_score():
+    provider = SimpleNamespace(provider_name="binance", fetch_candles=AsyncMock(
+        return_value=_binance_rsi_candles(include_today=False)))
     service = TechnicalDataService(AsyncMock())
-    service._rsi_from_dated_market_history = AsyncMock(return_value={
+    service.market_provider_registry = SimpleNamespace(resolve_for_asset=lambda _: provider)
+    asset = AssetRecord(symbol="BTC", display_name="Bitcoin", asset_class="crypto",
+                        primary_provider="binance", provider_symbol="BTCUSDT", quote_currency="USDT")
+
+    with pytest.raises(ValueError, match="Geen actuele dagkaars"):
+        asyncio.run(service._rsi_from_live_market_candles(asset))
+
+
+def test_crypto_rsi_uses_venue_candles_instead_of_stored_market_history(monkeypatch):
+    service = TechnicalDataService(AsyncMock())
+    service._rsi_from_live_market_candles = AsyncMock(return_value={
         "value": 54.0, "observed_at": datetime.now(timezone.utc),
     })
     service.provider_registry = SimpleNamespace(resolve_for_asset=lambda *_: (
@@ -88,7 +105,7 @@ def test_crypto_rsi_prefers_verified_market_history_over_new_provider_call(monke
     ))
 
     assert reading["value"] == 54.0
-    service._rsi_from_dated_market_history.assert_awaited_once_with("ETH")
+    service._rsi_from_live_market_candles.assert_awaited_once()
 
 
 def test_get_all_technical_indicators_merges_canonical_catalog_with_db_rows():
