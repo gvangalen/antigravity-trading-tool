@@ -90,6 +90,9 @@ ALLOWED_PROFILES = {
     "pair_context_journey",
     "pair_context_journey_fixture_audit",
     "pair_context_journey_fixture_cleanup",
+    "confirmed_lesson_pair_journey",
+    "confirmed_lesson_pair_fixture_audit",
+    "confirmed_lesson_pair_fixture_cleanup",
 }
 SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS = frozenset({
     "portfolio_paper_fx_schema_database_unavailable",
@@ -443,6 +446,11 @@ def profile_error_category(profile: str, error: Exception) -> str:
         from backend.scripts.probe_protected_pair_context_journey import FAILURES
         code = str(error)
         return code if code in FAILURES else "pair_journey_runtime_failed"
+    if profile in {"confirmed_lesson_pair_journey", "confirmed_lesson_pair_fixture_audit",
+                   "confirmed_lesson_pair_fixture_cleanup"}:
+        from backend.scripts.probe_protected_confirmed_lesson_pairs import FAILURES
+        code = str(error)
+        return code if code in FAILURES else "lesson_pair_runtime_failed"
     if profile == "portfolio_paper_fx_schema":
         code = str(error)
         return (code if code in SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS
@@ -4633,6 +4641,47 @@ def main() -> int:
                 report[args.profile] = (
                     audit_fixture(args.run_label, args.release_sha)
                     if args.profile == "pair_context_journey_fixture_audit"
+                    else cleanup_fixture(args.run_label, args.release_sha)
+                )
+                report["outcome"] = "passed"
+                report["qa_status"] = "COMPLETED"
+            elif args.profile == "confirmed_lesson_pair_journey":
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"):
+                    raise ValueError("lesson_pair_not_authorized")
+                from backend.scripts.probe_protected_confirmed_lesson_pairs import run as run_lesson_pairs
+
+                report["protected_profile_attempted"] = True
+                report["qa_status"] = "INCOMPLETE"
+                report["outcome"] = "incomplete"
+                report["safety"]["read_only_profile"] = False
+                report["safety"]["execution_calls"] = 0
+                report["safety"]["confirmation_calls"] = 0
+                report["safety"]["live_trading_calls"] = None
+                report[args.profile] = run_lesson_pairs(fixture_namespace or "", args.release_sha)
+                report["safety"]["live_trading_calls"] = report[args.profile]["live_calls"]
+                report["outcome"] = "passed" if report[args.profile]["result"] == "PASS" else "failed"
+                report["qa_status"] = "COMPLETED"
+            elif args.profile in {"confirmed_lesson_pair_fixture_audit",
+                                       "confirmed_lesson_pair_fixture_cleanup"}:
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"
+                        or (os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") == "1") !=
+                           (args.profile == "confirmed_lesson_pair_fixture_cleanup")):
+                    raise ValueError("lesson_pair_not_authorized")
+                from backend.scripts.probe_protected_confirmed_lesson_pairs import (
+                    audit_fixture, cleanup_fixture,
+                )
+
+                report["protected_profile_attempted"] = True
+                report["safety"]["read_only_profile"] = (
+                    args.profile == "confirmed_lesson_pair_fixture_audit")
+                report[args.profile] = (
+                    audit_fixture(args.run_label, args.release_sha)
+                    if args.profile == "confirmed_lesson_pair_fixture_audit"
                     else cleanup_fixture(args.run_label, args.release_sha)
                 )
                 report["outcome"] = "passed"

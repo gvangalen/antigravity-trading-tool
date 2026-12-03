@@ -626,3 +626,31 @@ FINN_QA_ALLOW_FIXTURE_ACTIONS=true FINN_QA_ALLOW_FIXTURE_EXECUTION=true \
   ./ops/qa/run_finn_production_qa.sh \
   <FULL_LIVE_SHA> typed_entry_paper none qa-typed-entry-paper
 ```
+
+## Confirmed Lesson Pair Probe (QA Candidate)
+
+`confirmed_lesson_pair_journey` is an isolated QA-only candidate. Do not run
+it on production until its fixture DML has an independent Security review,
+the profile is merged and deployed on the exact release SHA, and QA has
+separately approved its one-shot scope. It creates one inactive child owner,
+two BTC watchlist markets (EUR and USDT), one BTC/USDT setup and strategy,
+one inactive manual Paper bot, and one synthetic review with an active lesson.
+No ledger, order, fill, botworker or Live action is created. The synthetic
+review is a read-path fixture, not evidence that the lesson was confirmed
+through the user-facing workflow.
+
+The probe asks the same child a BTC/USDT question and a BTC/EUR question.
+The first must show the saved lesson; the second must not borrow it across
+pairs. Both must finish without proposals or executions. The child remains
+inactive throughout. Success performs exact-namespace cleanup; failure
+quarantines the child. `confirmed_lesson_pair_fixture_audit` is read-only and
+`confirmed_lesson_pair_fixture_cleanup` may delete only a previously audited
+exact child with the expected row set and terminal runs. Both recovery modes
+require the original full SHA and exact run label.
+
+The run and cleanup require `manifest_id=none`, no bundle, fixture actions on,
+and safe fixture execution off. The audit requires both action flags off.
+The dedicated `FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR` and
+`FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY` flags are set only for their
+respective workflow profiles. This candidate does not prove browser display,
+end-user lesson confirmation, or public HTTP polling/SSE parity.
