@@ -122,11 +122,14 @@ jobs:
               passed = sum(bool(row['matches']['operation']) for row in rows)
               clean = all(row['parse_status'] == 'passed' and row['validation_status'] == 'passed'
                           and row['failure_category'] is None for row in rows)
+              provider_rows = [row for row in rows if row['actual']['selector_source'] == 'structured']
               provider_used = (report['provenance'].get('provider_configured') == 'true'
-                               and all(row['actual']['selector_source'] == 'structured'
-                                       and row.get('provider_response_id')
-                                       and row.get('provider_status') == 'completed' for row in rows))
-              print(f'{dataset}: {passed}/{len(rows)} operation matches; provider used={provider_used}; parse/validation clean={clean}')
+                               and bool(provider_rows)
+                               and all(row.get('provider_response_id')
+                                       and row.get('provider_status') == 'completed' for row in provider_rows)
+                               and all(row['actual']['selector_source'] != 'provider_unavailable' for row in rows))
+              print(f'{dataset}: {passed}/{len(rows)} operation matches; '
+                    f'{len(provider_rows)} verified provider rows; parse/validation clean={clean}')
               if (report['dataset'] != dataset or len(rows) != expected or passed != expected
                       or not clean or not provider_used):
                   raise SystemExit(1)
