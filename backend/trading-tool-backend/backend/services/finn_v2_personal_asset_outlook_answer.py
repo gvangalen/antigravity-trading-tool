@@ -96,7 +96,7 @@ def _confirmed_asset_lesson(
 
 def render_personal_asset_outlook_answer(
     tool_trace: tuple[dict[str, Any], ...], *, asset: str,
-    user_time_zone: str | None = None, locale: str = "nl",
+    user_time_zone: str | None = None, locale: str = "nl", message: str = "",
 ) -> str | None:
     """Keep a saved plan's pair distinct from the assessed market's pair.
 
@@ -218,6 +218,14 @@ def render_personal_asset_outlook_answer(
         )
         if lesson:
             parts.append(lesson)
+        elif re.search(r"\b(?:trade[ -]?lessen?|lessen|les|lessons?|trade[ -]?reflecties?)\b", message, re.I):
+            if review_row is None:
+                parts.append(f"Je bevestigde tradelessen over {asset} kan ik nu niet controleren.")
+            else:
+                parts.append(
+                    f"Ik zie in je recente bevestigde reflecties geen tradeles die ik aan {label} kan koppelen; "
+                    "eerdere lessen zijn daarmee niet uitgesloten."
+                )
 
         if len(same) == 1:
             parts.append(f"Zal ik de voorwaarden van je {label}-setup langs deze benchmark leggen en aangeven wat de volgende controle is?")

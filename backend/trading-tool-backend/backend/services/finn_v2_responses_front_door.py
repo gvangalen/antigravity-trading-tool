@@ -7915,7 +7915,7 @@ class FinnResponsesFrontDoor:
                 if scope.get("market_scope") in {"exact", "asset"} and scope.get("asset") in mentioned_assets:
                     personal_answer = render_personal_asset_outlook_answer(
                         result.tool_trace, asset=str(scope["asset"]), locale=locale,
-                        user_time_zone=workspace_hints.get("time_zone"),
+                        user_time_zone=workspace_hints.get("time_zone"), message=message,
                     )
                     if personal_answer is not None:
                         result = replace(
