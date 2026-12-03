@@ -6,7 +6,9 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: gecontroleerde botherkomst bij afgesloten trades (3 december 2026)
 
-Phase: `LOCAL_CANDIDATE_QA_PENDING`. Deze kandidaat voegt een begrensde,
+Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. [Product-PR #1491](https://github.com/gvangalen/antigravity-trading-tool/pull/1491)
+is gemerged als `dbb3f34ce486140ae3893841697ed4478cb6852e`.
+De kandidaat voegt een begrensde,
 alleen-lezen herkomstkoppeling toe aan een bestaand afgesloten-tradedossier:
 dezelfde Paper-bot moet aantoonbaar vóór de instap via een bevestigde,
 geslaagde FINN-`create_bot`-actie voor dezelfde eigenaar zijn opgeslagen. Het
@@ -17,19 +19,36 @@ persoonlijke antwoord nu het exact gevraagde handelspaar, bijvoorbeeld
 BTC/EUR, in plaats van alleen BTC. De wijzigingen voeren geen order of
 botactie uit en wijzigen geen gewone accountdata.
 
-Gerichte tests: **42/42** groen. De exacte nieuwe SQL-subquery is daarnaast
+Gerichte tests: **42/42** groen; de volledige lokale backendtest op de
+definitieve productcode: **5.987 passed, 7 skipped**. De exacte nieuwe SQL-subquery is daarnaast
 in een geïsoleerde PostgreSQL 16-proef uitgevoerd met positieve en negatieve
 eigenaar-, tijd- en bevestigingsgevallen. Onafhankelijke read-only QA- en
-Security-codebeoordelingen vonden geen blocker. Volledige backendtest,
-PR-CI, providerproef, deploy en onafhankelijke live QA zijn voor deze
-kandidaat nog niet afgerond.
+Security-codebeoordelingen vonden geen blocker. De
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47188917906)
+op de finale producthead had vijf groene jobs. De
+[echte providerproef](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47188692504)
+op de voorafgaande codehead slaagde: ontwikkeling **20/20** met 14
+geverifieerde providerantwoorden, regressie **109/109** met 74; parse en
+validatie schoon. De latere productwijziging verwijderde uitsluitend een
+ruw configuratietijdstip uit de coachtekst; de selector/providercode bleef
+ongewijzigd. [Main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47191765480)
+had vijf groene jobs en de laatste
+[Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47193396376)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna HTTP 200 en exact
+`dbb3f34ce486140ae3893841697ed4478cb6852e`. Onafhankelijke live QA
+van deze nieuwe botherkomst is nog niet uitgevoerd. Dit statusdocument
+veroorzaakt bij merge een nieuwe, uitsluitend documentgebonden SHA; Build
+verifieert daarna opnieuw de finale publieke pariteit vóór QA-start.
 
 De vorige onafhankelijke read-only browsercontrole op publieke SHA
 `69ccb4b51a94e3eb34aa842288217a2e48c3c4d5` kon een positieve les en
 BTC/USDT-versus-BTC/EUR niet bewijzen: het bestaande account bood geen
-verifieerbare actieve lesbron. QA bereidt daarvoor een afzonderlijke,
-geïsoleerde testfixture voor. Geen gewone gebruiker of Live-order is daarvoor
-gewijzigd.
+verifieerbare actieve lesbron. De afzonderlijke QA-only
+[draft PR #1492](https://github.com/gvangalen/antigravity-trading-tool/pull/1492)
+bereidt een geïsoleerde twee-paarfixture voor; 193 gerichte tests op de
+productbasis zijn groen. Geen gewone gebruiker of Live-order is daarvoor
+gewijzigd en de fixture is niet live gestart.
 
 
 ## FINN 3.0: gedeelde persoonlijke context en bevestigde tradelessen (3 december 2026)
