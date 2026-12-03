@@ -37,6 +37,7 @@ class FinnResponsesReadExecutor:
             lessons.append({
                 "review_id": review.get("review_id"),
                 "symbol": review.get("symbol"),
+                "bot_id": review.get("bot_id"),
                 "environment": review.get("environment"),
                 "exit_at": review.get("exit_at"),
                 "confirmed_lesson": {

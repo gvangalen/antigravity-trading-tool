@@ -57,7 +57,7 @@ def _row(results: list[dict[str, Any]], scope: str) -> dict[str, Any] | None:
 
 def _confirmed_asset_lesson(
     review_row: dict[str, Any] | None, *, asset: str, pair: str | None,
-    user_time_zone: str | None,
+    user_time_zone: str | None, setups: list[dict[str, Any]] | None = None,
 ) -> str | None:
     reviews = (review_row or {}).get("data", {}).get("closed_trades") or []
     if not isinstance(reviews, list):
@@ -71,7 +71,18 @@ def _confirmed_asset_lesson(
         stock_base = (catalog.get("asset_class") in {"stock", "etf"}
                       and pair == f"{asset}/{catalog.get('quote_currency')}")
         if symbol != pair and not (symbol == asset and stock_base):
-            continue
+            bot_id = review.get("bot_id")
+            linked_pairs = {
+                setup.get("pair") for setup in setups or []
+                if isinstance(setup, dict) and setup.get("symbol") == asset
+                and isinstance(setup.get("pair"), str)
+                and any(isinstance(bot, dict) and bot.get("bot_id") == bot_id
+                        for bot in setup.get("linked_bots") or [])
+            } if type(bot_id) is int else set()
+            # A base-only crypto review is usable only through one verified
+            # bot -> strategy -> setup market relation in this owner read.
+            if symbol != asset or linked_pairs != {pair}:
+                continue
         lesson = review.get("confirmed_lesson")
         if not isinstance(lesson, dict) or lesson.get("source") != "user_confirmed_reflection_not_trade_fact_or_original_plan":
             continue
@@ -202,6 +213,7 @@ def render_personal_asset_outlook_answer(
 
         lesson = _confirmed_asset_lesson(
             review_row, asset=asset, pair=assessed_pair, user_time_zone=user_time_zone,
+            setups=setups,
         )
         if lesson:
             parts.append(lesson)

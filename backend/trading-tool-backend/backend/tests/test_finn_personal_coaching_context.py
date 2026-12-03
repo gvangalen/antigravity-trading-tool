@@ -69,6 +69,32 @@ def test_stock_lesson_can_use_catalog_quote_without_saved_pair():
     )
 
 
+def test_base_only_crypto_review_needs_exact_saved_bot_setup_lineage():
+    row = {"data": {"closed_trades": [{"symbol": "BTC", "bot_id": 9,
+        "confirmed_lesson": {
+            "lesson_text": "Wacht op de sluiting.",
+            "confirmed_at": "2026-12-02T10:00:00+00:00",
+            "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
+        }}]}}
+    setups = [
+        {"symbol": "BTC", "pair": "BTC/EUR", "linked_bots": [{"bot_id": 8}]},
+        {"symbol": "BTC", "pair": "BTC/USDT", "linked_bots": [{"bot_id": 9}]},
+    ]
+    assert "Wacht op de sluiting" in _confirmed_asset_lesson(
+        row, asset="BTC", pair="BTC/USDT", user_time_zone="Europe/Amsterdam",
+        setups=setups,
+    )
+    assert _confirmed_asset_lesson(
+        row, asset="BTC", pair="BTC/EUR", user_time_zone="Europe/Amsterdam",
+        setups=setups,
+    ) is None
+    setups[0]["linked_bots"] = [{"bot_id": 9}]
+    assert _confirmed_asset_lesson(
+        row, asset="BTC", pair="BTC/USDT", user_time_zone="Europe/Amsterdam",
+        setups=setups,
+    ) is None
+
+
 def test_personal_context_tool_is_read_only_and_unfiltered():
     catalog = FinnResponsesToolCatalog()
     call = catalog.validate("get_personal_coaching_context", {})
