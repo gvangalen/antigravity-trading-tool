@@ -4,6 +4,45 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: bestaande AAPL-setup en persoonlijke transportpariteit (3 december 2026)
+
+Phase: `DEPLOYED_QA_PENDING`. Een opgeslagen aandelen- of ETF-setup zonder
+`TradingMarket`-rij heeft `market_id`, `pair` en `quote_currency` leeg. De
+persoonlijke AAPL-route vergeleek eerder alleen letterlijk `AAPL/USD` en kon
+daardoor ten onrechte zeggen dat er geen setup bestond. De renderer herkent
+nu zo'n setup via de USD-catalogusidentiteit; een expliciet conflicterende
+quote blijft uitgesloten. Actie- en ordercontracten zijn niet gewijzigd,
+dus een nieuwe worker-actiematrix is voor deze alleen-lezen reparatie niet
+van toepassing.
+
+De bestaande beschermde `aapl_closed_market_journey` controleert na de
+bevestigde AAPL-setup→strategie→handmatige Paper-botketen ook een nieuwe,
+alleen-lezen persoonlijke AAPL-vraag. Hij eist de exacte opgeslagen setup in
+de eigenaar-, run- en conversatiegebonden `get_personal_asset_outlook`-trace,
+geen voorstel, ongewijzigde objecten en handelsdata, en dezelfde terminale
+polling- en SSE-envelop via de in-process API-route. De afgeschermde owner
+blijft inactief en de bestaande exacte cleanup/quarantaine blijft gelden.
+Deze uitbreiding meet nog geen publieke HTTP-authpariteit of zichtbare
+browserkaart.
+
+Op producthead `30337732500b89f3b5159eecee2a1810cdd8fefd` waren de
+gerichte tests **36/36** groen en de definitieve volledige backendcheck
+**5943 passed, 7 skipped**. Onafhankelijke QA- en Security-codebeoordelingen
+vonden na de runtime-scopecorrectie geen blocker. De echte Responses-provider
+development-selectie was **20/20** (artifact SHA-256
+`fcde8f4f2bf837face4de2d0a3acf43fe514b29f4d87d26b52f2eeb33317b82f`);
+regressie was **109/109** (artifact SHA-256
+`33e95a8c5d73b0326db3e2ad82fe6c71f4f3fad973e45a2be949533bc9103238`),
+zonder provider-, schema-, timeout-, parse- of validatiefout. [PR #1484](https://github.com/gvangalen/antigravity-trading-tool/pull/1484)
+is gemerged als `a989b5071dbae6a565d363bbcc68ef4631f09a74` na
+[PR-CI 47044350033](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47044350033)
+met vijf groene jobs. Ook [main-CI 47045886258](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47045886258)
+had vijf groene jobs en [Auto Deploy 47046991948](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47046991948)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna exact die SHA met HTTP 200.
+Dit bewijst deploymentidentiteit; de onafhankelijke live AAPL- en
+polling/SSE-acceptatie moet nog volgen.
+
 ## FINN 3.0: paargebonden persoonlijk antwoord met bronmomenten (2–3 december 2026)
 
 Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. De onafhankelijke browserproef op publieke SHA
