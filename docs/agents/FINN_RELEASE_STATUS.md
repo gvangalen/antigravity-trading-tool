@@ -7,7 +7,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: gedeelde persoonlijke context en bevestigde tradelessen (3 december 2026)
 
-Phase: `DEPLOYED_QA_PENDING`. FINN leest bij open persoonlijke coachvragen
+Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. FINN leest bij open persoonlijke coachvragen
 één eigenaargebonden set opgeslagen feiten: traderprofiel, totale Paper-
 portefeuille, setupinventaris, watchlist en maximaal vijf recente actieve,
 door de gebruiker bevestigde tradelessen. Bij een expliciet genoemd asset
@@ -56,9 +56,21 @@ had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-t
 slaagde. GitHub main, backend `/api/health` en frontend `/build-info.json`
 meldden daarna HTTP 200 en exact die fix-SHA. De selector en zijn providerpad
 zijn niet gewijzigd sinds de eerdere echte providerproef. Deze statuswijziging
-creëert een nieuwe SHA; Build verifieert diens laatste CI, deploy en publieke
-pariteit voordat QA de AAPL-fout opnieuw live toetst. De fix heeft nog geen
-onafhankelijk live verdict.
+creëert een nieuwe SHA. Build verifieerde daarna de laatste
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47179601587)
+met vijf groene jobs, geslaagde [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47181243300), en GitHub main plus
+publieke backend/frontend op exact `dcf8393b12acdcb3ed975e4779d9be6acee7554a`
+met HTTP 200. Onafhankelijke ingelogde read-only QA op die SHA gaf
+**ACCEPTED voor de gerichte herstel-scope**: de exact eerder falende vraag
+“Wat vind je van AAPL op dit moment? Zijn er bevestigde actieve tradelessen
+over AAPL? Lees alleen.” kreeg nu de eigen AAPL-setup, gedateerde USD-koers
+en expliciet “Je bevestigde tradelessen over AAPL kan ik nu niet controleren.”
+FINN verzon geen les; er was geen zichtbaar voorstel of order. Een echte
+BTC/USDT-les bij een BTC/EUR-vraag was in dit account niet live toetsbaar;
+de gerichte regressietest dekt die paargrens. Positieve lesinhoud,
+herzien/intrekken en backend-orderaantallen blijven buiten dit verdict.
+Deze acceptatiestatuswijziging creëert opnieuw een document-SHA; Build
+verifieert de finale publieke pariteit na de status-only deploy.
 
 ## FINN 3.0: bestaande AAPL-setup en persoonlijke transportpariteit (3 december 2026)
 
