@@ -151,6 +151,51 @@ def test_personal_outlook_recognizes_stock_setup_without_trading_market_row():
     )
 
 
+def test_explicit_asset_lesson_question_answers_from_typed_owner_read():
+    inventory = {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+        "complete": True, "setups": [{"symbol": "AAPL", "pair": None,
+                                    "market_id": None, "quote_currency": None,
+                                    "name": "AAPL swing", "setup_id": 4}],
+    }}
+    lessons = {"scope": "read_confirmed_lessons", "status": "completed", "data": {
+        "lessons": [], "sample_count": 0, "has_more": False,
+    }}
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "AAPL", "pair": None, "market_scope": "asset"},
+        "results": [inventory, lessons],
+    }},)
+    question = "Wat vind je van AAPL op dit moment? Zijn er bevestigde actieve tradelessen over AAPL? Lees alleen."
+    answer = render_personal_asset_outlook_answer(trace, asset="AAPL", message=question)
+    assert "geen tradeles over AAPL" in answer
+    assert "eerdere lessen zijn daarmee niet uitgesloten" in answer
+    assert "geen tradeles" not in render_personal_asset_outlook_answer(
+        trace, asset="AAPL", message="Wat vind je van AAPL op dit moment?",
+    )
+
+    lessons["status"] = "unavailable"
+    assert "kan ik nu niet controleren" in render_personal_asset_outlook_answer(
+        trace, asset="AAPL", message=question,
+    )
+
+    lessons["status"] = "completed"
+    lessons["data"] = {"lessons": [{"symbol": "AAPL", "confirmed_lesson": {
+        "lesson_text": "Wacht op mijn bevestiging.",
+        "confirmed_at": "2026-12-01T10:00:00+00:00",
+        "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
+    }}]}
+    answer = render_personal_asset_outlook_answer(trace, asset="AAPL", message=question)
+    assert "Wacht op mijn bevestiging" in answer
+    assert "geen tradeles" not in answer
+    verified = asyncio.run(FinnResponsesAnswerVerifier(client=object()).verify(
+        message=question,
+        result=FinnResponsesResult(text=answer, response_id="verified-personal-lesson",
+                                   tool_trace=trace, answer_kind="factual_source",
+                                   model_led_coach=False),
+        locale="nl",
+    ))
+    assert verified.status == "completed"
+
+
 def test_personal_outlook_verifier_recomputes_pair_bound_answer():
     rows = _owner_rows("EUR")
     rows.extend([

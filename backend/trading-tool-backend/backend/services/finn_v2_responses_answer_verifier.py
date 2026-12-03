@@ -3358,7 +3358,7 @@ class FinnResponsesAnswerVerifier:
                 assets = mentioned_catalog_symbols(message)
                 expected = (render_personal_asset_outlook_answer(
                     calls, asset=next(iter(assets)), locale=locale or "nl",
-                    user_time_zone=user_time_zone,
+                    user_time_zone=user_time_zone, message=message,
                 ) if len(assets) == 1 else None)
                 if expected is None or expected != result.text:
                     return FinnResponsesVerifiedAnswer(
