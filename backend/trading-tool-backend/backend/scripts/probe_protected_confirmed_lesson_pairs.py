@@ -9,6 +9,7 @@ namespace audit and cleanup.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,15 @@ from backend.scripts import probe_protected_score2_stale_paper as fixture
 MARKER = "finn_confirmed_lesson_pair_qa_v1"
 LESSON = "QA: bij BTC/USDT wacht ik op mijn eigen bevestiging."
 NAMESPACE = re.compile(r"qa-([1-9][0-9]{5,15})-([1-9][0-9]*)-([0-9a-f]{8})-([0-9a-f]{8})\Z")
+# This recovery exception is restricted to the one failed run whose fixture
+# predates the diagnostic release. The current checkout SHA remains checked by
+# the protected runner; only the persisted fixture identity uses this origin.
+RECOVERY_FIXTURE_SHA_BY_RUN = {
+    ("47200820958", "1"): (
+        "cd1932c96527a4fc85ff853613c92443647d43dc",
+        "44c680b4eec8efddccb60d46347c89344f4e869a8889f39c0772ba2d198e131c",
+    ),
+}
 FAILURES = frozenset({
     "lesson_pair_not_authorized", "lesson_pair_fixture_unsafe",
     "lesson_pair_market_missing", "lesson_pair_seed_failed",
@@ -46,14 +56,30 @@ class SeedFailure(RuntimeError):
         self.stage = stage if stage in SEED_STAGES else "unknown"
 
 
+def _fixture_release_sha(namespace: str, current_release_sha: str, *, action: str) -> str:
+    match = NAMESPACE.fullmatch(namespace)
+    if not match or not re.fullmatch(r"[0-9a-f]{40}", current_release_sha):
+        raise RuntimeError("lesson_pair_not_authorized")
+    if action not in {"run", "audit", "cleanup"}:
+        raise RuntimeError("lesson_pair_not_authorized")
+    fixture_sha = current_release_sha
+    origin = (RECOVERY_FIXTURE_SHA_BY_RUN.get((match.group(1), match.group(2)))
+              if action != "run" else None)
+    if origin is not None:
+        if hashlib.sha256(namespace.encode("ascii")).hexdigest() != origin[1]:
+            raise RuntimeError("lesson_pair_not_authorized")
+        fixture_sha = origin[0]
+    if match.group(3) != fixture_sha[:8]:
+        raise RuntimeError("lesson_pair_not_authorized")
+    return fixture_sha
+
+
 def _authorized(namespace: str, release_sha: str, *, action: str) -> int:
     flag = ("FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR" if action == "run"
             else "FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY")
-    match = NAMESPACE.fullmatch(namespace)
+    _fixture_release_sha(namespace, release_sha, action=action)
     bound = os.getenv("FINN_QA_USER_ID", "")
-    if (os.getenv(flag) != "1" or not match
-            or not re.fullmatch(r"[0-9a-f]{40}", release_sha)
-            or match.group(3) != release_sha[:8]
+    if (os.getenv(flag) != "1"
             or not bound.isdecimal() or int(bound) <= 0
             or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"
             or (os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") == "1") != (action != "audit")):
@@ -420,6 +446,7 @@ def run(namespace: str, release_sha: str) -> dict:
 
 def audit_fixture(namespace: str, release_sha: str) -> dict:
     bound = _authorized(namespace, release_sha, action="audit")
+    fixture_sha = _fixture_release_sha(namespace, release_sha, action="audit")
     conn = fixture._connection()
     try:
         with conn.cursor() as cur:
@@ -437,7 +464,7 @@ def audit_fixture(namespace: str, release_sha: str) -> dict:
     finally:
         conn.rollback()
         conn.close()
-    target = _target(namespace, release_sha, bound)
+    target = _target(namespace, fixture_sha, bound)
     state = "QUARANTINED_INACTIVE" if target["safe_to_cleanup"] else "RETAINED_UNVERIFIED"
     return {"fixture_state": state, **{key: target[key] for key in (
         "safe_to_cleanup", "terminal_turns", "trade_rows_present", "run_count",
@@ -446,5 +473,6 @@ def audit_fixture(namespace: str, release_sha: str) -> dict:
 
 def cleanup_fixture(namespace: str, release_sha: str) -> dict:
     bound = _authorized(namespace, release_sha, action="cleanup")
-    _cleanup(namespace, release_sha, bound)
+    fixture_sha = _fixture_release_sha(namespace, release_sha, action="cleanup")
+    _cleanup(namespace, fixture_sha, bound)
     return {"result": "PASS", "fixture_state": "cleaned"}

@@ -643,10 +643,13 @@ The probe asks the same child a BTC/USDT question and a BTC/EUR question.
 The first must show the saved lesson; the second must not borrow it across
 pairs. Both must finish without proposals or executions. The child remains
 inactive throughout. Success performs exact-namespace cleanup; failure
-quarantines the child. `confirmed_lesson_pair_fixture_audit` is read-only and
-`confirmed_lesson_pair_fixture_cleanup` may delete only a previously audited
-exact child with the expected row set and terminal runs. Both recovery modes
-require the original full SHA and exact run label.
+quarantines the child. `confirmed_lesson_pair_fixture_audit` is read-only.
+Operators audit before cleanup; the cleanup path independently rechecks the
+exact child, expected row set and terminal runs under a lock. Recovery uses the
+currently deployed full SHA for checkout identity and the original exact
+namespace as run label. For the one failed run from 47200820958/1, the
+protected code binds that namespace to its original fixture SHA. Other runs
+remain bound to the current release SHA.
 
 The run and cleanup require `manifest_id=none`, no bundle, fixture actions on,
 and safe fixture execution off. The audit requires both action flags off.

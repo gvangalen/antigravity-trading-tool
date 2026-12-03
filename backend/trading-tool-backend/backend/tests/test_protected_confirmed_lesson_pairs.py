@@ -4,6 +4,7 @@ import pytest
 import yaml
 from pathlib import Path
 import inspect
+import hashlib
 from contextlib import contextmanager
 
 from backend.scripts import probe_protected_confirmed_lesson_pairs as probe
@@ -47,6 +48,30 @@ def test_authorization_rejects_other_run_or_sha(monkeypatch, namespace, sha):
         probe._authorized(namespace, sha, action="audit")
 
 
+def test_exact_old_fixture_identity_is_separate_from_current_release(monkeypatch):
+    namespace = "qa-47200820958-1-cd1932c9-bbbbbbbb"
+    current_sha = "b" * 40
+    origin_sha = "cd1932c96527a4fc85ff853613c92443647d43dc"
+    monkeypatch.setattr(probe, "RECOVERY_FIXTURE_SHA_BY_RUN", {
+        ("47200820958", "1"): (origin_sha, hashlib.sha256(namespace.encode()).hexdigest()),
+    })
+    assert probe._fixture_release_sha(namespace, current_sha, action="audit") == origin_sha
+    assert probe._fixture_release_sha(namespace, current_sha, action="cleanup") == origin_sha
+    with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
+        probe._fixture_release_sha(namespace, current_sha, action="run")
+    with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
+        probe._fixture_release_sha("qa-47200820959-1-cd1932c9-bbbbbbbb", current_sha, action="audit")
+    with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
+        probe._fixture_release_sha("qa-47200820958-1-aaaaaaaa-bbbbbbbb", current_sha, action="audit")
+    with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
+        probe._fixture_release_sha("qa-47200820958-1-cd1932c9-cccccccc", current_sha, action="audit")
+    monkeypatch.setenv("FINN_QA_USER_ID", "99")
+    monkeypatch.setenv("FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "0")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+    assert probe._authorized(namespace, current_sha, action="audit") == 99
+
+
 def test_workflow_gates_and_persists_all_lesson_pair_flags():
     workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
     choices = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["qa_profile"]
@@ -62,6 +87,8 @@ def test_workflow_gates_and_persists_all_lesson_pair_flags():
         assert f"export {flag}=0" in source
         assert f"export {flag}=1" in source
         assert f'export {flag}=$(printf \'%q\' "${flag}")' in run_script
+    cleanup_guard = source.split('if [ "$QA_PROFILE" = "confirmed_lesson_pair_fixture_cleanup" ]', 1)[1].split('fi', 1)[0]
+    assert "-[0-9a-f]{8}-[0-9a-f]{8}$" in cleanup_guard
 
 
 def test_fixture_shape_links_lesson_only_to_usdt_pair():
@@ -265,3 +292,51 @@ def test_audit_does_not_label_unsafe_child_quarantined(monkeypatch):
     result = probe.audit_fixture(NAMESPACE, SHA)
     assert result["fixture_state"] == "RETAINED_UNVERIFIED"
     assert result["safe_to_cleanup"] is False
+
+
+def test_recovery_passes_origin_sha_to_exact_target_and_cleanup(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+
+    namespace = "qa-47200820958-1-cd1932c9-bbbbbbbb"
+    origin_sha = "cd1932c96527a4fc85ff853613c92443647d43dc"
+    current_sha = "b" * 40
+    monkeypatch.setattr(probe, "RECOVERY_FIXTURE_SHA_BY_RUN", {
+        ("47200820958", "1"): (origin_sha, hashlib.sha256(namespace.encode()).hexdigest()),
+    })
+    seen = []
+
+    class Cursor:
+        def __init__(self):
+            self.query = ""
+
+        def execute(self, query, params):
+            self.query = query
+
+        def fetchone(self):
+            if "COUNT(*)" in self.query:
+                return (1,)
+            return ("user", True, {"qa_fixture": fixture.QA_OWNER_MARKER})
+
+    class Connection:
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probe, "_authorized", lambda *args, **kwargs: 99)
+    monkeypatch.setattr(fixture, "_connection", Connection)
+    def target(ns, sha, bound):
+        seen.append(("audit", ns, sha, bound))
+        return {"safe_to_cleanup": False, "terminal_turns": False,
+                "trade_rows_present": False, "run_count": 0}
+    monkeypatch.setattr(probe, "_target", target)
+    monkeypatch.setattr(probe, "_cleanup", lambda ns, sha, bound: seen.append(("cleanup", ns, sha, bound)))
+    probe.audit_fixture(namespace, current_sha)
+    probe.cleanup_fixture(namespace, current_sha)
+    assert seen == [("audit", namespace, origin_sha, 99),
+                    ("cleanup", namespace, origin_sha, 99)]
