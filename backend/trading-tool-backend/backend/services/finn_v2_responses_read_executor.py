@@ -111,6 +111,7 @@ class FinnResponsesReadExecutor:
         self.session_factory = session_factory
         self.reads = FinnV2ToolExecutionService(session) if session is not None else None
         self.verified_review_id: int | None = None
+        self.named_personal_asset: str | None = None
         # One executor belongs to one owner and one Responses run. Keep only
         # facts read in this run so separate plan and market calls can be
         # compared without borrowing a prior conversation's market price.
@@ -156,6 +157,10 @@ class FinnResponsesReadExecutor:
                     if read_tool == "read_portfolio" and call.inputs.get("environment")
                     else {}
                 )
+            if read_tool == "read_confirmed_lessons" and self.named_personal_asset:
+                # This comes from the user's current message and the server's
+                # asset catalog, never from a model-supplied account selector.
+                selector = {**selector, "asset": self.named_personal_asset}
             if read_tool == "read_portfolio" and (call.name in {
                 "get_profile_portfolio_and_bots", "get_personal_asset_outlook",
             } or call.evaluation_operation_id in {
@@ -337,14 +342,14 @@ class FinnResponsesReadExecutor:
             )
         if call.name == "get_personal_coaching_context":
             output["evidence_boundary"] = (
-                "These are owner-scoped saved facts and a bounded recent review window. "
+                "These are owner-scoped saved facts and at most five latest active "
+                "user-confirmed trade lessons across all time. "
                 "Use the saved profile and exact setup relations for current preferences "
                 "and plans. A confirmed_lesson is user-written reflection text, not an "
                 "original plan, independently proven behavior pattern, or instruction to "
-                "change account state. Only up to five recent reviews within 30 days were "
-                "inspected. Zero confirmed lessons means none in this inspected sample, "
-                "not none in the account. Count matching closed_trades and give the covered "
-                "period before describing a trend. For a named asset or pair, use only "
+                "change account state. Zero matching lessons means none in this bounded "
+                "selection, not none in the account. Give the confirmation date and count "
+                "before describing any possible trend. For a named asset or pair, use only "
                 "exact-market review symbols; a base-only crypto symbol cannot prove a "
                 "pair-specific lesson. If reviews or a source are unavailable, "
                 "state that limitation without inventing memories. Distinguish Paper cash, "

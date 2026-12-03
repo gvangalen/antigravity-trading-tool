@@ -44,7 +44,7 @@ def test_asset_outlook_keeps_its_exact_market_route():
     assert not _personal_coaching_context_request(
         "Wat heb je uit mijn BTC- en ETH-trades geleerd?", read_only=True,
     )
-    assert "read_review_history" in FinnResponsesToolCatalog().read_tools["get_personal_asset_outlook"]
+    assert "read_confirmed_lessons" in FinnResponsesToolCatalog().read_tools["get_personal_asset_outlook"]
 
 
 @pytest.mark.parametrize("message,expected", [
@@ -278,6 +278,22 @@ def test_only_confirmed_lesson_for_exact_asset_market_is_recalled():
                                    user_time_zone="Europe/Amsterdam") is None
 
 
+def test_durable_lesson_row_can_be_used_after_recent_review_window():
+    row = {"data": {"selection": "latest_active_confirmed_lessons_all_time", "lessons": [
+        {"symbol": "BTC/USDT", "confirmed_lesson": {
+            "lesson_text": "Wacht op de sluiting.",
+            "confirmed_at": "2026-09-02T10:00:00+00:00",
+            "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
+        }},
+    ]}}
+    assert "Wacht op de sluiting" in _confirmed_asset_lesson(
+        row, asset="BTC", pair="BTC/USDT", user_time_zone="Europe/Amsterdam",
+    )
+    assert _confirmed_asset_lesson(
+        row, asset="BTC", pair="BTC/EUR", user_time_zone="Europe/Amsterdam",
+    ) is None
+
+
 def test_stock_lesson_can_use_catalog_quote_without_saved_pair():
     row = {"data": {"closed_trades": [{"symbol": "AAPL", "confirmed_lesson": {
         "lesson_text": "Volg mijn exitplan.", "confirmed_at": "2026-12-02T10:00:00+00:00",
@@ -321,7 +337,7 @@ def test_personal_context_tool_is_read_only_and_unfiltered():
     assert call.inputs == {}
     assert call.read_tools == (
         "read_profile", "read_portfolio", "read_saved_setup_inventory",
-        "read_watchlist", "read_review_history",
+        "read_watchlist", "read_confirmed_lessons",
     )
     assert call.read_tools == catalog.read_tools["get_personal_asset_outlook"]
     with pytest.raises(FinnResponsesToolError):
@@ -338,7 +354,7 @@ def test_personal_context_reads_each_source_for_exact_owner_and_run():
         assert timeout_seconds == 3.0
         return ToolExecutionResult(
             tool_name=tool_name, status="completed", success=True,
-            result={"closed_trades": []} if tool_name == "read_review_history" else {},
+            result={"lessons": []} if tool_name == "read_confirmed_lessons" else {},
             entity_type=tool_name,
         )
 
@@ -351,6 +367,27 @@ def test_personal_context_reads_each_source_for_exact_owner_and_run():
     )
     assert "confirmed_lesson" in result["evidence_boundary"]
     assert "independently proven behavior pattern" in result["evidence_boundary"]
+
+
+def test_named_asset_filters_only_confirmed_lessons_with_server_selected_asset():
+    reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
+    reader.named_personal_asset = "BTC"
+    seen = []
+
+    async def execute_tool(*, user_id, tool_name, selector, **_kwargs):
+        seen.append((user_id, tool_name, selector))
+        return ToolExecutionResult(
+            tool_name=tool_name, status="completed", success=True,
+            result={"lessons": []} if tool_name == "read_confirmed_lessons" else {},
+            entity_type=tool_name,
+        )
+
+    reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
+    asyncio.run(reader(FinnResponsesToolCatalog().validate(
+        "get_personal_coaching_context", {},
+    )))
+    assert seen[-1] == (7, "read_confirmed_lessons", {"asset": "BTC"})
+    assert all(selector == {} for _, tool, selector in seen if tool != "read_confirmed_lessons")
 
 
 def test_personal_context_exposes_only_confirmed_bounded_lessons():
@@ -394,9 +431,9 @@ def test_one_unavailable_memory_source_keeps_other_owner_reads():
         assert user_id == 7
         seen.append(tool_name)
         return ToolExecutionResult(
-            tool_name=tool_name, status="completed" if tool_name != "read_review_history" else "failed",
-            success=tool_name != "read_review_history", result={}, entity_type=tool_name,
-            error_codes=[] if tool_name != "read_review_history" else ["tool_timeout"],
+            tool_name=tool_name, status="completed" if tool_name != "read_confirmed_lessons" else "failed",
+            success=tool_name != "read_confirmed_lessons", result={}, entity_type=tool_name,
+            error_codes=[] if tool_name != "read_confirmed_lessons" else ["tool_timeout"],
         )
 
     reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
@@ -409,11 +446,12 @@ def test_one_unavailable_memory_source_keeps_other_owner_reads():
     assert result["results"][-1]["reason"] == "tool_timeout"
 
 
-@pytest.mark.parametrize("message", [
-    "Wat weet je al van mij als trader?",
-    "Wat kan ik vandaag het beste doen?",
+@pytest.mark.parametrize("message,expected_asset", [
+    ("Wat weet je al van mij als trader?", None),
+    ("Wat kan ik vandaag het beste doen?", None),
+    ("Wat heb je uit mijn BTC-trades geleerd?", "BTC"),
 ])
-def test_personal_memory_question_forces_context_before_answer(message):
+def test_personal_memory_question_forces_context_before_answer(message, expected_asset):
     class FakeResponses:
         def __init__(self):
             self.requests = []
@@ -453,4 +491,5 @@ def test_personal_memory_question_forces_context_before_answer(message):
         "type": "function", "name": "get_personal_coaching_context",
     }
     assert [call.name for call in calls] == ["get_personal_coaching_context"]
+    assert read.named_personal_asset == expected_asset
     assert result.response.tool_trace[0]["result"]["results"][0]["scope"] == "read_profile"

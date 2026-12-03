@@ -32,7 +32,7 @@ _READ_SCOPES: dict[str, tuple[str, ...]] = {
 # this base, but must not silently use a thinner personal memory contract.
 _PERSONAL_CONTEXT_READS = (
     "read_profile", "read_portfolio", "read_saved_setup_inventory",
-    "read_watchlist", "read_review_history",
+    "read_watchlist", "read_confirmed_lessons",
 )
 
 _PROPOSAL_OPERATIONS: dict[str, tuple[str, ...]] = {
@@ -222,10 +222,12 @@ class FinnResponsesToolCatalog:
                     " Use for an open question about what FINN knows about this trader, "
                     "their trading behavior, or how their saved plans and past confirmed "
                     "reflections should shape coaching. Read only the owner's saved profile, "
-                    "portfolio, setup inventory, watchlist and bounded review history. "
+                    "portfolio, setup inventory, watchlist and at most five latest "
+                    "active user-confirmed lessons from across all time. "
                     "A confirmed_lesson is the user's own reflection, not a proven pattern "
                     "or a current trading rule. Name the period and evidence count before "
-                    "claiming repeated behavior; say when no confirmed lesson exists. "
+                    "claiming repeated behavior; if none match, say only that none was "
+                    "found in this bounded selection, not that none exists in the account. "
                     "Do not infer preferences from chat text or treat Paper cash as invested."
                 )
             if name == "get_personal_asset_outlook":

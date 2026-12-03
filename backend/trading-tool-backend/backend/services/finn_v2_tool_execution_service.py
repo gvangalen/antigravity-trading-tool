@@ -115,7 +115,9 @@ class FinnV2ToolExecutionService:
             return []
         # Preserve the legacy shadow chain's 15-read budget when new
         # opt-in analysis sources are introduced.
-        shadow_tools = [name for name in FINN_V2_TOOL_ORDER if name != "read_forward_returns"]
+        shadow_tools = [name for name in FINN_V2_TOOL_ORDER if name not in {
+            "read_forward_returns", "read_confirmed_lessons",
+        }]
         plan = ToolPlan(
             run_id=run_id,
             interaction_mode="UNAVAILABLE",
@@ -838,6 +840,10 @@ class FinnV2ToolExecutionService:
                 review_id=message_review_id or (
                     verified_review_id if type(verified_review_id) is int and verified_review_id > 0 else None
                 ),
+            )
+        if tool_name == "read_confirmed_lessons":
+            return await self.review_adapter.confirmed_lessons(
+                user_id=user_id, asset=selector.get("asset"),
             )
         raise LookupError("tool_unknown")
 

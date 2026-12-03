@@ -31,6 +31,7 @@ ToolName = Literal[
     "read_portfolio",
     "read_latest_report",
     "read_review_history",
+    "read_confirmed_lessons",
 ]
 ToolCallStatus = Literal["requested", "executing", "completed", "failed"]
 FreshnessStatus = Literal["fresh", "stale", "unknown", "not_applicable"]

@@ -315,7 +315,7 @@ def test_personal_asset_tool_is_read_only_and_validates_quote():
     catalog = FinnResponsesToolCatalog()
     assert catalog.read_tools["get_personal_asset_outlook"] == (
         "read_profile", "read_portfolio", "read_saved_setup_inventory", "read_watchlist",
-        "read_review_history",
+        "read_confirmed_lessons",
     )
     call = catalog.validate("get_personal_asset_outlook", {
         "asset": "BTC", "timeframe": None, "quote_currency": "USDT",

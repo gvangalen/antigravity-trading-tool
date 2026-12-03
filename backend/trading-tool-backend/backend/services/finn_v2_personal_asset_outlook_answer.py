@@ -59,7 +59,8 @@ def _confirmed_asset_lesson(
     review_row: dict[str, Any] | None, *, asset: str, pair: str | None,
     user_time_zone: str | None, setups: list[dict[str, Any]] | None = None,
 ) -> str | None:
-    reviews = (review_row or {}).get("data", {}).get("closed_trades") or []
+    data = (review_row or {}).get("data") or {}
+    reviews = data.get("lessons") or data.get("closed_trades") or []
     if not isinstance(reviews, list):
         return None
     for review in reviews:
@@ -148,7 +149,7 @@ def render_personal_asset_outlook_answer(
         portfolio_row = _row(rows, "read_portfolio")
         score_row = _row(rows, "read_asset_scores")
         quote_row = _row(rows, "read_market_snapshot")
-        review_row = _row(rows, "read_review_history")
+        review_row = _row(rows, "read_confirmed_lessons") or _row(rows, "read_review_history")
 
         parts: list[str] = []
         profile = (profile_row or {}).get("data", {}).get("trader_profile") or {}

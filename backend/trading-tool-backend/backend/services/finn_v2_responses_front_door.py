@@ -445,7 +445,7 @@ def _personal_context_supplemental_reads(
     if entities & {"plan", "setup", "strategy", "bot"} or mentioned_catalog_symbols(message):
         reads.append("read_saved_setup_inventory")
     if re.search(r"\b(?:trades?|reflectie\w*|lesson\w*|lessen|geleerd|learned)\b", message, re.I):
-        reads.append("read_review_history")
+        reads.append("read_confirmed_lessons")
     return tuple(reads)
 
 
@@ -1439,8 +1439,8 @@ class FinnResponsesFrontDoor:
             "saved preference to a current plan or portfolio fact. Treat a confirmed "
             "trade lesson as the user's own reflection, not a proven habit; give its "
             "period and evidence count when discussing a pattern. If the selected "
-            "recent reviews contain no confirmed lesson, say only that none was "
-            "found in the reviewed sample; do not claim there are none in the "
+            "confirmed lessons contain no match, say only that none was "
+            "found in the bounded selection; do not claim there are none in the "
             "account. For an asset-specific memory question, use only reviews "
             "with an exact matching market; a base-only crypto symbol cannot "
             "establish a trading-pair lesson. Offer one concrete next step. "
@@ -2492,6 +2492,11 @@ class FinnResponsesFrontDoor:
         feed_evidence: list[dict[str, Any]] | None = None,
         workspace_hints: Mapping[str, object] | None = None,
     ) -> FinnResponsesFrontDoorResult:
+        named_personal_assets = mentioned_catalog_symbols(message)
+        if hasattr(self, "reads"):
+            self.reads.named_personal_asset = (
+                next(iter(named_personal_assets)) if len(named_personal_assets) == 1 else None
+            )
         workspace_hints = dict(workspace_hints or {})
         smart_dca_resumed = False
         smart_dca_selected_name: str | None = None

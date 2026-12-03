@@ -26,6 +26,7 @@ ToolName = Literal[
     "read_portfolio",
     "read_latest_report",
     "read_review_history",
+    "read_confirmed_lessons",
 ]
 
 ToolStatus = Literal["requested", "executing", "completed", "failed"]
@@ -52,6 +53,7 @@ FINN_V2_TOOL_ORDER: List[ToolName] = [
     "read_portfolio",
     "read_latest_report",
     "read_review_history",
+    "read_confirmed_lessons",
 ]
 
 FINN_V2_EXTERNAL_ERROR_CODES: List[str] = [
@@ -102,6 +104,7 @@ TOOL_FRESHNESS_MAX_AGE_SECONDS: Dict[str, Optional[int]] = {
     "read_portfolio": 900,
     "read_latest_report": 43200,
     "read_review_history": None,
+    "read_confirmed_lessons": None,
 }
 
 
