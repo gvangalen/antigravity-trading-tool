@@ -209,6 +209,7 @@ TOOL_OUTPUT_SCOPES: Mapping[str, InformationScope] = {
     "read_portfolio": InformationScope.PORTFOLIO,
     "read_latest_report": InformationScope.LATEST_REPORT,
     "read_review_history": InformationScope.REVIEW_HISTORY,
+    "read_confirmed_lessons": InformationScope.REVIEW_HISTORY,
     "read_feed_proposal": InformationScope.PENDING_PROPOSAL,
     "read_feed_event": InformationScope.FEED_EVENT,
     "read_feed_current_state": InformationScope.FEED_EVENT,

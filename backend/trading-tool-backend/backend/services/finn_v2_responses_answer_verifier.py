@@ -3523,6 +3523,14 @@ class FinnResponsesAnswerVerifier:
             read = call["result"]
             args = call.get("arguments") or {}
             scopes = {item.get("scope") for item in evidence}
+            primary_scopes = read.get("primary_read_scopes")
+            if (isinstance(primary_scopes, list) and primary_scopes
+                    and all(isinstance(scope, str) for scope in primary_scopes)
+                    and set(primary_scopes).issubset(scopes)):
+                # Supplemental personal context shares the same typed read,
+                # while factual renderers still match the exact primary
+                # contract and retain all original source checks.
+                scopes = set(primary_scopes)
             symbol = str(args.get("asset") or "").upper()
             exit_facts = render_closed_paper_exit_facts(message, result.tool_trace)
             named_paper_assets = mentioned_catalog_symbols(message)

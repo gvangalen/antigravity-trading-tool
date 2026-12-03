@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: bestaande AAPL-setup en persoonlijke transportpariteit (3 december 2026)
 
-Phase: `DEPLOYED_QA_PENDING`. Een opgeslagen aandelen- of ETF-setup zonder
+Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Een opgeslagen aandelen- of ETF-setup zonder
 `TradingMarket`-rij heeft `market_id`, `pair` en `quote_currency` leeg. De
 persoonlijke AAPL-route vergeleek eerder alleen letterlijk `AAPL/USD` en kon
 daardoor ten onrechte zeggen dat er geen setup bestond. De renderer herkent
@@ -40,8 +40,16 @@ met vijf groene jobs. Ook [main-CI 47045886258](https://github.com/gvangalen/ant
 had vijf groene jobs en [Auto Deploy 47046991948](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47046991948)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna exact die SHA met HTTP 200.
-Dit bewijst deploymentidentiteit; de onafhankelijke live AAPL- en
-polling/SSE-acceptatie moet nog volgen.
+Dit bewijst deploymentidentiteit. De onafhankelijke beschermde
+[AAPL-QA-run 47154166849](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47154166849)
+op exact `f2212cc14b5bbcf79cba69cab33f5b5a03caa0d9` is `ACCEPTED` voor
+de beschreven serverjourney: drie afzonderlijke bevestigingen voor setup,
+strategie en handmatige Paper-botconfiguratie; de exacte opgeslagen AAPL-setup
+in het voltooide persoonlijke antwoord zonder voorstel; gelijke terminale
+in-process polling-/SSE-enveloppen; nul Live-aanroepen en orders; fixture
+opgeruimd. Het gesaniteerde rapport heeft SHA-256
+`4063c852569ddf93bc7579e3670f0641dbaaa986ba30418651b0e1b8e22fab7d`.
+Publieke HTTP-authpariteit en een zichtbare AAPL-browserkaart zijn niet getest.
 
 ## FINN 3.0: paargebonden persoonlijk antwoord met bronmomenten (2–3 december 2026)
 

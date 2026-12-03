@@ -11,9 +11,10 @@ from sqlalchemy import text
 from backend.domain.finn_v2_source_registry import FinnV2InformationSourceRegistry
 from backend.services.bot_service import BotService
 from backend.infrastructure.repositories.bot_repository import BotRepository
-from backend.schemas.finn_v2_evidence_schema import ReviewHistoryData
+from backend.schemas.finn_v2_evidence_schema import ReviewHistoryData, ConfirmedLessonsData
 from backend.services.finn_closed_trade_reflection_service import FinnClosedTradeReflectionService
 from backend.services.finn_trade_review_service import reflection_zone
+from backend.services.finn_trade_review_rollout import trade_review_enabled
 from backend.services.finn_v2_tool_adapters.display_source_moment import amsterdam_source_moment
 
 
@@ -47,6 +48,50 @@ class ReviewToolAdapter:
         self.repository = BotRepository(session)
         self.sources = FinnV2InformationSourceRegistry()
         self.closed_trades = FinnClosedTradeReflectionService(session)
+
+    async def confirmed_lessons(self, *, user_id: int, asset: str | None = None):
+        """Return a bounded current view of durable user-confirmed lessons."""
+        self.sources.get("review_history").validate_request(user_id=user_id)
+        if not trade_review_enabled(user_id):
+            raise LookupError("trade_review_disabled")
+        symbol = str(asset or "").strip().upper() or None
+        result = await self.session.execute(text("""
+            SELECT l.review_id, r.symbol, r.bot_id, r.execution_environment,
+                   r.exit_at, l.lesson_text, l.confirmed_at
+            FROM finn_trade_review_lessons l
+            JOIN finn_trade_reviews r ON r.user_id=l.user_id AND r.id=l.review_id
+            WHERE l.user_id=:user_id AND l.status='active'
+              AND l.evidence_revision=r.input_revision
+              AND (:asset IS NULL OR UPPER(r.symbol)=:asset
+                   OR UPPER(r.symbol) LIKE :asset_prefix)
+            ORDER BY l.confirmed_at DESC, l.review_id DESC
+            LIMIT 6
+        """), {"user_id": user_id, "asset": symbol,
+               "asset_prefix": f"{symbol}/%" if symbol else ""})
+        rows = [dict(row._mapping) for row in result.fetchall()]
+        lessons = [{
+            "review_id": int(row["review_id"]),
+            "symbol": str(row["symbol"] or "").upper(),
+            "bot_id": int(row["bot_id"]) if row.get("bot_id") is not None else None,
+            "environment": row["execution_environment"],
+            "exit_at": row["exit_at"].isoformat(),
+            "confirmed_lesson": {
+                "lesson_text": re.sub(r"[\x00-\x1f\x7f]+", " ", str(row["lesson_text"])).strip()[:500],
+                "confirmed_at": row["confirmed_at"].isoformat(),
+                "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
+            },
+        } for row in rows[:5]]
+        return {
+            "data": ConfirmedLessonsData(
+                lessons=lessons, sample_count=len(lessons), has_more=len(rows) > 5,
+            ),
+            "summary": {"title": "confirmed_lessons", "kind": "user_confirmed_reflections",
+                        "count": len(lessons), "has_more": len(rows) > 5},
+            "as_of": rows[0]["confirmed_at"] if rows else None,
+            "freshness_status": "not_applicable",
+            "source": "finn_trade_review_lessons", "schema_name": "ConfirmedLessonsData",
+            "entity_type": "confirmed_lessons",
+        }
 
     @staticmethod
     def requested_review_id(message: str) -> int | None:

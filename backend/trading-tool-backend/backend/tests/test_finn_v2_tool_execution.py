@@ -172,6 +172,24 @@ def test_tool_execution_preserves_source_as_of_for_responses_projection(monkeypa
     assert result.freshness_status == "fresh"
 
 
+def test_confirmed_lessons_disabled_is_unavailable_not_empty_success(monkeypatch):
+    service = FinnV2ToolExecutionService(session=_FakeSession())
+    service.runs = _FakeRunRepo()
+    service.calls = _FakeCallRepo()
+    service.traces = _FakeTraceRepo()
+    monkeypatch.setattr(service.flags, "is_tool_registry_enabled", lambda: True)
+    monkeypatch.setattr(service.flags, "is_tool_registry_readonly", lambda: True)
+    monkeypatch.setattr(service.flags, "is_tool_call_logging_enabled", lambda: True)
+    service.review_adapter.confirmed_lessons = AsyncMock(side_effect=LookupError("trade_review_disabled"))
+
+    result = asyncio.run(service.execute_tool(
+        run_id="run-1", user_id=7, tool_name="read_confirmed_lessons", selector={},
+    ))
+    assert result.success is False
+    assert result.availability == "unavailable"
+    assert result.error_codes == ["trade_review_disabled"]
+
+
 def test_tool_execution_preserves_initially_empty_shared_state(monkeypatch):
     service = FinnV2ToolExecutionService(session=_FakeSession())
     service.runs = _FakeRunRepo()

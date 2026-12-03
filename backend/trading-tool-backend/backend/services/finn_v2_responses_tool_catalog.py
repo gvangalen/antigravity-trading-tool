@@ -27,6 +27,14 @@ _READ_SCOPES: dict[str, tuple[str, ...]] = {
     "get_decision_history": ("review_history", "latest_report"),
 }
 
+# All personal coaching entry points start with the same owner-bound account
+# context. A market-specific question may append score and quote reads after
+# this base, but must not silently use a thinner personal memory contract.
+_PERSONAL_CONTEXT_READS = (
+    "read_profile", "read_portfolio", "read_saved_setup_inventory",
+    "read_watchlist", "read_confirmed_lessons",
+)
+
 _PROPOSAL_OPERATIONS: dict[str, tuple[str, ...]] = {
     "save_trader_profile_proposal": ("save_trader_profile",),
     "create_manual_trade_plan_proposal": ("create_manual_trade_plan",),
@@ -76,6 +84,8 @@ class FinnResponsesToolCall:
     answer_mode: str | None = None
     setup_names: tuple[str, ...] = ()
     target_reference: str | None = None
+    personal_context_reads: tuple[str, ...] = ()
+    primary_read_tools: tuple[str, ...] = ()
 
 
 class FinnResponsesToolCatalog:
@@ -117,9 +127,11 @@ class FinnResponsesToolCatalog:
         # add a new action/evaluation operation to the sealed registry matrix.
         self.read_tools["get_saved_setup_inventory"] = ("read_saved_setup_inventory",)
         self.read_tools["get_profile_portfolio_and_bots"] = ("read_profile", "read_portfolio")
-        self.read_tools["get_personal_asset_outlook"] = (
-            "read_profile", "read_portfolio", "read_saved_setup_inventory", "read_watchlist",
-        )
+        # A bounded, owner-scoped view of what FINN actually knows about the
+        # trader. Confirmed lessons come from the existing review read; raw
+        # conversation text is not promoted to a durable preference.
+        self.read_tools["get_personal_coaching_context"] = _PERSONAL_CONTEXT_READS
+        self.read_tools["get_personal_asset_outlook"] = _PERSONAL_CONTEXT_READS
         self.read_tools["get_forward_returns"] = ("read_active_asset", "read_forward_returns")
         self.read_tools["get_saved_setup"] = ("read_active_setup", "read_asset_scores")
         self.read_tools["get_current_asset_scores"] = ("read_active_asset", "read_asset_scores")
@@ -204,6 +216,19 @@ class FinnResponsesToolCatalog:
                     "allocation. Read the full owner portfolio without an asset filter; "
                     "distinguish total Paper cash from each bot's Paper cash and budget "
                     "limit. A preference does not prove personal suitability."
+                )
+            if name == "get_personal_coaching_context":
+                description += (
+                    " Use for an open question about what FINN knows about this trader, "
+                    "their trading behavior, or how their saved plans and past confirmed "
+                    "reflections should shape coaching. Read only the owner's saved profile, "
+                    "portfolio, setup inventory, watchlist and at most five latest "
+                    "active user-confirmed lessons from across all time. "
+                    "A confirmed_lesson is the user's own reflection, not a proven pattern "
+                    "or a current trading rule. Name the period and evidence count before "
+                    "claiming repeated behavior; if none match, say only that none was "
+                    "found in this bounded selection, not that none exists in the account. "
+                    "Do not infer preferences from chat text or treat Paper cash as invested."
                 )
             if name == "get_personal_asset_outlook":
                 description += (
@@ -382,10 +407,10 @@ class FinnResponsesToolCatalog:
                     "type": ["string", "null"], "enum": ["EUR", "USDT", None],
                     "description": "Only the quote currency explicitly chosen by the user; the server resolves the market ID.",
                 }
-            if name == "get_closed_trade_review":
-                # The server extracts the review ID from the original user
-                # message and checks ownership. A model-supplied asset filter
-                # could hide that exact dossier, so this tool has no inputs.
+            if name in {"get_closed_trade_review", "get_personal_coaching_context"}:
+                # Both reads use owner-scoped records. The review selector is
+                # server-resolved; the broad coaching view must not inherit a
+                # workspace asset that hides other personal context.
                 properties = {}
             if name in {"get_portfolio_and_exposure", "get_saved_bots", "get_profile_portfolio_and_bots"}:
                 properties["environment"] = {
@@ -675,7 +700,7 @@ class FinnResponsesToolCatalog:
                         "get_personal_asset_outlook",
                         "get_indicator_snapshot", "get_current_technical_snapshot"}:
                 allowed.add("quote_currency")
-            if name == "get_closed_trade_review":
+            if name in {"get_closed_trade_review", "get_personal_coaching_context"}:
                 allowed = set()
             if name in {"get_portfolio_and_exposure", "get_saved_bots", "get_profile_portfolio_and_bots"}:
                 allowed.add("environment")

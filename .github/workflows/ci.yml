@@ -101,6 +101,40 @@ jobs:
           PYTHONPATH: backend/trading-tool-backend
         run: python backend/trading-tool-backend/backend/scripts/probe_report_v2_provider_language.py
 
+      - name: Verify FINN selector against the real provider before memory release
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && github.ref == 'refs/heads/codex/finn-personal-memory'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          FINN_V2_REAL_SELECTOR_EVAL: "1"
+          PYTHONPATH: backend/trading-tool-backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${OPENAI_API_KEY:-}"
+          python backend/trading-tool-backend/backend/scripts/run_finn_v2_selector_eval.py development --output "$RUNNER_TEMP/finn-development.json" > /dev/null
+          python backend/trading-tool-backend/backend/scripts/run_finn_v2_selector_eval.py regression --output "$RUNNER_TEMP/finn-regression.json" > /dev/null
+          python - "$RUNNER_TEMP/finn-development.json" "$RUNNER_TEMP/finn-regression.json" <<'PY'
+          import json, sys
+          for path, dataset, expected in zip(sys.argv[1:], ('development', 'regression'), (20, 109)):
+              with open(path, encoding='utf-8') as file:
+                  report = json.load(file)
+              rows = report['cases']
+              passed = sum(bool(row['matches']['operation']) for row in rows)
+              clean = all(row['parse_status'] == 'passed' and row['validation_status'] == 'passed'
+                          and row['failure_category'] is None for row in rows)
+              provider_rows = [row for row in rows if row['actual']['selector_source'] == 'structured']
+              provider_used = (report['provenance'].get('provider_configured') == 'true'
+                               and bool(provider_rows)
+                               and all(row.get('provider_response_id')
+                                       and row.get('provider_status') == 'completed' for row in provider_rows)
+                               and all(row['actual']['selector_source'] != 'provider_unavailable' for row in rows))
+              print(f'{dataset}: {passed}/{len(rows)} operation matches; '
+                    f'{len(provider_rows)} verified provider rows; parse/validation clean={clean}')
+              if (report['dataset'] != dataset or len(rows) != expected or passed != expected
+                      or not clean or not provider_used):
+                  raise SystemExit(1)
+          PY
+
   frontend-quality:
     runs-on: ubuntu-latest
     timeout-minutes: 30

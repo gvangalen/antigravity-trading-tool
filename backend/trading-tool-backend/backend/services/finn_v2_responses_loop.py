@@ -406,6 +406,7 @@ class FinnResponsesLoop:
         locale: str | None = None,
         force_read_repair: bool = False,
         required_read_tool_name: str | None = None,
+        personal_context_reads: tuple[str, ...] = (),
         model_led_coach: bool = False,
         read_only_turn: bool = False,
         open_draft_available: bool = False,
@@ -1270,7 +1271,11 @@ class FinnResponsesLoop:
                             raise FinnResponsesError("responses_lifecycle_budget_exhausted")
                         tool_timeout = (
                             max(self.tool_timeout_seconds, 18.0)
-                            if call.evaluation_operation_id or call.name == "get_personal_asset_outlook"
+                            if (personal_context_reads and not trace and call.read_tools
+                                and len(call.read_tools) <= 2 and call.operation_id is None) or (
+                                call.evaluation_operation_id) or call.name in {
+                                "get_personal_asset_outlook", "get_personal_coaching_context",
+                            }
                             else max(self.tool_timeout_seconds, 8.0)
                             if call.operation_id else self.tool_timeout_seconds
                         )

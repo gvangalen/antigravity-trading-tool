@@ -438,6 +438,13 @@ class ReviewHistoryData(BaseModel):
     weekly_reflection: Optional[Dict[str, Any]] = None
 
 
+class ConfirmedLessonsData(BaseModel):
+    selection: str = "latest_active_confirmed_lessons_all_time"
+    lessons: List[Dict[str, Any]] = Field(default_factory=list)
+    sample_count: int = 0
+    has_more: bool = False
+
+
 ToolDataUnion = Union[
     TraderProfileData,
     UserPreferencesData,
@@ -459,6 +466,7 @@ ToolDataUnion = Union[
     PortfolioData,
     LatestReportData,
     ReviewHistoryData,
+    ConfirmedLessonsData,
 ]
 
 TOOL_DATA_MODEL_BY_NAME = {
@@ -482,6 +490,7 @@ TOOL_DATA_MODEL_BY_NAME = {
     "PortfolioData": PortfolioData,
     "LatestReportData": LatestReportData,
     "ReviewHistoryData": ReviewHistoryData,
+    "ConfirmedLessonsData": ConfirmedLessonsData,
 }
 
 PAYLOAD_TYPE_TO_SCHEMA_NAME = {
@@ -504,6 +513,7 @@ PAYLOAD_TYPE_TO_SCHEMA_NAME = {
     "portfolio": "PortfolioData",
     "latest_report": "LatestReportData",
     "review_history": "ReviewHistoryData",
+    "confirmed_lessons": "ConfirmedLessonsData",
 }
 
 

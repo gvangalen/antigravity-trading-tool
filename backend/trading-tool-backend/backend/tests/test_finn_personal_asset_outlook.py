@@ -45,6 +45,13 @@ def test_personal_outlook_keeps_other_pair_plan_and_dated_sources_separate():
         "environment": "paper", "global": {"cash_balance": 1000, "invested_value": 0},
     }
     rows.extend([
+        {"scope": "read_review_history", "status": "completed", "data": {
+            "closed_trades": [{"symbol": "BTC/USDT", "confirmed_lesson": {
+                "lesson_text": "Wacht op de bevestiging.",
+                "confirmed_at": "2026-11-26T18:00:00+00:00",
+                "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
+            }}],
+        }},
         {"scope": "read_asset_scores", "status": "completed", "data": {
             "symbol": "BTC", "pair": "BTC/USDT", "source_status": "available",
             "benchmark_score": 42.7, "as_of": "2026-11-27",
@@ -66,6 +73,8 @@ def test_personal_outlook_keeps_other_pair_plan_and_dated_sources_separate():
     assert "42,7/100 (score van 27-11-2026)" in text
     assert "91420,50 USDT (bronmoment 27-11-2026 19:00 CET)" in text
     assert "€0,00 belegd" in text and "€1000,00 kas" in text
+    assert "eigen bevestigde trade-reflectie" in text
+    assert "Wacht op de bevestiging" in text
     assert "swing-setup, gewone DCA en Smart DCA" in text
     assert "koopsein" not in text and "verouderd" not in text
 
@@ -306,6 +315,7 @@ def test_personal_asset_tool_is_read_only_and_validates_quote():
     catalog = FinnResponsesToolCatalog()
     assert catalog.read_tools["get_personal_asset_outlook"] == (
         "read_profile", "read_portfolio", "read_saved_setup_inventory", "read_watchlist",
+        "read_confirmed_lessons",
     )
     call = catalog.validate("get_personal_asset_outlook", {
         "asset": "BTC", "timeframe": None, "quote_currency": "USDT",
