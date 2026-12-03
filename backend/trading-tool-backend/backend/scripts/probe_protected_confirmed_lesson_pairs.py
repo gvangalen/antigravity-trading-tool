@@ -34,6 +34,16 @@ TRADE_TABLES = (
     "exchange_keys", "bot_orders", "bot_executions", "bot_decisions",
     "bot_trade_plans", "bot_ledger", "finn_v2_proposals", "finn_v2_executions",
 )
+SEED_STAGES = frozenset({
+    "owner", "market", "child", "watchlist", "setup", "strategy",
+    "bot", "review", "lesson", "commit",
+})
+
+
+class SeedFailure(RuntimeError):
+    def __init__(self, stage: str):
+        super().__init__("lesson_pair_seed_failed")
+        self.stage = stage if stage in SEED_STAGES else "unknown"
 
 
 def _authorized(namespace: str, release_sha: str, *, action: str) -> int:
@@ -71,6 +81,7 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
     from backend.utils.auth_utils import hash_password
 
     conn = fixture._connection()
+    stage = "owner"
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s FOR UPDATE", (bound,))
@@ -82,6 +93,7 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
             if cur.fetchone()[0]:
                 raise RuntimeError("lesson_pair_fixture_unsafe")
             markets = {}
+            stage = "market"
             for quote in ("EUR", "USDT"):
                 cur.execute("""SELECT id FROM trading_markets
                                WHERE asset_symbol='BTC' AND quote_currency=%s
@@ -90,6 +102,7 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
                 if len(rows) != 1:
                     raise RuntimeError("lesson_pair_market_missing")
                 markets[quote] = int(rows[0][0])
+            stage = "child"
             cur.execute("""INSERT INTO users (email,password_hash,role,is_active,ai_preferences)
                            VALUES (%s,%s,'user',FALSE,%s::jsonb) RETURNING id""",
                         (f"lesson-pair-{namespace}@tradamind.example",
@@ -97,14 +110,17 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
                          json.dumps({"qa_fixture": MARKER, "qa_namespace": namespace,
                                      "qa_bound_owner": bound, "qa_release_sha": release_sha})))
             child = int(cur.fetchone()[0])
+            stage = "watchlist"
             for quote in ("EUR", "USDT"):
                 cur.execute("""INSERT INTO watchlists (user_id,symbol,market_id,created_at)
                                VALUES (%s,'BTC',%s,NOW())""", (child, markets[quote]))
+            stage = "setup"
             cur.execute("""INSERT INTO setups
                            (user_id,name,symbol,market_id,timeframe,setup_type,created_at)
                            VALUES (%s,%s,'BTC',%s,'1D','dca',NOW()) RETURNING id""",
                         (child, namespace, markets["USDT"]))
             setup_id = int(cur.fetchone()[0])
+            stage = "strategy"
             cur.execute("""INSERT INTO strategies
                            (user_id,setup_id,name,symbol,market_id,timeframe,setup_type,
                             execution_mode,base_amount,decision_curve,data,created_at)
@@ -112,6 +128,7 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
                                    '{}'::jsonb,'{}'::jsonb,NOW()) RETURNING id""",
                         (child, setup_id, namespace, markets["USDT"]))
             strategy_id = int(cur.fetchone()[0])
+            stage = "bot"
             cur.execute("""INSERT INTO bot_configs
                            (user_id,strategy_id,market_id,cadence,symbol,name,mode,is_live,
                             is_active,risk_profile,budget_total_eur,budget_daily_limit_eur,
@@ -122,6 +139,7 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
                         (child, strategy_id, markets["USDT"], namespace))
             bot_id = int(cur.fetchone()[0])
             # Review IDs are synthetic and never linked to a trade or ledger row.
+            stage = "review"
             cur.execute("""INSERT INTO finn_trade_reviews
                            (user_id,bot_id,symbol,base_currency,execution_environment,opening_ledger_id,
                             closing_ledger_id,entry_at,exit_at,entry_qty,entry_value_eur,
@@ -131,16 +149,20 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
                                    NOW(),1,10,10,10,10,0,'[]'::jsonb,1,'ready') RETURNING id""",
                         (child, bot_id, -2 * child, -2 * child - 1))
             review_id = int(cur.fetchone()[0])
+            stage = "lesson"
             cur.execute("""INSERT INTO finn_trade_review_lessons
                            (user_id,review_id,lesson_text,status,confirmed_at,evidence_revision,
                             source_message_id)
                            VALUES (%s,%s,%s,'active',NOW(),1,NULL)""",
                         (child, review_id, LESSON))
+        stage = "commit"
         conn.commit()
         return child, bot_id, review_id
-    except Exception:
+    except Exception as error:
         conn.rollback()
-        raise
+        if str(error) in {"lesson_pair_fixture_unsafe", "lesson_pair_market_missing"}:
+            raise
+        raise SeedFailure(stage) from None
     finally:
         conn.close()
 
@@ -324,6 +346,7 @@ def run(namespace: str, release_sha: str) -> dict:
     passed = False
     fixture_state = "not_created"
     failure = None
+    failure_stage = None
     checks = {}
     live_calls = []
     loop = asyncio.new_event_loop()
@@ -370,6 +393,9 @@ def run(namespace: str, release_sha: str) -> dict:
             passed = True
     except Exception as error:
         failure = str(error) if str(error) in FAILURES else "lesson_pair_runtime_failed"
+        if isinstance(error, SeedFailure):
+            failure_stage = error.stage
+            fixture_state = "seed_unverified"
     finally:
         loop.run_until_complete(engine.dispose())
         loop.close()
@@ -387,17 +413,35 @@ def run(namespace: str, release_sha: str) -> dict:
                 fixture_state = "cleanup_failed"
                 passed = False
     return {"result": "PASS" if passed else "FAIL", "checks": checks,
-            "reason": failure, "fixture_state": fixture_state,
+            "reason": failure, "failure_stage": failure_stage, "fixture_state": fixture_state,
             "recovery_namespace": namespace if fixture_state != "cleaned" else None,
             "live_calls": len(live_calls), "fixture_executions": 0, "fixture_confirmations": 0}
 
 
 def audit_fixture(namespace: str, release_sha: str) -> dict:
     bound = _authorized(namespace, release_sha, action="audit")
+    conn = fixture._connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s", (bound,))
+            owner = cur.fetchone()
+            if (not owner or owner[0] != "user" or owner[1] is not True
+                    or (owner[2] or {}).get("qa_fixture") != fixture.QA_OWNER_MARKER):
+                raise RuntimeError("lesson_pair_fixture_unsafe")
+            cur.execute("""SELECT COUNT(*) FROM users
+                           WHERE ai_preferences->>'qa_namespace'=%s
+                              OR email=%s""", (namespace, f"lesson-pair-{namespace}@tradamind.example"))
+            if cur.fetchone()[0] == 0:
+                return {"fixture_state": "NO_RETAINED_FIXTURE", "safe_to_cleanup": False,
+                        "terminal_turns": None, "trade_rows_present": False, "run_count": 0}
+    finally:
+        conn.rollback()
+        conn.close()
     target = _target(namespace, release_sha, bound)
-    return {key: target[key] for key in (
+    state = "QUARANTINED_INACTIVE" if target["safe_to_cleanup"] else "RETAINED_UNVERIFIED"
+    return {"fixture_state": state, **{key: target[key] for key in (
         "safe_to_cleanup", "terminal_turns", "trade_rows_present", "run_count",
-    )}
+    )}}
 
 
 def cleanup_fixture(namespace: str, release_sha: str) -> dict:
