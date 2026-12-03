@@ -18,6 +18,8 @@ from backend.scripts import probe_protected_setup_strategy_journey as journey
 FAILURES = frozenset({
     "aapl_journey_not_authorized", "aapl_journey_fixture_unsafe",
     "aapl_journey_quote_missing", "aapl_journey_setup_proposal_missing",
+    "aapl_journey_personal_outlook_failed", "aapl_journey_personal_outlook_source_missing",
+    "aapl_journey_personal_outlook_transport_failed",
     "aapl_journey_setup_confirmation_failed", "aapl_journey_strategy_guided_failed",
     "aapl_journey_strategy_proposal_missing", "aapl_journey_strategy_confirmation_failed",
     "aapl_journey_bot_guided_failed", "aapl_journey_bot_proposal_missing",
@@ -181,7 +183,8 @@ async def _turn(user_id: int, message: str, *, conversation_id: str | None = Non
                                     {"run_id": run_id, "user_id": user_id})
         projection = dict(row.scalar_one_or_none() or {})
         response = envelope.response
-        return {"status": envelope.status, "conversation_id": saved.conversation_id,
+        return {"status": envelope.status, "run_id": run_id,
+                "conversation_id": saved.conversation_id,
                 "proposal_id": response.proposal_id if response else None,
                 "confirmation_required": bool(response and response.confirmation_required),
                 "answer": response.content if response else "",
@@ -205,6 +208,57 @@ def _quote_diagnostic(turn: dict, source: dict) -> dict:
         "source_moment_mentioned": quote._answer_moments(
             answer, source["at"], source["price"])["current_source_time_explained"],
     }
+
+
+def _personal_outlook_setup_verified(rows: list[dict], setup_id: int,
+                                     setup_name: str) -> bool:
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("scope") != "read_saved_setup_inventory"
+                or row.get("status") != "completed" or row.get("source") != "setups"):
+            continue
+        data = row.get("data") or {}
+        if not isinstance(data, dict) or data.get("complete") is not True:
+            continue
+        setups = data.get("setups")
+        if not isinstance(setups, list):
+            continue
+        return any(isinstance(item, dict) and item.get("setup_id") == setup_id
+                   and item.get("symbol") == "AAPL" and item.get("name") == setup_name
+                   and item.get("market_id") is None and item.get("pair") is None
+                   and item.get("quote_currency") is None for item in setups)
+    return False
+
+
+def _personal_outlook_scope_valid(scope: object) -> bool:
+    return (isinstance(scope, dict) and scope.get("asset") == "AAPL"
+            and scope.get("pair") is None and scope.get("market_scope") == "asset")
+
+
+async def _personal_outlook_tool_results(*, run_id: str, conversation_id: str,
+                                         user_id: int) -> list[dict]:
+    from backend.infrastructure.database import async_session_factory
+    from backend.infrastructure.repositories.finn_v2_runtime_contract_repository import (
+        FinnV2RuntimeContractRepository,
+    )
+
+    async with async_session_factory() as session:
+        contract = await FinnV2RuntimeContractRepository(session).get_for_run(run_id=run_id)
+        if (contract is None or contract.user_id != user_id
+                or contract.conversation_id != conversation_id):
+            raise RuntimeError("aapl_journey_personal_outlook_source_missing")
+        exchange = (contract.state_json or {}).get("responses_exchange") or {}
+        if (exchange.get("run_id") != run_id or exchange.get("conversation_id") != conversation_id
+                or not exchange.get("response_id") or not isinstance(exchange.get("tool_trace"), list)):
+            raise RuntimeError("aapl_journey_personal_outlook_source_missing")
+        matching = [call for call in exchange["tool_trace"] if isinstance(call, dict)
+                    and call.get("name") == "get_personal_asset_outlook"]
+        if len(matching) != 1 or not isinstance(matching[0].get("result"), dict):
+            raise RuntimeError("aapl_journey_personal_outlook_source_missing")
+        result = matching[0]["result"]
+        if (not _personal_outlook_scope_valid(result.get("personal_asset_scope"))
+                or not isinstance(result.get("results"), list)):
+            raise RuntimeError("aapl_journey_personal_outlook_source_missing")
+        return result["results"]
 
 
 async def _case(namespace: str, owner: int, trace: dict) -> dict:
@@ -311,14 +365,38 @@ async def _case(namespace: str, owner: int, trace: dict) -> dict:
             raise RuntimeError("aapl_journey_bot_confirmation_failed")
         trace["stage"] = "postcondition"
         bot._verify(user_id, ids["strategy_id"], bot_name, namespace)
-        if _objects(user_id, namespace)["bot_id"] is None:
+        ids = _objects(user_id, namespace)
+        if ids["bot_id"] is None:
             raise RuntimeError("aapl_journey_postcondition_failed")
         if (trace.get("confirmed_count") != 2 or trace.get("executed_count") != 2
                 or any(bot._snapshot(user_id, namespace)[table] for table in (*bot.TRADE_TABLES, "exchange_keys"))):
             raise RuntimeError("aapl_journey_postcondition_failed")
+        trace["stage"] = "personal_outlook"
+        outlook = await _turn(user_id, "Wat vind je van AAPL op dit moment?")
+        answer = str(outlook.get("answer") or "")
+        if (outlook["status"] != "completed" or outlook["proposal_id"]
+                or outlook["confirmation_required"] or setup_name not in answer
+                or "geen opgeslagen setup" in answer.casefold()):
+            raise RuntimeError("aapl_journey_personal_outlook_failed")
+        try:
+            rows = await _personal_outlook_tool_results(run_id=outlook["run_id"],
+                                                        conversation_id=outlook["conversation_id"],
+                                                        user_id=user_id)
+        except RuntimeError:
+            raise RuntimeError("aapl_journey_personal_outlook_source_missing") from None
+        if not _personal_outlook_setup_verified(rows, ids["setup_id"], setup_name):
+            raise RuntimeError("aapl_journey_personal_outlook_source_missing")
+        if not await journey._terminal_transport_parity(user_id, outlook["run_id"]):
+            raise RuntimeError("aapl_journey_personal_outlook_transport_failed")
+        if (_objects(user_id, namespace) != ids
+                or any(bot._snapshot(user_id, namespace)[table]
+                       for table in (*bot.TRADE_TABLES, "exchange_keys"))):
+            raise RuntimeError("aapl_journey_postcondition_failed")
         return {"result": "PASS", "quote_dated_for_planning": True,
                 "one_conversation": True, "setup_strategy_bot_lineage": True,
                 "three_separate_confirmations": True, "replay": True,
+                "personal_outlook_stock_setup": True,
+                "personal_outlook_transport_parity": True,
                 "no_worker_or_order": True, "owner_inactive": True}
     finally:
         if user_id is not None:

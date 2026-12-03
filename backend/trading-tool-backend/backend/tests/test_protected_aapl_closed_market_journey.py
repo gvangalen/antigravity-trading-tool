@@ -77,6 +77,34 @@ def test_turn_contract_read_is_owner_bound():
     assert "WHERE run_id=:run_id AND user_id=:user_id" in source
 
 
+def test_personal_outlook_requires_exact_owner_setup_inventory():
+    row = {"scope": "read_saved_setup_inventory", "status": "completed",
+           "source": "setups", "data": {"complete": True, "setups": [
+               {"setup_id": 11, "symbol": "AAPL", "name": "AAPL swing",
+                "market_id": None, "pair": None, "quote_currency": None},
+           ]}}
+    assert probe._personal_outlook_setup_verified([row], 11, "AAPL swing")
+    for changed in ({"setup_id": 12}, {"symbol": "MSFT"}, {"name": "Other"},
+                    {"pair": "AAPL/EUR"}, {"quote_currency": "EUR"}):
+        altered = {**row, "data": {**row["data"], "setups": [
+            {**row["data"]["setups"][0], **changed},
+        ]}}
+        assert not probe._personal_outlook_setup_verified([altered], 11, "AAPL swing")
+    assert not probe._personal_outlook_setup_verified(
+        [{**row, "data": {**row["data"], "complete": False}}], 11, "AAPL swing",
+    )
+
+
+def test_personal_outlook_scope_accepts_runtime_metadata_but_not_other_market():
+    scope = {"asset": "AAPL", "pair": None, "market_scope": "asset",
+             "available_pairs": [], "requested_pairs": [],
+             "requested_instruments": [], "excluded_pairs": []}
+    assert probe._personal_outlook_scope_valid(scope)
+    assert not probe._personal_outlook_scope_valid({**scope, "asset": "MSFT"})
+    assert not probe._personal_outlook_scope_valid({**scope, "pair": "AAPL/EUR"})
+    assert not probe._personal_outlook_scope_valid({**scope, "market_scope": "exact"})
+
+
 def test_objects_stop_on_trade_rows_before_reading_other_rows(monkeypatch):
     counts = {"bot_configs": 0, "bot_portfolios": 0, "exchange_keys": 0,
               **{table: 0 for table in probe.bot.TRADE_TABLES}}
@@ -189,8 +217,11 @@ def test_complete_synthetic_journey_uses_one_conversation_and_cleans(monkeypatch
                       4: "create_strategy", 5: "create_bot", 6: "create_bot"}
         operation = operations.get(index)
         return {"status": "completed", "conversation_id": "same-conversation",
+                "run_id": f"run-{index}",
                 "proposal_id": f"proposal-{index}" if index in {2, 4, 6} else None,
-                "confirmation_required": index in {2, 4, 6}, "answer": "dated quote",
+                "confirmation_required": index in {2, 4, 6},
+                "answer": (f"Je opgeslagen AAPL-setup is ‘{probe.bot._names(NAMESPACE)[0]}’."
+                           if index == 7 else "dated quote"),
                 "operation": operation, "guided_operation": operation,
                 "supplied_inputs": {"setup_id": 11, "strategy_id": 12},
                 "dispatch_count": 1, "attempt_count": 1}
@@ -211,14 +242,25 @@ def test_complete_synthetic_journey_uses_one_conversation_and_cleans(monkeypatch
         return "succeeded", "already_executed"
 
     monkeypatch.setattr(probe, "_turn", turn)
+    async def read_results(**_):
+        return [{"scope": "read_saved_setup_inventory", "status": "completed",
+                 "source": "setups", "data": {"complete": True, "setups": [
+                     {"setup_id": 11, "symbol": "AAPL", "name": probe.bot._names(NAMESPACE)[0],
+                      "market_id": None, "pair": None, "quote_currency": None},
+                 ]}}]
+    async def parity(*_):
+        return True
+    monkeypatch.setattr(probe, "_personal_outlook_tool_results", read_results)
+    monkeypatch.setattr(probe.journey, "_terminal_transport_parity", parity)
     monkeypatch.setattr(probe.journey, "_confirm_and_execute", setup_strategy)
     monkeypatch.setattr(probe.bot, "_confirm_execute", confirm_bot)
     trace = {"stage": "seed", "fixture_state": "not_created"}
     result = asyncio.run(probe._case(NAMESPACE, 1, trace))
     assert result["result"] == "PASS"
-    assert len(turns) == 6
+    assert len(turns) == 7
     assert turns[0][1] is None
-    assert all(conversation == "same-conversation" for _, conversation in turns[1:])
+    assert all(conversation == "same-conversation" for _, conversation in turns[1:6])
+    assert turns[6][1] is None
     assert "entry 250 USD, stop-loss 240 USD, target 270 USD" in turns[3][0]
     assert trace["fixture_state"] == "cleaned"
     assert len(cleaned) == 1
