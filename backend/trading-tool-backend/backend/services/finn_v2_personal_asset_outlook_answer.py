@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -52,6 +53,33 @@ def _row(results: list[dict[str, Any]], scope: str) -> dict[str, Any] | None:
             and item.get("scope") == scope and item.get("status") == "completed"
             and isinstance(item.get("data"), dict)]
     return rows[0] if len(rows) == 1 else None
+
+
+def _confirmed_asset_lesson(
+    review_row: dict[str, Any] | None, *, asset: str, pair: str | None,
+    user_time_zone: str | None,
+) -> str | None:
+    reviews = (review_row or {}).get("data", {}).get("closed_trades") or []
+    if not isinstance(reviews, list):
+        return None
+    for review in reviews:
+        if not isinstance(review, dict):
+            continue
+        symbol = str(review.get("symbol") or "").upper()
+        # A crypto base alone cannot identify the EUR or USDT market.
+        catalog = DEFAULT_ASSET_CATALOG.get(asset) or {}
+        stock_base = (catalog.get("asset_class") in {"stock", "etf"}
+                      and pair == f"{asset}/{catalog.get('quote_currency')}")
+        if symbol != pair and not (symbol == asset and stock_base):
+            continue
+        lesson = review.get("confirmed_lesson")
+        if not isinstance(lesson, dict) or lesson.get("source") != "user_confirmed_reflection_not_trade_fact_or_original_plan":
+            continue
+        when = _moment(lesson.get("confirmed_at"), user_time_zone)
+        words = re.sub(r"[\x00-\x1f\x7f]+", " ", str(lesson.get("lesson_text") or "")).strip()[:180]
+        if when and words:
+            return f"In je eigen bevestigde trade-reflectie van {when} noteerde je: ‘{words}’."
+    return None
 
 
 def render_personal_asset_outlook_answer(
@@ -109,6 +137,7 @@ def render_personal_asset_outlook_answer(
         portfolio_row = _row(rows, "read_portfolio")
         score_row = _row(rows, "read_asset_scores")
         quote_row = _row(rows, "read_market_snapshot")
+        review_row = _row(rows, "read_review_history")
 
         parts: list[str] = []
         profile = (profile_row or {}).get("data", {}).get("trader_profile") or {}
@@ -170,6 +199,12 @@ def render_personal_asset_outlook_answer(
                 parts.append(f"In je totale Paper-portefeuille is €{invested} belegd en staat €{cash} kas; een botbudget is geen belegde positie.")
             elif portfolio.get("valuation_status") == "empty":
                 parts.append("Je Paper-portefeuille bevat nog geen belegde botpositie.")
+
+        lesson = _confirmed_asset_lesson(
+            review_row, asset=asset, pair=assessed_pair, user_time_zone=user_time_zone,
+        )
+        if lesson:
+            parts.append(lesson)
 
         if len(same) == 1:
             parts.append(f"Zal ik de voorwaarden van je {label}-setup langs deze benchmark leggen en aangeven wat de volgende controle is?")

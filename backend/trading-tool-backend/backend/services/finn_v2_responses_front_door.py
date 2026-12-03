@@ -366,6 +366,20 @@ def _personal_asset_outlook_request(message: str, *, read_only: bool) -> bool:
     ))
 
 
+def _personal_coaching_context_request(message: str, *, read_only: bool) -> bool:
+    """Require verified owner context for broad, personal coaching questions."""
+    if not read_only or mentioned_catalog_symbols(message):
+        return False
+    return bool(re.search(
+        r"\b(?:wat\s+(?:weet|heb)\s+je\s+(?:al\s+)?(?:van|over)\s+mij|"
+        r"wat\s+heb\s+je\s+van\s+mij\s+geleerd|"
+        r"(?:welke|wat\s+voor)\s+patronen\s+zie\s+je\s+in\s+mijn\s+handelsgedrag|"
+        r"hoe\s+(?:kan|zou)\s+je\s+mij\s+(?:beter\s+)?(?:coachen|begeleiden)|"
+        r"what\s+(?:do\s+you\s+know|have\s+you\s+learned)\s+about\s+me)\b",
+        message, re.I,
+    ))
+
+
 def _positive_crypto_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
     if str((DEFAULT_ASSET_CATALOG.get(asset) or {}).get("asset_class") or "") != "crypto":
         return ()
@@ -1351,6 +1365,12 @@ class FinnResponsesFrontDoor:
             "indicator checklist, repeat a canned score disclaimer, or ask again for a "
             "saved profile preference. Explain any missing or dated source only when it "
             "changes the practical answer, using ordinary language. "
+            "When asked what you know or have learned about this trader, use "
+            "get_personal_coaching_context before answering. Connect one relevant "
+            "saved preference to a current plan or portfolio fact. Treat a confirmed "
+            "trade lesson as the user's own reflection, not a proven habit; give its "
+            "period and evidence count when discussing a pattern. If there are no "
+            "confirmed lessons, say so plainly and offer one concrete next step. "
             "When discussing the saved trader profile, connect one relevant saved preference "
             "to the user's current goal, plan, setup, or bot proposal. If the next choice is "
             "unclear, ask one concrete question about it; do not ask for profile facts already "
@@ -7457,7 +7477,10 @@ class FinnResponsesFrontDoor:
             locale=locale,
             force_read_repair=force_read_repair,
             required_read_tool_name=(
-                independent_read_tool
+                "get_personal_coaching_context"
+                if (is_read_only_turn and not pending_operation and not resuming_clarification
+                    and _personal_coaching_context_request(message, read_only=True))
+                else independent_read_tool
                 if independent_read_tool
                 else "get_personal_asset_outlook"
                 if (is_read_only_turn and not pending_operation and not resuming_clarification
