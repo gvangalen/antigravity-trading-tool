@@ -179,6 +179,7 @@ export default function FinnCoachFeed({ onDiscuss }) {
   };
 
   const discuss = (item) => {
+    if (item.status === "unread") void setStatus(item.id, "read");
     onDiscuss?.(item.id, coachFeedDiscussionQuestion(item, locale), item);
   };
 
@@ -239,11 +240,18 @@ export default function FinnCoachFeed({ onDiscuss }) {
                 ) : (
                   <a href={coachFeedDetailsHref(item)} aria-label={`${detailsLabel}: ${title} (${moment.label})`}
                     onClick={(event) => {
-                      if (!isReport || item.status !== "unread") return;
+                      if (item.status !== "unread") return;
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                        void setStatus(item.id, "read");
+                        return;
+                      }
                       event.preventDefault();
                       void setStatus(item.id, "read").finally(() => {
                         window.location.assign(coachFeedDetailsHref(item));
                       });
+                    }}
+                    onAuxClick={(event) => {
+                      if (event.button === 1 && item.status === "unread") void setStatus(item.id, "read");
                     }}
                     className={`inline-flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-blue-600 hover:underline ${history ? "" : "size-9 justify-center sm:size-auto"}`}>
                     <span className={history ? "" : "hidden sm:inline"}>{detailsLabel}</span><ArrowRight size={16} aria-hidden="true" />
