@@ -217,6 +217,18 @@ def test_explicit_lesson_question_does_not_deny_other_btc_pair_lesson():
     assert "Wacht op bevestiging in USDT" not in answer
 
 
+def test_unavailable_lesson_read_names_only_selected_btc_pair():
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "BTC", "pair": "BTC/EUR", "market_scope": "exact"},
+        "results": _owner_rows("EUR", "USDT"),
+    }},)
+    answer = render_personal_asset_outlook_answer(
+        trace, asset="BTC", message="Zijn er bevestigde tradelessen over BTC/EUR?",
+    )
+    assert "Je bevestigde tradelessen over BTC/EUR kan ik nu niet controleren." in answer
+    assert "tradelessen over BTC kan" not in answer
+
+
 def test_personal_outlook_verifier_recomputes_pair_bound_answer():
     rows = _owner_rows("EUR")
     rows.extend([

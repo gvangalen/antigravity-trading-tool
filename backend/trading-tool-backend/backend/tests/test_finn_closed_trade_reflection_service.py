@@ -94,6 +94,48 @@ def test_owner_scope_and_safe_evidence_contract():
     assert all(params and params.get("user_id") in {7, 8} for sql, params in session.queries if "FROM finn_trade_reviews r" in sql)
 
 
+def test_finn_bot_configuration_is_a_provenance_link_not_advice_success():
+    configured_at = datetime(2026, 10, 14, tzinfo=timezone.utc)
+    row = {**ROW, "finn_bot_origin": {
+        "run_id": "owner-run-1", "completed_at": configured_at,
+    }}
+    session = Session({7: {81: row}})
+    safe = asyncio.run(FinnClosedTradeReflectionService(session).review(7, 81))["review"]
+    assert safe["finn_bot_origin"] == {
+        "run_id": "owner-run-1", "configured_at": str(configured_at),
+        "source": "confirmed_bot_configuration_not_trade_advice",
+    }
+    assert "finn:confirmed_bot_configuration" in safe["evidence_ids"]
+    query = next(sql for sql, _ in session.queries if "AS finn_bot_origin" in sql)
+    assert "e.user_id=r.user_id" in query
+    assert "e.operation_type='create_bot'" in query
+    assert "e.status='succeeded'" in query
+    assert "e.completed_at <= r.entry_at" in query
+    assert "e.result_json->>'id'=r.bot_id::text" in query
+    assert "e.result_json->>'is_live'='false'" in query
+    assert "c.user_id=e.user_id" in query
+    assert "c.confirmed=TRUE" in query
+
+    class Decisions:
+        async def get_bot_history(self, *_):
+            return []
+
+    adapter = object.__new__(ReviewToolAdapter)
+    adapter.repository = EmptyLatestDecisions()
+    adapter.bot_service = Decisions()
+    adapter.sources = FinnV2InformationSourceRegistry()
+    adapter.closed_trades = FinnClosedTradeReflectionService(Session({7: {81: row}}))
+    evidence = asyncio.run(adapter.execute(user_id=7, review_id=81))["data"]
+    assert evidence.closed_trades[0].finn_bot_origin.run_id == "owner-run-1"
+    assert "geen verband tussen een coachadvies en het traderesultaat" in evidence.items[0]
+    assert str(configured_at) not in evidence.items[0]
+
+    unsafe = {**ROW, "finn_bot_origin": {"run_id": None, "completed_at": configured_at}}
+    projected = FinnClosedTradeReflectionService._safe_row(unsafe)
+    assert projected["finn_bot_origin"] is None
+    assert "finn:confirmed_bot_configuration" not in projected["evidence_ids"]
+
+
 def test_legacy_plan_without_order_time_provenance_is_not_plan_evidence():
     legacy = {**ROW, "plan_snapshot": {"entry": "historical"},
               "plan_provenance": None, "has_plan": True}

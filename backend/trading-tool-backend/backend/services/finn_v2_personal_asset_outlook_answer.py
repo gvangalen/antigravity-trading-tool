@@ -220,7 +220,7 @@ def render_personal_asset_outlook_answer(
             parts.append(lesson)
         elif re.search(r"\b(?:trade[ -]?lessen?|lessen|les|lessons?|trade[ -]?reflecties?)\b", message, re.I):
             if review_row is None:
-                parts.append(f"Je bevestigde tradelessen over {asset} kan ik nu niet controleren.")
+                parts.append(f"Je bevestigde tradelessen over {label} kan ik nu niet controleren.")
             else:
                 parts.append(
                     f"Ik zie in je recente bevestigde reflecties geen tradeles die ik aan {label} kan koppelen; "

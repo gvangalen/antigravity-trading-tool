@@ -4,6 +4,33 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: gecontroleerde botherkomst bij afgesloten trades (3 december 2026)
+
+Phase: `LOCAL_CANDIDATE_QA_PENDING`. Deze kandidaat voegt een begrensde,
+alleen-lezen herkomstkoppeling toe aan een bestaand afgesloten-tradedossier:
+dezelfde Paper-bot moet aantoonbaar vóór de instap via een bevestigde,
+geslaagde FINN-`create_bot`-actie voor dezelfde eigenaar zijn opgeslagen. Het
+dossier en de FINN-reviewread tonen de uitvoeringsrun als getypeerd bewijs.
+FINN mag het traderesultaat niet aan een coachadvies toeschrijven; die
+advieskoppeling bestaat nog niet. Bij een niet beschikbare lesbron noemt het
+persoonlijke antwoord nu het exact gevraagde handelspaar, bijvoorbeeld
+BTC/EUR, in plaats van alleen BTC. De wijzigingen voeren geen order of
+botactie uit en wijzigen geen gewone accountdata.
+
+Gerichte tests: **42/42** groen. De exacte nieuwe SQL-subquery is daarnaast
+in een geïsoleerde PostgreSQL 16-proef uitgevoerd met positieve en negatieve
+eigenaar-, tijd- en bevestigingsgevallen. Onafhankelijke read-only QA- en
+Security-codebeoordelingen vonden geen blocker. Volledige backendtest,
+PR-CI, providerproef, deploy en onafhankelijke live QA zijn voor deze
+kandidaat nog niet afgerond.
+
+De vorige onafhankelijke read-only browsercontrole op publieke SHA
+`69ccb4b51a94e3eb34aa842288217a2e48c3c4d5` kon een positieve les en
+BTC/USDT-versus-BTC/EUR niet bewijzen: het bestaande account bood geen
+verifieerbare actieve lesbron. QA bereidt daarvoor een afzonderlijke,
+geïsoleerde testfixture voor. Geen gewone gebruiker of Live-order is daarvoor
+gewijzigd.
+
 
 ## FINN 3.0: gedeelde persoonlijke context en bevestigde tradelessen (3 december 2026)
 
