@@ -372,8 +372,11 @@ def _personal_coaching_context_request(message: str, *, read_only: bool) -> bool
         return False
     return bool(re.search(
         r"\b(?:wat\s+(?:weet|heb)\s+je\s+(?:al\s+)?(?:van|over)\s+mij|"
+        r"wat\s+weet\s+je\s+(?:al\s+)?over\s+mijn\s+handels(?:stijl|gedrag)|"
         r"wat\s+heb\s+je\s+van\s+mij\s+geleerd|"
+        r"wat\s+heb\s+je\s+(?:uit|van)\s+mijn\s+(?:trades|reflecties)\s+geleerd|"
         r"(?:welke|wat\s+voor)\s+patronen\s+zie\s+je\s+in\s+mijn\s+handelsgedrag|"
+        r"welke\s+lessen\s+onthoud\s+je\s+(?:van|over)\s+mij|"
         r"hoe\s+(?:kan|zou)\s+je\s+mij\s+(?:beter\s+)?(?:coachen|begeleiden)|"
         r"what\s+(?:do\s+you\s+know|have\s+you\s+learned)\s+about\s+me)\b",
         message, re.I,

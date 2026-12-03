@@ -19,7 +19,10 @@ from backend.services.finn_v2_responses_tool_catalog import (
 @pytest.mark.parametrize("message", [
     "Wat weet je al van mij als trader?",
     "Wat heb je van mij geleerd?",
+    "Wat heb je uit mijn trades geleerd?",
+    "Wat weet je al over mijn handelsstijl?",
     "Welke patronen zie je in mijn handelsgedrag?",
+    "Welke lessen onthoud je van mij?",
     "Hoe kan je mij beter coachen?",
 ])
 def test_broad_personal_coaching_question_requires_owner_context(message):
