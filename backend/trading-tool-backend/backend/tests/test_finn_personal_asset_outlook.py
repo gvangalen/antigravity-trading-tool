@@ -166,7 +166,7 @@ def test_explicit_asset_lesson_question_answers_from_typed_owner_read():
     }},)
     question = "Wat vind je van AAPL op dit moment? Zijn er bevestigde actieve tradelessen over AAPL? Lees alleen."
     answer = render_personal_asset_outlook_answer(trace, asset="AAPL", message=question)
-    assert "geen tradeles over AAPL" in answer
+    assert "geen tradeles die ik aan AAPL kan koppelen" in answer
     assert "eerdere lessen zijn daarmee niet uitgesloten" in answer
     assert "geen tradeles" not in render_personal_asset_outlook_answer(
         trace, asset="AAPL", message="Wat vind je van AAPL op dit moment?",
@@ -194,6 +194,27 @@ def test_explicit_asset_lesson_question_answers_from_typed_owner_read():
         locale="nl",
     ))
     assert verified.status == "completed"
+
+
+def test_explicit_lesson_question_does_not_deny_other_btc_pair_lesson():
+    rows = _owner_rows("EUR", "USDT")
+    rows.append({"scope": "read_confirmed_lessons", "status": "completed", "data": {
+        "lessons": [{"symbol": "BTC/USDT", "confirmed_lesson": {
+            "lesson_text": "Wacht op bevestiging in USDT.",
+            "confirmed_at": "2026-12-01T10:00:00+00:00",
+            "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
+        }}], "sample_count": 1, "has_more": False,
+    }})
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "BTC", "pair": "BTC/EUR", "market_scope": "exact"},
+        "results": rows,
+    }},)
+    answer = render_personal_asset_outlook_answer(
+        trace, asset="BTC", message="Wat vind je van BTC/EUR? Zijn er bevestigde tradelessen?",
+    )
+    assert "geen tradeles die ik aan BTC/EUR kan koppelen" in answer
+    assert "geen tradeles over BTC" not in answer
+    assert "Wacht op bevestiging in USDT" not in answer
 
 
 def test_personal_outlook_verifier_recomputes_pair_bound_answer():

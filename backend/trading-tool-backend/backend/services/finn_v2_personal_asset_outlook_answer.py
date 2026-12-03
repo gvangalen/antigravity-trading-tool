@@ -223,7 +223,7 @@ def render_personal_asset_outlook_answer(
                 parts.append(f"Je bevestigde tradelessen over {asset} kan ik nu niet controleren.")
             else:
                 parts.append(
-                    f"Ik zie in je recente bevestigde reflecties geen tradeles over {asset}; "
+                    f"Ik zie in je recente bevestigde reflecties geen tradeles die ik aan {label} kan koppelen; "
                     "eerdere lessen zijn daarmee niet uitgesloten."
                 )
 
