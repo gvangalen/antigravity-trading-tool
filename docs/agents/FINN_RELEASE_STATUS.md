@@ -33,9 +33,32 @@ had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-t
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna HTTP 200 en exact de merge-SHA.
 
-Deze statuswijziging creëert zelf een latere SHA. Build verifieert de laatste
-main-CI, Auto Deploy en publieke SHA-pariteit vóór overdracht aan onafhankelijke
-QA. Er is nog geen live productverdict voor deze geheugenwijziging.
+De status-only [PR #1487](https://github.com/gvangalen/antigravity-trading-tool/pull/1487)
+is na vijf groene PR- en main-CI-jobs en geslaagde Auto Deploy publiek geworden
+als `2ff6344b222f58bc4f66cb0dcbf14859c70e196c`; backend en frontend
+meldden HTTP 200 en exact die SHA. Onafhankelijke read-only browser-QA gaf
+`NOT_ACCEPTED` voor deze release: BTC-paarverduidelijking, profiel, setups,
+watchlist, Paper-bedragen en hervatting na refresh werkten in de gemeten route,
+maar een expliciete AAPL-vraag naar bevestigde actieve tradelessen werd niet
+beantwoord. Er was geen zichtbare voorstel- of orderactie.
+
+De gerichte [PR #1488](https://github.com/gvangalen/antigravity-trading-tool/pull/1488)
+herstelt de antwoordgrens: een eigenaar-/assetgebonden bevestigde les wordt
+alleen uit de bestaande read getoond; bij een niet beschikbare lesbron zegt
+FINN dat hij die niet kan controleren, en bij geen toepasbare recente les
+begrensd tot het geselecteerde paar. Een BTC/USDT-les wordt dus niet als
+BTC/EUR-les behandeld of algemeen ontkend. Gerichte tests **60/60** groen;
+onafhankelijke QA-code-herreview op head `05ec97ea1bf384898b4b8ee3f89864a1fe5c0926`
+vond geen blocker. PR-CI had [vijf groene jobs](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47174118934).
+De fix is gemerged als `418a13b9cf43bddfc06f254a30246c0845a252fa`;
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47175900413)
+had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47177520962)
+slaagde. GitHub main, backend `/api/health` en frontend `/build-info.json`
+meldden daarna HTTP 200 en exact die fix-SHA. De selector en zijn providerpad
+zijn niet gewijzigd sinds de eerdere echte providerproef. Deze statuswijziging
+creëert een nieuwe SHA; Build verifieert diens laatste CI, deploy en publieke
+pariteit voordat QA de AAPL-fout opnieuw live toetst. De fix heeft nog geen
+onafhankelijk live verdict.
 
 ## FINN 3.0: bestaande AAPL-setup en persoonlijke transportpariteit (3 december 2026)
 
