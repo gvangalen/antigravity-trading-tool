@@ -102,7 +102,7 @@ jobs:
         run: python backend/trading-tool-backend/backend/scripts/probe_report_v2_provider_language.py
 
       - name: Verify FINN selector against the real provider before memory release
-        if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && github.ref == 'refs/heads/codex/finn-personal-memory'
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && (github.ref == 'refs/heads/codex/finn-personal-memory' || github.ref == 'refs/heads/codex/finn-confirmed-bot-outcome-origin')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           FINN_V2_REAL_SELECTOR_EVAL: "1"
