@@ -84,6 +84,8 @@ class FinnResponsesToolCall:
     answer_mode: str | None = None
     setup_names: tuple[str, ...] = ()
     target_reference: str | None = None
+    personal_context_reads: tuple[str, ...] = ()
+    primary_read_tools: tuple[str, ...] = ()
 
 
 class FinnResponsesToolCatalog:

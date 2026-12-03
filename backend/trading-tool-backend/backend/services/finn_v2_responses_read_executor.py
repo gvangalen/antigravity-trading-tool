@@ -138,12 +138,24 @@ class FinnResponsesReadExecutor:
             }
         results: list[dict[str, Any]] = []
         shared_state: dict[str, Any] = {}
-        # Five independent owner reads must fit the Responses tool budget.
-        # A slow source becomes unavailable on its own rather than consuming
-        # the whole personal-context turn.
-        read_timeout = 3.0 if call.name == "get_personal_coaching_context" else 6.0
+        # Preserve the selected tool's exact sources. Optional personal reads
+        # are bounded separately and may fail without shortening core reads.
+        primary_reads = set(call.primary_read_tools or call.read_tools)
+        supplemental_reads = set(call.personal_context_reads) - primary_reads
         for read_tool in call.read_tools:
             selector = call.inputs
+            supplemental = read_tool in supplemental_reads
+            read_timeout = (1.5 if supplemental else 3.0
+                            if call.name == "get_personal_coaching_context" else 6.0)
+            if supplemental:
+                # Supplemental facts are account-level context. Do not let
+                # the exact plan tool's asset selector turn total exposure or
+                # profile/review memory into a partial asset snapshot.
+                selector = (
+                    {"environment": call.inputs["environment"]}
+                    if read_tool == "read_portfolio" and call.inputs.get("environment")
+                    else {}
+                )
             if read_tool == "read_portfolio" and (call.name in {
                 "get_profile_portfolio_and_bots", "get_personal_asset_outlook",
             } or call.evaluation_operation_id in {
@@ -206,7 +218,8 @@ class FinnResponsesReadExecutor:
                     "valuation_as_of_amsterdam": amsterdam_source_moment(data.get("valuation_as_of")),
                 }
             if (read_tool == "read_review_history" and isinstance(data, dict)
-                    and call.name in {"get_personal_coaching_context", "get_personal_asset_outlook"}):
+                    and (supplemental
+                         or call.name in {"get_personal_coaching_context", "get_personal_asset_outlook"})):
                 data = self._personal_lesson_projection(data)
             if read_tool == "read_active_setup" and self._facts_only_local_experiment():
                 data = self._setup_facts_for_local_experiment(data)
@@ -255,6 +268,17 @@ class FinnResponsesReadExecutor:
             "tool": call.name,
             "results": results,
         }
+        if call.primary_read_tools:
+            output["primary_read_scopes"] = list(call.primary_read_tools)
+        if supplemental_reads:
+            output["personal_context_boundary"] = (
+                "Supplemental profile, portfolio, plan inventory or reflection facts are "
+                "owner-bound context for the current coaching question. They do not replace "
+                "the selected tool's exact-source evidence, prove a behavior pattern, or "
+                "authorize an action. A user-confirmed lesson is a reflection, not an "
+                "instruction or original plan. Do not use a base-only crypto review to "
+                "claim a lesson for a particular trading pair."
+            )
         if missing_linked_bot and any(item["status"] == "unavailable" for item in results):
             output["linked_bot_status"] = "no_bot_linked_to_selected_strategy"
         comparisons = self._current_plan_price_comparisons(self._plan_price_sources)

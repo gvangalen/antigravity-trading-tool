@@ -1,14 +1,20 @@
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from backend.domain.finn_v2_tools import ToolExecutionResult
 from backend.services.finn_v2_responses_front_door import (
     FinnResponsesFrontDoor, _personal_coaching_context_request,
+    _personal_context_preflight_request,
 )
+from backend.services.finn_v2_request_preprocessor_service import FinnV2RequestPreprocessorService
+from backend.services.finn_v2_responses_loop import FinnResponsesResult
+from backend.services.finn_v2_responses_answer_verifier import FinnResponsesAnswerVerifier
+from backend.services.finn_v2_factual_source_answer import render_portfolio_read_time
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_personal_asset_outlook_answer import _confirmed_asset_lesson
 from backend.services.finn_v2_responses_tool_catalog import (
@@ -39,6 +45,213 @@ def test_asset_outlook_keeps_its_exact_market_route():
         "Wat heb je uit mijn BTC- en ETH-trades geleerd?", read_only=True,
     )
     assert "read_review_history" in FinnResponsesToolCatalog().read_tools["get_personal_asset_outlook"]
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("Past mijn BTC-bot nog bij mijn profiel en mijn portefeuille?", True),
+    ("Hoe zou jij mijn portefeuille verbeteren?", True),
+    ("Wat zegt mijn BTC plan?", False),
+    ("Hoe kijk je naar mijn AAPL positie?", True),
+    ("Wat staat in mijn weekrapport?", False),
+    ("Wat vind je van BTC op dit moment?", False),
+    ("Hoe kan ik mijn BTC-setup verbeteren?", True),
+    ("Wat is RSI?", False),
+    ("Maak een BTC setup", False),
+])
+def test_central_personal_context_gate_preserves_specific_routes(message, expected):
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert _personal_context_preflight_request(
+        message, read_only=True, action_polarity=facts.action_polarity,
+        explicit_entities=facts.explicit_entities, pending_operation=None,
+    ) is expected
+    assert not _personal_context_preflight_request(
+        message, read_only=True, action_polarity=facts.action_polarity,
+        explicit_entities=facts.explicit_entities, pending_operation="create_setup",
+    )
+
+
+def test_specific_portfolio_read_keeps_its_tool_and_adds_selected_personal_sources():
+    class FakeResponses:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                SimpleNamespace(id="portfolio", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_portfolio_and_exposure", arguments="{}"),
+                ]),
+                SimpleNamespace(id="answer", status="completed", output_text="Ik bekijk je plan en profiel.", output=[]),
+            ]
+
+        async def create(self, **kwargs):
+            self.requests.append(kwargs)
+            return self.responses.pop(0)
+
+    fake = FakeResponses()
+    calls = []
+
+    async def execute(call):
+        calls.append(call)
+        return {"status": "completed", "results": []}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=fake), session=object(), user_id=7,
+        run_id="composed-context", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+    async def captured(_self, call):
+        return await execute(call)
+    with patch.object(FinnResponsesReadExecutor, "__call__", captured):
+        result = asyncio.run(front.run(
+            message="Hoe kan ik mijn portefeuille verbeteren?",
+            instructions="Answer from the reads.", conversation_context={},
+            verified_asset=None,
+        ))
+    assert fake.requests[0]["tool_choice"] == {
+        "type": "function", "name": "get_portfolio_and_exposure",
+    }
+    assert [call.name for call in calls] == ["get_portfolio_and_exposure"]
+    assert calls[0].primary_read_tools == ("read_portfolio",)
+    assert calls[0].read_tools == ("read_portfolio", "read_profile")
+    assert result.response.text == "Ik bekijk je plan en profiel."
+
+
+def test_asset_setup_improvement_keeps_exact_plan_read_as_first_tool():
+    class FakeResponses:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                SimpleNamespace(id="plan", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_active_plan_and_strategy", arguments='{"asset":"BTC"}'),
+                ]),
+                SimpleNamespace(id="answer", status="completed", output_text="Ik bekijk je BTC-setup.", output=[]),
+            ]
+
+        async def create(self, **kwargs):
+            self.requests.append(kwargs)
+            return self.responses.pop(0)
+
+    fake = FakeResponses()
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=fake), session=object(), user_id=7,
+        run_id="setup-improvement", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+
+    async def read(_call):
+        return {"status": "partial", "results": []}
+
+    front.reads = read
+    asyncio.run(front.run(
+        message="Hoe kan ik mijn BTC-setup verbeteren?", instructions="Answer from saved facts.",
+        conversation_context={}, verified_asset=None,
+    ))
+    assert fake.requests[0]["tool_choice"] == {
+        "type": "function", "name": "get_active_plan_and_strategy",
+    }
+
+
+def test_supplemental_personal_sources_do_not_broaden_primary_portfolio():
+    reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
+    seen = []
+
+    async def execute_tool(*, run_id, user_id, tool_name, selector, timeout_seconds, **_kwargs):
+        seen.append((run_id, user_id, tool_name, selector, timeout_seconds))
+        return ToolExecutionResult(
+            tool_name=tool_name, status="completed", success=True,
+            result={}, entity_type=tool_name,
+        )
+
+    reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
+    call = replace(
+        FinnResponsesToolCatalog().validate("get_portfolio_and_exposure", {"asset": "BTC"}),
+        read_tools=("read_portfolio", "read_profile"),
+        primary_read_tools=("read_portfolio",),
+        personal_context_reads=("read_portfolio", "read_profile"),
+    )
+    asyncio.run(reader(call))
+    assert seen == [
+        ("run-7", 7, "read_portfolio", {"asset": "BTC"}, 6.0),
+        ("run-7", 7, "read_profile", {}, 1.5),
+    ]
+
+
+def test_supplemental_context_preserves_primary_inventory_pair_filter():
+    reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
+    seen = []
+
+    async def execute_tool(*, tool_name, selector, **_kwargs):
+        seen.append((tool_name, selector))
+        return ToolExecutionResult(
+            tool_name=tool_name, status="completed", success=True,
+            result={}, entity_type=tool_name,
+        )
+
+    reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
+    call = replace(
+        FinnResponsesToolCatalog().validate("get_saved_setup_inventory", {"asset": "BTC"}),
+        read_tools=("read_saved_setup_inventory", "read_profile"),
+        primary_read_tools=("read_saved_setup_inventory",),
+        personal_context_reads=("read_saved_setup_inventory", "read_profile"),
+    )
+    asyncio.run(reader(call))
+    assert seen == [
+        ("read_saved_setup_inventory", {"asset": "BTC"}),
+        ("read_profile", {}),
+    ]
+
+
+def test_supplemental_context_keeps_primary_closed_trade_dossier_intact():
+    reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
+
+    async def execute_tool(*, tool_name, **_kwargs):
+        return ToolExecutionResult(
+            tool_name=tool_name, status="completed", success=True,
+            result={"paper_fills": [{"order_id": 9}], "closed_trades": [{"review_id": 12}]}
+            if tool_name == "read_review_history" else {},
+            entity_type=tool_name,
+        )
+
+    reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
+    call = replace(
+        FinnResponsesToolCatalog().validate("get_closed_trade_review", {}),
+        read_tools=("read_review_history", "read_portfolio", "read_profile"),
+        primary_read_tools=("read_review_history", "read_portfolio"),
+        personal_context_reads=("read_review_history", "read_profile"),
+    )
+    result = asyncio.run(reader(call))
+    review = next(row for row in result["results"] if row["scope"] == "read_review_history")
+    assert review["data"]["paper_fills"] == [{"order_id": 9}]
+    assert review["data"]["closed_trades"] == [{"review_id": 12}]
+
+
+def test_factual_verifier_uses_primary_scopes_with_personal_supplement():
+    read = {"status": "completed", "primary_read_scopes": ["read_portfolio"], "results": [
+        {"scope": "read_portfolio", "status": "completed", "data": {
+            "read_at": "2026-12-03T10:00:00+00:00", "environment": "paper",
+        }},
+        {"scope": "read_profile", "status": "completed", "data": {"risk_style": "cautious"}},
+    ]}
+    result = FinnResponsesResult(
+        text=render_portfolio_read_time(read), response_id="portfolio-with-context",
+        answer_kind="factual_source", tool_trace=({
+            "name": "get_portfolio_and_exposure", "status": "completed",
+            "arguments": {"environment": "paper"}, "result": read,
+        },),
+    )
+    checked = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message="Wanneer is mijn Paper-portefeuille gelezen?", result=result, locale="nl",
+    ))
+    assert checked.status == "completed"
+    assert checked.reason == "factual_source_verified"
+    without_primary = asyncio.run(FinnResponsesAnswerVerifier().verify(
+        message="Wanneer is mijn Paper-portefeuille gelezen?",
+        result=replace(result, tool_trace=({
+            **result.tool_trace[0], "result": {key: value for key, value in read.items()
+                                               if key != "primary_read_scopes"},
+        },)), locale="nl",
+    ))
+    assert without_primary.reason == "factual_source_mismatch"
 
 
 def test_only_confirmed_lesson_for_exact_asset_market_is_recalled():
@@ -196,7 +409,11 @@ def test_one_unavailable_memory_source_keeps_other_owner_reads():
     assert result["results"][-1]["reason"] == "tool_timeout"
 
 
-def test_personal_memory_question_forces_context_before_answer():
+@pytest.mark.parametrize("message", [
+    "Wat weet je al van mij als trader?",
+    "Wat kan ik vandaag het beste doen?",
+])
+def test_personal_memory_question_forces_context_before_answer(message):
     class FakeResponses:
         def __init__(self):
             self.requests = []
@@ -229,7 +446,7 @@ def test_personal_memory_question_forces_context_before_answer():
 
     front.reads = read
     result = asyncio.run(front.run(
-        message="Wat weet je al van mij als trader?", instructions=front._model_led_instructions("nl"),
+        message=message, instructions=front._model_led_instructions("nl"),
         conversation_context={}, verified_asset=None,
     ))
     assert fake.requests[0]["tool_choice"] == {

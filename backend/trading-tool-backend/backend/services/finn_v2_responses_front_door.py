@@ -393,6 +393,62 @@ def _personal_coaching_context_request(message: str, *, read_only: bool) -> bool
     ))
 
 
+def _personal_context_preflight_request(
+    message: str, *, read_only: bool, action_polarity: str,
+    explicit_entities: tuple[str, ...], pending_operation: str | None,
+) -> bool:
+    """One shared context gate for personal coaching across existing read routes.
+
+    Specific plan/market tools still run after this read. General education,
+    mutations and unfinished actions never inherit an account snapshot.
+    """
+    if not read_only or pending_operation or action_polarity not in {"read", "evaluate"}:
+        return False
+    if _personal_coaching_context_request(message, read_only=True):
+        return False  # Already the first required tool; avoid a duplicate read.
+    if _personal_asset_outlook_request(message, read_only=True):
+        return False  # The asset outlook uses the same owner-bound base reads.
+    personal_language = bool(re.search(
+        r"\b(?:ik|mijn|mij|mezelf|i|my|mine|mein(?:e|em|en|er|es)?)\b",
+        message, re.I,
+    ))
+    coaching_question = bool(re.search(
+        r"\b(?:past|passend|verbeter\w*|advies|advis\w*|aanrad\w*|"
+        r"beoordeel\w*|coach\w*|recommend\w*|improv\w*|suitab\w*|"
+        r"hoe\s+kijk\s+je|what\s+should\s+i|wat\s+(?:kan|zou|moet)\s+ik)\b",
+        message, re.I,
+    ))
+    return personal_language and coaching_question
+
+
+def _personal_context_supplemental_reads(
+    message: str, *, read_only: bool, action_polarity: str,
+    explicit_entities: tuple[str, ...], pending_operation: str | None,
+) -> tuple[str, ...]:
+    """Select a small owner-bound preference context for a coach read.
+
+    The selected exact-source tool remains mandatory. This only adds saved
+    context to that same tool result and never supplies a price or score.
+    """
+    if not _personal_context_preflight_request(
+        message, read_only=read_only, action_polarity=action_polarity,
+        explicit_entities=explicit_entities, pending_operation=pending_operation,
+    ):
+        return ()
+    reads = ["read_profile"]
+    entities = set(explicit_entities)
+    if entities & {"portfolio", "bot"} or re.search(
+        r"\b(?:positie\w*|position\w*|risico\w*|risk|allocatie\w*)\b",
+        message, re.I,
+    ):
+        reads.append("read_portfolio")
+    if entities & {"plan", "setup", "strategy", "bot"} or mentioned_catalog_symbols(message):
+        reads.append("read_saved_setup_inventory")
+    if re.search(r"\b(?:trades?|reflectie\w*|lesson\w*|lessen|geleerd|learned)\b", message, re.I):
+        reads.append("read_review_history")
+    return tuple(reads)
+
+
 def _positive_crypto_pair_mentions(message: str, *, asset: str) -> tuple[str, ...]:
     if str((DEFAULT_ASSET_CATALOG.get(asset) or {}).get("asset_class") or "") != "crypto":
         return ()
@@ -5155,6 +5211,19 @@ class FinnResponsesFrontDoor:
                 resolved_detail_clarification = True
                 resuming_clarification = False
                 model_message = message
+        personal_context_reads = (
+            _personal_context_supplemental_reads(
+                message, read_only=is_read_only_turn,
+                action_polarity=request_facts.action_polarity,
+                explicit_entities=request_facts.explicit_entities,
+                pending_operation=pending_operation,
+            )
+            if isinstance(getattr(self, "reads", None), FinnResponsesReadExecutor)
+            and not (previous_answer_only or resuming_clarification)
+            and not _read_only_stop_loss_coaching(message)
+            and not _hypothetical_trade_reflection(message)
+            else ()
+        )
         tool_purposes = {
             item["name"]: item.get("description", "")
             for item in FinnResponsesToolCatalog().definitions()
@@ -6083,6 +6152,20 @@ class FinnResponsesFrontDoor:
                         "setup_id": recent_smart_dca_target[0],
                         "asset": asset, "quote_currency": quote,
                     })
+                if (personal_context_reads and not read_context and call.operation_id is None
+                        and 0 < len(call.read_tools) <= 2
+                        and not (call.name == "get_current_asset_scores"
+                                 and mentioned_assets and len(score_scopes) > 1)):
+                    # The exact read has now received its owner/pair bindings
+                    # and all mandatory evidence scopes. Only at this point
+                    # can optional personal context be safely appended.
+                    primary_reads = call.read_tools
+                    call = replace(
+                        call,
+                        read_tools=tuple(dict.fromkeys((*primary_reads, *personal_context_reads))),
+                        primary_read_tools=primary_reads,
+                        personal_context_reads=personal_context_reads,
+                    )
                 if call.name == "get_current_asset_scores" and mentioned_assets and len(score_scopes) > 1:
                     score_reads = [await self.reads(replace(
                         call, inputs={
@@ -7493,6 +7576,7 @@ class FinnResponsesFrontDoor:
             ),
             locale=locale,
             force_read_repair=force_read_repair,
+            personal_context_reads=personal_context_reads,
             required_read_tool_name=(
                 "get_personal_coaching_context"
                 if (is_read_only_turn and not pending_operation and not resuming_clarification
@@ -7573,6 +7657,26 @@ class FinnResponsesFrontDoor:
                 and pending_operation is None and not resuming_clarification
                 else "get_active_plan_and_strategy"
                 if coach_plan and pending_operation is None and not resuming_clarification
+                else "get_active_plan_and_strategy"
+                if (is_read_only_turn and pending_operation is None and not resuming_clarification
+                    and {"plan", "setup", "strategy"}.intersection(request_facts.explicit_entities)
+                    and mentioned_catalog_symbols(message)
+                    and _personal_context_preflight_request(
+                        message, read_only=True,
+                        action_polarity=request_facts.action_polarity,
+                        explicit_entities=request_facts.explicit_entities,
+                        pending_operation=None,
+                    ))
+                else "get_personal_coaching_context"
+                if (not previous_answer_only and not resuming_clarification
+                    and not _read_only_stop_loss_coaching(message)
+                    and not _hypothetical_trade_reflection(message)
+                    and _personal_context_preflight_request(
+                        message, read_only=is_read_only_turn,
+                        action_polarity=request_facts.action_polarity,
+                        explicit_entities=request_facts.explicit_entities,
+                        pending_operation=pending_operation,
+                    ))
                 else None
             ),
             rejection_feedback=rejection_feedback,
