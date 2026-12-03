@@ -13250,6 +13250,39 @@ def test_plan_without_linked_bot_keeps_plan_and_market_readable():
     assert "Do not infer a bot decision" in result["evidence_boundary"]
 
 
+def test_plan_review_personal_context_keeps_missing_bot_non_blocking():
+    class Reads:
+        async def execute_tool(self, **kwargs):
+            name = kwargs["tool_name"]
+            no_bot = name in {"read_linked_bot", "read_bot_status"}
+            return SimpleNamespace(
+                success=not no_bot,
+                availability="unavailable" if no_bot else "available",
+                freshness_status="unknown", source="owner_database", asset="BTC",
+                result=None if no_bot else {"symbol": "BTC"},
+                error_codes=["bot_not_resolved"] if no_bot else [],
+            )
+
+    executor = FinnResponsesReadExecutor(session=object(), user_id=44, run_id="plan-feed")
+    executor.reads = Reads()
+    original = FinnResponsesToolCatalog().validate(
+        "get_active_plan_and_strategy", {"asset": "BTC", "quote_currency": "USDT"},
+    )
+    call = replace(
+        original,
+        read_tools=(*original.read_tools, "read_profile", "read_portfolio",
+                    "read_confirmed_lessons"),
+        primary_read_tools=original.read_tools,
+        personal_context_reads=("read_profile", "read_portfolio", "read_confirmed_lessons"),
+    )
+    result = asyncio.run(executor(call))
+    assert result["status"] == "completed"
+    assert result["linked_bot_status"] == "no_bot_linked_to_selected_strategy"
+    assert {item["scope"] for item in result["results"][-3:]} == {
+        "read_profile", "read_portfolio", "read_confirmed_lessons",
+    }
+
+
 def test_plan_bot_mismatch_or_inconsistent_bot_reads_remain_partial():
     class Reads:
         def __init__(self, *, linked_bot_available, reason):

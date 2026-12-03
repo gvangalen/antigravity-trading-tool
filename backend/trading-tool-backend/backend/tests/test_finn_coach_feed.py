@@ -13,7 +13,7 @@ from backend.services.finn_v2_reasoning_context_service import FinnV2ReasoningCo
 from backend.services.finn_v2_orchestrator_service import FinnV2OrchestratorService
 from backend.services.finn_v2_responses_front_door import (
     FinnResponsesFrontDoor, _complete_report_current_score_answer,
-    _feed_evidence_instruction,
+    _feed_evidence_instruction, _plan_review_context_reads,
 )
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_answer_verifier import FinnResponsesVerifiedAnswer
@@ -811,6 +811,29 @@ def test_paper_feed_discussion_separates_historical_execution_from_current_quote
     assert "historical Paper bot decision" in instruction
     assert "Do not add or label a current market quote" in instruction
     assert "A later decision is not the answer to the selected card" in instruction
+
+
+def test_plan_review_feed_discussion_starts_with_verified_plan_action():
+    instruction = _feed_evidence_instruction([{
+        "source": "owner_scoped_feed", "facts": {"event_type": "plan_review",
+            "historical_notification": True, "selection_origin": "current_run",
+            "historical_event_facts": {"plan_status": "matches", "benchmark_score": 17.7}},
+    }])
+    assert "practical plan status now" in instruction
+    assert "Read the linked bot or decision history before claiming it bought" in instruction
+    assert "A score match and a sharp move are not an order" in instruction
+    assert "give one concrete next check" in instruction
+    assert "relevant saved profile preference or verified position" in instruction
+    assert _plan_review_context_reads(("read_active_setup", "read_asset_scores")) == (
+        "read_active_setup", "read_asset_scores", "read_profile", "read_portfolio",
+        "read_confirmed_lessons",
+    )
+
+    followup = _feed_evidence_instruction([{
+        "source": "owner_scoped_feed", "facts": {"event_type": "plan_review",
+            "historical_notification": True, "selection_origin": "conversation"},
+    }])
+    assert "practical plan status now" not in followup
 
 
 def test_paper_bot_fallback_covers_other_persisted_outcomes():
