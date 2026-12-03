@@ -4,6 +4,7 @@ import pytest
 import yaml
 from pathlib import Path
 import inspect
+from contextlib import contextmanager
 
 from backend.scripts import probe_protected_confirmed_lesson_pairs as probe
 from backend.services.finn_v2_personal_asset_outlook_answer import render_personal_asset_outlook_answer
@@ -93,3 +94,174 @@ def test_synthetic_review_supplies_required_base_currency():
     review_insert = seed.split("INSERT INTO finn_trade_reviews", 1)[1].split("RETURNING id", 1)[0]
     assert "(user_id,bot_id,symbol,base_currency,execution_environment" in review_insert
     assert "'BTC','BTC','paper'" in review_insert
+
+
+def test_seed_failure_reports_only_fixed_stage_and_rolls_back(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+    from backend.utils import auth_utils
+
+    class Cursor:
+        def __init__(self):
+            self.query = ""
+            self.market_reads = 0
+
+        def execute(self, query, params):
+            self.query = query
+            if "INSERT INTO users" in query:
+                raise RuntimeError("private database exception")
+
+        def fetchone(self):
+            if "SELECT role,is_active" in self.query:
+                return ("user", True, {"qa_fixture": fixture.QA_OWNER_MARKER})
+            return (0,)
+
+        def fetchall(self):
+            self.market_reads += 1
+            return [(self.market_reads,)]
+
+    class Connection:
+        rolled_back = False
+        closed = False
+
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+
+        def rollback(self):
+            self.rolled_back = True
+
+        def close(self):
+            self.closed = True
+
+    conn = Connection()
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(auth_utils, "hash_password", lambda _: "hashed")
+    with pytest.raises(probe.SeedFailure) as error:
+        probe._seed(NAMESPACE, SHA, 99)
+    assert str(error.value) == "lesson_pair_seed_failed"
+    assert error.value.stage == "child"
+    assert conn.rolled_back and conn.closed
+
+
+def test_seed_commit_uncertainty_stays_in_fixed_stage(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+    from backend.utils import auth_utils
+
+    class Cursor:
+        def __init__(self):
+            self.query = ""
+
+        def execute(self, query, params):
+            self.query = query
+
+        def fetchone(self):
+            if "SELECT role,is_active" in self.query:
+                return ("user", True, {"qa_fixture": fixture.QA_OWNER_MARKER})
+            return (0,) if "COUNT(*)" in self.query else (123,)
+
+        def fetchall(self):
+            return [(1,)]
+
+    class Connection:
+        rolled_back = False
+        closed = False
+
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+
+        def commit(self):
+            raise RuntimeError("unknown commit outcome")
+
+        def rollback(self):
+            self.rolled_back = True
+
+        def close(self):
+            self.closed = True
+
+    conn = Connection()
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(auth_utils, "hash_password", lambda _: "hashed")
+    with pytest.raises(probe.SeedFailure) as error:
+        probe._seed(NAMESPACE, SHA, 99)
+    assert str(error.value) == "lesson_pair_seed_failed"
+    assert error.value.stage == "commit"
+    assert conn.rolled_back and conn.closed
+
+
+def test_audit_distinguishes_no_retained_fixture_without_cleanup(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+
+    class Cursor:
+        def __init__(self):
+            self.query = ""
+
+        def execute(self, query, params):
+            self.query = query
+            if "COUNT(*)" in query:
+                assert params == (NAMESPACE, f"lesson-pair-{NAMESPACE}@tradamind.example")
+
+        def fetchone(self):
+            if "COUNT(*)" in self.query:
+                return (0,)
+            return ("user", True, {"qa_fixture": fixture.QA_OWNER_MARKER})
+
+    class Connection:
+        rolled_back = False
+        closed = False
+
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+
+        def rollback(self):
+            self.rolled_back = True
+
+        def close(self):
+            self.closed = True
+
+    conn = Connection()
+    monkeypatch.setattr(probe, "_authorized", lambda *args, **kwargs: 99)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(probe, "_target", lambda *args, **kwargs: pytest.fail("unexpected target lookup"))
+    result = probe.audit_fixture(NAMESPACE, SHA)
+    assert result == {"fixture_state": "NO_RETAINED_FIXTURE", "safe_to_cleanup": False,
+                      "terminal_turns": None, "trade_rows_present": False, "run_count": 0}
+    assert conn.rolled_back and conn.closed
+
+
+def test_audit_does_not_label_unsafe_child_quarantined(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+
+    class Cursor:
+        def __init__(self):
+            self.query = ""
+
+        def execute(self, query, params):
+            self.query = query
+
+        def fetchone(self):
+            if "COUNT(*)" in self.query:
+                return (1,)
+            return ("user", True, {"qa_fixture": fixture.QA_OWNER_MARKER})
+
+    class Connection:
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probe, "_authorized", lambda *args, **kwargs: 99)
+    monkeypatch.setattr(fixture, "_connection", Connection)
+    monkeypatch.setattr(probe, "_target", lambda *args, **kwargs: {
+        "safe_to_cleanup": False, "terminal_turns": False,
+        "trade_rows_present": False, "run_count": 0,
+    })
+    result = probe.audit_fixture(NAMESPACE, SHA)
+    assert result["fixture_state"] == "RETAINED_UNVERIFIED"
+    assert result["safe_to_cleanup"] is False
