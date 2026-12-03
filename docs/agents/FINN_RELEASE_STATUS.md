@@ -4,6 +4,39 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+
+## FINN 3.0: gedeelde persoonlijke context en bevestigde tradelessen (3 december 2026)
+
+Phase: `DEPLOYED_QA_PENDING`. FINN leest bij open persoonlijke coachvragen
+één eigenaargebonden set opgeslagen feiten: traderprofiel, totale Paper-
+portefeuille, setupinventaris, watchlist en maximaal vijf recente actieve,
+door de gebruiker bevestigde tradelessen. Bij een expliciet genoemd asset
+filtert hij alleen de lessen op dat asset. De lessenread vereist de huidige
+reviewversie en respecteert de bestaande uitrolgrens. Dit is een begrensde
+contextlaag; koppeling van FINN-advies aan trade-uitkomst en langetermijnleren
+zijn niet bewezen of gebouwd in deze release. Er zijn geen actie- of
+ordercontracten gewijzigd.
+
+[PR #1486](https://github.com/gvangalen/antigravity-trading-tool/pull/1486)
+is als `25f856eabdfb626659d3423ff5c4cc653ce4a30c` gemerged. Lokale
+backendtests: **5.983 passed, 7 skipped**; gerichte runtime: **1.123 passed**.
+Onafhankelijke QA-, Security- en Architecture-codebeoordelingen vonden geen
+blocker. De [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47163057978)
+had vijf groene jobs. De [echte providerproef](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47163215535)
+op exact de PR-head was groen: ontwikkeling **20/20** met 14 geverifieerde
+providerregels en regressie **109/109** met 74 geverifieerde providerregels;
+parse en validatie schoon. De eerste providerworkflow was rood door een te
+strenge controle op bewust deterministische selectorregels; deze controle is
+hersteld en de volledige proef is op de nieuwe exacte commit herhaald.
+[Main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47166411285)
+had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47167892345)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna HTTP 200 en exact de merge-SHA.
+
+Deze statuswijziging creëert zelf een latere SHA. Build verifieert de laatste
+main-CI, Auto Deploy en publieke SHA-pariteit vóór overdracht aan onafhankelijke
+QA. Er is nog geen live productverdict voor deze geheugenwijziging.
+
 ## FINN 3.0: bestaande AAPL-setup en persoonlijke transportpariteit (3 december 2026)
 
 Phase: `QA_SCOPED_ACCEPTED_WITH_GAPS`. Een opgeslagen aandelen- of ETF-setup zonder
