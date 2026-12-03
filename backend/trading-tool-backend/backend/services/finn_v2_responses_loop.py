@@ -1270,7 +1270,9 @@ class FinnResponsesLoop:
                             raise FinnResponsesError("responses_lifecycle_budget_exhausted")
                         tool_timeout = (
                             max(self.tool_timeout_seconds, 18.0)
-                            if call.evaluation_operation_id or call.name == "get_personal_asset_outlook"
+                            if call.evaluation_operation_id or call.name in {
+                                "get_personal_asset_outlook", "get_personal_coaching_context",
+                            }
                             else max(self.tool_timeout_seconds, 8.0)
                             if call.operation_id else self.tool_timeout_seconds
                         )

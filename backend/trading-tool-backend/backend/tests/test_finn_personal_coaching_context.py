@@ -32,6 +32,12 @@ def test_broad_personal_coaching_question_requires_owner_context(message):
 
 def test_asset_outlook_keeps_its_exact_market_route():
     assert not _personal_coaching_context_request("Wat vind je van AAPL?", read_only=True)
+    assert _personal_coaching_context_request("Wat heb je uit mijn BTC-trades geleerd?", read_only=True)
+    assert _personal_coaching_context_request("Welke lessen uit mijn AAPL-reflecties?", read_only=True)
+    assert not _personal_coaching_context_request("Wat vind je van BTC?", read_only=True)
+    assert not _personal_coaching_context_request(
+        "Wat heb je uit mijn BTC- en ETH-trades geleerd?", read_only=True,
+    )
     assert "read_review_history" in FinnResponsesToolCatalog().read_tools["get_personal_asset_outlook"]
 
 
@@ -114,8 +120,9 @@ def test_personal_context_tool_is_read_only_and_unfiltered():
 def test_personal_context_reads_each_source_for_exact_owner_and_run():
     reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
 
-    async def execute_tool(*, run_id, user_id, tool_name, selector, **_kwargs):
+    async def execute_tool(*, run_id, user_id, tool_name, selector, timeout_seconds, **_kwargs):
         assert (run_id, user_id, selector) == ("run-7", 7, {})
+        assert timeout_seconds == 3.0
         return ToolExecutionResult(
             tool_name=tool_name, status="completed", success=True,
             result={"closed_trades": []} if tool_name == "read_review_history" else {},
@@ -139,7 +146,7 @@ def test_personal_context_exposes_only_confirmed_bounded_lessons():
          "plan_source_evidence": {"private": "unrelated"}},
         {"review_id": 2, "symbol": "AAPL", "environment": "paper",
          "exit_at": "2026-12-01T10:00:00+00:00", "confirmed_lesson": {
-             "lesson_text": "Respecteer de stop.",
+             "lesson_text": "Respecteer\n de stop.\x00",
              "confirmed_at": "2026-12-02T10:00:00+00:00",
              "source": "user_confirmed_reflection_not_trade_fact_or_original_plan",
          }},
@@ -147,8 +154,46 @@ def test_personal_context_exposes_only_confirmed_bounded_lessons():
     projected = FinnResponsesReadExecutor._personal_lesson_projection(raw)
     assert projected["confirmed_lesson_count"] == 1
     assert projected["closed_trades"][0]["review_id"] == 2
+    assert projected["closed_trades"][0]["confirmed_lesson"]["lesson_text"] == "Respecteer  de stop."
     assert "latest_bot_decisions" not in projected
     assert "plan_source_evidence" not in str(projected)
+
+
+def test_absent_lesson_is_only_absent_from_recent_review_sample():
+    raw = {
+        "closed_trade_coverage": {"trades": 6},
+        "closed_trades": [
+            {"review_id": index, "confirmed_lesson": None} for index in range(5)
+        ],
+    }
+    projected = FinnResponsesReadExecutor._personal_lesson_projection(raw)
+    assert projected["confirmed_lesson_count"] == 0
+    assert projected["reviews_inspected"] == 5
+    assert projected["review_window_days"] == 30
+    assert projected["more_trades_in_window"] is True
+
+
+def test_one_unavailable_memory_source_keeps_other_owner_reads():
+    reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
+    seen = []
+
+    async def execute_tool(*, user_id, tool_name, **_kwargs):
+        assert user_id == 7
+        seen.append(tool_name)
+        return ToolExecutionResult(
+            tool_name=tool_name, status="completed" if tool_name != "read_review_history" else "failed",
+            success=tool_name != "read_review_history", result={}, entity_type=tool_name,
+            error_codes=[] if tool_name != "read_review_history" else ["tool_timeout"],
+        )
+
+    reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
+    result = asyncio.run(reader(FinnResponsesToolCatalog().validate(
+        "get_personal_coaching_context", {},
+    )))
+    assert len(seen) == 5
+    assert result["status"] == "partial"
+    assert result["results"][0]["status"] == "completed"
+    assert result["results"][-1]["reason"] == "tool_timeout"
 
 
 def test_personal_memory_question_forces_context_before_answer():

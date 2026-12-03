@@ -368,8 +368,18 @@ def _personal_asset_outlook_request(message: str, *, read_only: bool) -> bool:
 
 def _personal_coaching_context_request(message: str, *, read_only: bool) -> bool:
     """Require verified owner context for broad, personal coaching questions."""
-    if not read_only or mentioned_catalog_symbols(message):
+    if not read_only:
         return False
+    named_assets = mentioned_catalog_symbols(message)
+    if named_assets:
+        # A question about lessons is still a memory question when it names
+        # one asset. Keep other asset questions on their exact-source routes.
+        return len(named_assets) == 1 and bool(re.search(
+            r"\b(?:wat\s+heb\s+je\s+(?:uit|van)\s+mijn\s+.*?trades\s+geleerd|"
+            r"welke\s+lessen\s+.*?(?:trades|reflecties)|"
+            r"what\s+have\s+you\s+learned\s+from\s+my\s+.*?trades)\b",
+            message, re.I,
+        ))
     return bool(re.search(
         r"\b(?:wat\s+(?:weet|heb)\s+je\s+(?:al\s+)?(?:van|over)\s+mij|"
         r"wat\s+weet\s+je\s+(?:al\s+)?over\s+mijn\s+handels(?:stijl|gedrag)|"
@@ -1372,8 +1382,12 @@ class FinnResponsesFrontDoor:
             "get_personal_coaching_context before answering. Connect one relevant "
             "saved preference to a current plan or portfolio fact. Treat a confirmed "
             "trade lesson as the user's own reflection, not a proven habit; give its "
-            "period and evidence count when discussing a pattern. If there are no "
-            "confirmed lessons, say so plainly and offer one concrete next step. "
+            "period and evidence count when discussing a pattern. If the selected "
+            "recent reviews contain no confirmed lesson, say only that none was "
+            "found in the reviewed sample; do not claim there are none in the "
+            "account. For an asset-specific memory question, use only reviews "
+            "with an exact matching market; a base-only crypto symbol cannot "
+            "establish a trading-pair lesson. Offer one concrete next step. "
             "When discussing the saved trader profile, connect one relevant saved preference "
             "to the user's current goal, plan, setup, or bot proposal. If the next choice is "
             "unclear, ask one concrete question about it; do not ask for profile facts already "
