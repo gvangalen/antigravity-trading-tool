@@ -519,8 +519,8 @@ class ReviewToolAdapter:
                 )
             bot_origin = review.get("finn_bot_origin")
             configuration_context = (
-                f"; dezelfde bot is vóór instap via een afzonderlijk bevestigde FINN-configuratie "
-                f"aangemaakt op {bot_origin['configured_at']}; "
+                "; dezelfde bot is vóór instap via een afzonderlijk bevestigde "
+                "FINN-configuratie aangemaakt; "
                 "dit bewijst geen verband tussen een coachadvies en het traderesultaat"
                 if isinstance(bot_origin, dict)
                 and bot_origin.get("source") == "confirmed_bot_configuration_not_trade_advice"

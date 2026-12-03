@@ -128,6 +128,7 @@ def test_finn_bot_configuration_is_a_provenance_link_not_advice_success():
     evidence = asyncio.run(adapter.execute(user_id=7, review_id=81))["data"]
     assert evidence.closed_trades[0].finn_bot_origin.run_id == "owner-run-1"
     assert "geen verband tussen een coachadvies en het traderesultaat" in evidence.items[0]
+    assert str(configured_at) not in evidence.items[0]
 
     unsafe = {**ROW, "finn_bot_origin": {"run_id": None, "completed_at": configured_at}}
     projected = FinnClosedTradeReflectionService._safe_row(unsafe)
