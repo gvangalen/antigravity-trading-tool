@@ -122,6 +122,26 @@ def test_personal_outlook_keeps_stock_setup_on_its_catalog_market():
     assert "341,92" not in render_personal_asset_outlook_answer(trace, asset="AAPL", locale="nl")
 
 
+def test_personal_outlook_recognizes_stock_setup_without_trading_market_row():
+    inventory = {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+        "complete": True, "setups": [{"symbol": "AAPL", "pair": None,
+                                    "market_id": None, "quote_currency": None,
+                                    "name": "AAPL swing", "setup_id": 4}],
+    }}
+    trace = ({"name": "get_personal_asset_outlook", "result": {
+        "personal_asset_scope": {"asset": "AAPL", "pair": None, "market_scope": "asset"},
+        "results": [inventory],
+    }},)
+    answer = render_personal_asset_outlook_answer(trace, asset="AAPL", locale="nl")
+    assert "Je opgeslagen AAPL-setup is ‘AAPL swing’" in answer
+    assert "geen opgeslagen setup" not in answer
+
+    inventory["data"]["setups"][0]["quote_currency"] = "EUR"
+    assert "Je opgeslagen AAPL-setup" not in render_personal_asset_outlook_answer(
+        trace, asset="AAPL", locale="nl",
+    )
+
+
 def test_personal_outlook_verifier_recomputes_pair_bound_answer():
     rows = _owner_rows("EUR")
     rows.extend([

@@ -86,10 +86,24 @@ def render_personal_asset_outlook_answer(
         setups = inventory["data"].get("setups")
         if not isinstance(setups, list):
             return None
+        def matches_assessed(item: dict[str, Any]) -> bool:
+            if item.get("symbol") != asset:
+                return False
+            if item.get("pair") == assessed_pair:
+                return True
+            # Stock/ETF setups can be saved without a TradingMarket row. In
+            # that case the catalog quote is their market identity; do not
+            # treat a missing pair on a crypto or a conflicting quote as a
+            # match.
+            return bool(stock_quote and item.get("market_id") is None
+                        and item.get("pair") is None
+                        and item.get("quote_currency") in {None, stock_quote}
+                        and assessed_pair == f"{asset}/{stock_quote}")
+
         same = [item for item in setups if isinstance(item, dict)
-                and item.get("symbol") == asset and item.get("pair") == assessed_pair]
+                and matches_assessed(item)]
         other = [item for item in setups if isinstance(item, dict)
-                 and item.get("symbol") == asset and item.get("pair") != assessed_pair
+                 and item.get("symbol") == asset and not matches_assessed(item)
                  and isinstance(item.get("pair"), str)]
         profile_row = _row(rows, "read_profile")
         portfolio_row = _row(rows, "read_portfolio")
