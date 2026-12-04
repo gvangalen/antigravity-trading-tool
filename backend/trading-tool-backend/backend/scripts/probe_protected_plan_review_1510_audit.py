@@ -1,0 +1,164 @@
+"""Read-only, bounded diagnosis for the failed selected-plan product QA run."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+
+from backend.scripts import probe_protected_plan_review_journey as plan
+from backend.scripts import probe_protected_plan_review_recovery as recovery
+from backend.scripts import probe_protected_score2_stale_paper as fixture
+
+
+ORIGIN_SHA = "89dbab4994437ede2ee6bf32688f56ab6c1d449f"
+SOURCE_RUN_ID = "47351371580"
+RUN_LABEL = "qa-plan-review-1510-20261204"
+NAMESPACE_PREFIX = f"qa-{SOURCE_RUN_ID}-1-{ORIGIN_SHA[:8]}-"
+SAFE_ERRORS = frozenset({"plan_feed_1510_audit_not_authorized",
+                         "plan_feed_1510_audit_failed"})
+
+
+def _authorized(run_label: str, current_sha: str) -> int:
+    owner = os.getenv("FINN_QA_USER_ID", "")
+    if (run_label != RUN_LABEL or not re.fullmatch(r"[0-9a-f]{40}", current_sha)
+            or os.getenv("FINN_QA_ALLOW_PLAN_REVIEW_1510_AUDIT") != "1"
+            or os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") != "0"
+            or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") != "0"
+            or not owner.isdecimal() or int(owner) <= 0):
+        raise RuntimeError("plan_feed_1510_audit_not_authorized")
+    return int(owner)
+
+
+def _candidate(conn, bound: int) -> tuple[str | None, int]:
+    with conn.cursor() as cur:
+        cur.execute("SET TRANSACTION READ ONLY")
+        cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s",
+                    (bound,))
+        owner = cur.fetchone()
+        if (not owner or owner[0] != "user" or owner[1] is not True
+                or (owner[2] or {}).get("qa_fixture") != fixture.QA_OWNER_MARKER):
+            raise RuntimeError("plan_feed_1510_audit_not_authorized")
+        cur.execute("SELECT COUNT(*) FROM exchange_keys WHERE user_id=%s", (bound,))
+        if cur.fetchone()[0]:
+            raise RuntimeError("plan_feed_1510_audit_not_authorized")
+        cur.execute("""SELECT ai_preferences->>'qa_namespace' FROM users
+                       WHERE ai_preferences->>'qa_namespace' LIKE %s""",
+                    (f"{NAMESPACE_PREFIX}%",))
+        candidates = [row[0] for row in cur.fetchall()]
+    if (len(candidates) != 1 or not isinstance(candidates[0], str)
+            or not re.fullmatch(re.escape(NAMESPACE_PREFIX) + r"[0-9a-f]{8}",
+                                candidates[0])):
+        return None, min(len(candidates), 2)
+    return candidates[0], 1
+
+
+def _plan_call_checks(trace: object, setup_id: int, name: str) -> dict:
+    if not isinstance(trace, list):
+        return {"call_count": 0, "truncated": False, "calls": [], "all_exact": False}
+    calls = [item for item in trace if isinstance(item, dict)
+             and item.get("name") == "get_active_plan_and_strategy"]
+    checks = []
+    for call in calls[:5]:
+        result = call.get("result")
+        results = result.get("results") if isinstance(result, dict) else None
+        reads = [item for item in results if isinstance(item, dict)
+                 and item.get("scope") == "read_active_setup"] if isinstance(results, list) else []
+        read = reads[0] if len(reads) == 1 else {}
+        data = read.get("data") if isinstance(read.get("data"), dict) else {}
+        checks.append({
+            "read_count": min(len(reads), 2),
+            "status": read.get("status") if read.get("status") in
+                {"completed", "failed", "executing"} else "other_or_missing",
+            "setup_id_match": str(data.get("setup_id")) == str(setup_id),
+            "pair_match": str(data.get("pair") or "").upper() == "BTC/USDT",
+            "name_match": str(data.get("name") or "") == name,
+        })
+    exact = bool(calls) and len(calls) <= 5 and all(
+        check == {"read_count": 1, "status": "completed",
+                  "setup_id_match": True, "pair_match": True,
+                  "name_match": True} for check in checks)
+    return {"call_count": min(len(calls), 6), "truncated": len(calls) > 5,
+            "calls": checks, "all_exact": exact}
+
+
+def audit_fixture(run_label: str, current_sha: str) -> dict:
+    bound = _authorized(run_label, current_sha)
+    conn = fixture._connection()
+    try:
+        namespace, count = _candidate(conn, bound)
+        if namespace is None:
+            return {"fixture_state": "NO_MATCHING_NAMESPACE" if count == 0
+                    else "RETAINED_UNVERIFIED", "candidate_count": count,
+                    "safe_to_cleanup": False}
+        target = recovery._target(conn, namespace, bound, lock=False,
+                                  origin_sha=ORIGIN_SHA)
+        child = target.get("child")
+        marker_bound = target.get("marker_bound") is True
+        if not marker_bound or not child:
+            return {"fixture_state": "RETAINED_UNVERIFIED", "candidate_count": 1,
+                    "marker_bound": False, "safe_to_cleanup": False}
+        with conn.cursor() as cur:
+            cur.execute("""SELECT s.id,s.name FROM setups s
+                           JOIN trading_markets m ON m.id=s.market_id
+                           WHERE s.user_id=%s AND s.symbol='BTC'
+                             AND m.quote_currency='USDT'""", (child,))
+            setups = cur.fetchall()
+            cur.execute("""SELECT r.id,r.status,r.error_code,r.response_json,c.state_json
+                           FROM finn_v2_runs r LEFT JOIN finn_v2_runtime_contracts c
+                             ON c.run_id=r.id AND c.user_id=r.user_id
+                           WHERE r.user_id=%s""", (child,))
+            runs = cur.fetchall()
+            cur.execute("SELECT COUNT(*) FROM finn_v2_proposals WHERE user_id=%s", (child,))
+            proposal_rows = cur.fetchone()[0]
+        turns = target.get("turns") or []
+        selected = [row for row in target.get("feed_diagnostics") or []
+                    if row.get("selected_by_run") is True]
+        selected_bound = (len(selected) == 1 and selected[0].get("event_type") == "plan_review"
+                          and selected[0].get("subject_relation") == "usdt"
+                          and selected[0].get("event_key_matches_subject_plan") is True
+                          and selected[0].get("evidence_pair") == "btc_usdt"
+                          and selected[0].get("evidence_setup_matches_subject") is True
+                          and len(turns) == 1
+                          and turns[0].get("selected_card_bound") is True
+                          and target.get("owner_scope_ok") is True
+                          and target.get("setup_shape_ok") is True
+                          and target.get("bot") is not None)
+        plan_calls = {"call_count": 0, "truncated": False, "calls": [], "all_exact": False}
+        if (selected_bound and len(setups) == 1 and len(runs) == 1
+                and setups[0][1] == plan.NAMES["USDT"]):
+            state = runs[0][4] if isinstance(runs[0][4], dict) else {}
+            exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
+            trace = exchange.get("tool_trace") if isinstance(exchange, dict) else None
+            plan_calls = _plan_call_checks(trace, setups[0][0], setups[0][1])
+        turn = turns[0] if selected_bound else {}
+        checks = turn.get("answer_checks") if isinstance(turn.get("answer_checks"), dict) else {}
+        return {
+            "fixture_state": "QUARANTINED_INACTIVE" if target.get("marker_bound") is True
+                and target.get("setup_shape_ok") is True
+                and target.get("bot") is not None
+                and target.get("owner_scope_ok") is True
+                and selected_bound
+                and target.get("financial_rows_present") is False
+                and target.get("inactive_portfolio_empty") is True
+                and target.get("run_count") == 1 else "RETAINED_UNVERIFIED",
+            "safe_to_cleanup": False,
+            "candidate_count": 1,
+            "namespace_sha256": hashlib.sha256(namespace.encode("ascii")).hexdigest(),
+            "marker_bound": marker_bound,
+            "setup_shape_ok": target.get("setup_shape_ok") is True,
+            "selected_plan_card_bound": selected_bound,
+            "financial_rows_present": target.get("financial_rows_present"),
+            "inactive_portfolio_empty": target.get("inactive_portfolio_empty"),
+            "run_count": target.get("run_count", 0),
+            "terminal": {"status": turn.get("status", "unknown"),
+                         "error_code": turn.get("error_code", "unknown")},
+            "answer_checks": {key: checks.get(key) is True for key in (
+                "current_status_first", "setup", "pair", "practical_check",
+                "other_pair_absent", "no_fabricated_buy")},
+            "proposal_rows_present": proposal_rows != 0 if selected_bound else None,
+            "plan_calls": plan_calls,
+        }
+    finally:
+        conn.rollback()
+        conn.close()
