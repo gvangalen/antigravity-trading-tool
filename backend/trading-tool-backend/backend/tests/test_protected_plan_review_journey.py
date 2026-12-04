@@ -138,6 +138,13 @@ def test_typed_setup_trace_requires_one_exact_owner_read_and_rejects_conflicts()
     ) is False
     assert probe._typed_setup_trace_bound(
         {**exchange, "tool_trace": [exact, {"name": "get_market_snapshot",
+                                             "result": {"results": [
+                                                 {"scope": "read_asset_scores",
+                                                  "status": "completed"}, "malformed",
+                                             ]}}]}, 21, "USDT",
+    ) is False
+    assert probe._typed_setup_trace_bound(
+        {**exchange, "tool_trace": [exact, {"name": "get_market_snapshot",
                                              "result": {"status": "unavailable"}}]}, 21, "USDT",
     ) is True
     assert probe._typed_setup_trace_bound(

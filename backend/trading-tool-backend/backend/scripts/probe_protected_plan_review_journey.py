@@ -258,10 +258,9 @@ def _typed_setup_trace_bound(exchange: dict, setup_id: int, quote: str) -> bool:
             return False
         if rows is None and result.get("status") in {"unavailable", "error"}:
             continue
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             return False
-        setup_reads = [row for row in rows if isinstance(row, dict)
-                       and row.get("scope") == "read_active_setup"]
+        setup_reads = [row for row in rows if row.get("scope") == "read_active_setup"]
         if len(setup_reads) > 1:
             return False
         if not setup_reads or setup_reads[0].get("status") != "completed":
