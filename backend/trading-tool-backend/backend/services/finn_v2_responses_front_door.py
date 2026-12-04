@@ -1378,11 +1378,73 @@ def _complete_selected_plan_status(
         "en": f"Your setup {name} for {pair} {status_text}.",
         "de": f"Dein Setup {name} für {pair} {status_text}.",
     }.get(language, f"Je setup {name} voor {pair} {status_text}.")
-    first_sentence = result.text.split(".", 1)[0].casefold()
-    if name.casefold() in first_sentence and pair.casefold() in first_sentence and status_text.casefold() in first_sentence:
+    # Do not append the unverified model prose to a corrected opening: it may
+    # assert the opposite plan status later in the paragraph. Use only a
+    # bounded, practical continuation from the same verified owner reads.
+    position = ""
+    for call in plan_calls:
+        for item in (call.get("result") or {}).get("results") or []:
+            if (not isinstance(item, dict) or item.get("scope") != "read_portfolio"
+                    or item.get("status") != "completed"
+                    or not isinstance(item.get("data"), dict)):
+                continue
+            bots = item["data"].get("bots")
+            if not isinstance(bots, list):
+                continue
+            linked = [bot for bot in bots if isinstance(bot, dict)
+                      and str(bot.get("setup_id")) == str(setup_id)
+                      and str(bot.get("symbol") or "").upper() == asset
+                      and bot.get("is_live") is False
+                      and bot.get("portfolio_initialized") is True]
+            if len(linked) != 1:
+                continue
+            quantity = linked[0].get("position_qty")
+            if (type(quantity) not in {int, float} or not math.isfinite(quantity)
+                    or quantity < 0):
+                continue
+            position = {
+                "nl": (f"Volgens je gekoppelde Paper-bot staat er {quantity:g} {asset} open. "
+                       if quantity else f"Volgens je gekoppelde Paper-bot staat er geen {asset}-positie open. "),
+                "en": (f"Your linked Paper bot has {quantity:g} {asset} open. "
+                       if quantity else f"Your linked Paper bot has no open {asset} position. "),
+                "de": (f"Dein verknüpfter Paper-Bot hält {quantity:g} {asset}. "
+                       if quantity else f"Dein verknüpfter Paper-Bot hält derzeit keine {asset}-Position. "),
+            }.get(language, "")
+            break
+        if position:
+            break
+    next_check = {
+        "matches": {
+            "nl": "Controleer nu de overige voorwaarden in je strategie en de laatste botbeslissing voor deze setup.",
+            "en": "Check the remaining strategy conditions and the latest bot decision for this setup.",
+            "de": "Prüfe jetzt die übrigen Strategiebedingungen und die letzte Bot-Entscheidung für dieses Setup.",
+        },
+        "outside_conditions": {
+            "nl": "Controleer bij de volgende planbeoordeling welke scorevoorwaarde nog buiten je band valt.",
+            "en": "At the next plan review, check which score condition remains outside your range.",
+            "de": "Prüfe bei der nächsten Planbewertung, welche Score-Bedingung noch außerhalb deines Bereichs liegt.",
+        },
+        "insufficient_data": {
+            "nl": "Controleer welke scorebron ontbreekt en beoordeel de setup opnieuw zodra die is bijgewerkt.",
+            "en": "Check which score source is missing and review the setup again when it is updated.",
+            "de": "Prüfe, welche Score-Quelle fehlt, und bewerte das Setup nach der Aktualisierung erneut.",
+        },
+        "not_assessed": {
+            "nl": "Controleer de scorestatus en de opgeslagen voorwaarden bij de volgende planbeoordeling.",
+            "en": "Check the score status and saved conditions at the next plan review.",
+            "de": "Prüfe den Score-Status und die gespeicherten Bedingungen bei der nächsten Planbewertung.",
+        },
+        "unconfigured": {
+            "nl": "Bepaal eerst welke scoreband je voor deze setup wilt gebruiken; ik kan je daarbij helpen.",
+            "en": "First choose the score range you want for this setup; I can help you with that.",
+            "de": "Lege zuerst fest, welchen Score-Bereich du für dieses Setup möchtest; dabei kann ich dir helfen.",
+        },
+    }[status].get(language)
+    if not next_check:
         return result
-    return replace(result, text=f"{opening}\n\n{result.text.strip()}",
-                   response_id_reusable=False, model_owned_repair=False)
+    return replace(result, text=f"{opening} {position}{next_check}",
+                   model_led_coach=False, response_id_reusable=False,
+                   model_owned_repair=False)
 
 
 def _selected_paper_next_step(facts: list[dict[str, Any]] | None, locale: str) -> tuple[str, bool] | None:

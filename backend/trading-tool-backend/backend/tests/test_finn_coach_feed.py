@@ -888,7 +888,10 @@ def test_selected_plan_discussion_leads_with_reread_setup_status_only_for_exact_
     assert completed.text.startswith(
         "Je setup Mijn BTC-plan voor BTC/USDT voldoet nu niet aan de opgeslagen scorevoorwaarde."
     )
-    assert completed.text.endswith(result.text)
+    assert completed.text.endswith(
+        "Controleer bij de volgende planbeoordeling welke scorevoorwaarde nog buiten je band valt."
+    )
+    assert result.text not in completed.text
     assert _complete_selected_plan_status(completed, feed, "nl") == completed
     wrong_pair = FinnResponsesResult(**{
         **result.__dict__, "tool_trace": ({"name": "get_active_plan_and_strategy",
@@ -901,6 +904,25 @@ def test_selected_plan_discussion_leads_with_reread_setup_status_only_for_exact_
         **result.__dict__, "tool_trace": (*result.tool_trace, *wrong_pair.tool_trace),
     })
     assert _complete_selected_plan_status(mixed_reads, feed, "nl") == mixed_reads
+    contrary = FinnResponsesResult(**{
+        **result.__dict__, "text": "Je score past wel. Koop nu extra BTC.",
+    })
+    safe = _complete_selected_plan_status(contrary, feed, "nl")
+    assert "past wel" not in safe.text and "Koop nu" not in safe.text
+    with_position = FinnResponsesResult(**{
+        **result.__dict__, "tool_trace": ({"name": "get_active_plan_and_strategy",
+            "result": {"results": [*result.tool_trace[0]["result"]["results"],
+                {"scope": "read_portfolio", "status": "completed", "data": {"bots": [
+                    {"setup_id": 17, "symbol": "BTC", "is_live": False,
+                     "portfolio_initialized": True, "position_qty": 0.02},
+                    {"setup_id": 18, "symbol": "BTC", "is_live": False,
+                     "portfolio_initialized": True, "position_qty": 9},
+                ]}},
+            ]}},),
+    })
+    position_answer = _complete_selected_plan_status(with_position, feed, "nl")
+    assert "0.02 BTC open" in position_answer.text
+    assert "9 BTC" not in position_answer.text
 
 
 def test_stock_plan_review_keeps_verified_catalog_quote_without_market_id(monkeypatch):
