@@ -194,6 +194,16 @@ turns, and zero financial rows are verified in the same transaction. An unsafe
 or mismatched child remains retained. Neither profile replays a FINN turn.
 This exact failed attempt stopped at its first discussion, so cleanup expects
 three setups, only the USDT card, and at most one terminal discussion run.
+The retained child did not satisfy that recovery shape: a read-only audit found
+additional feed rows and `read_*` tool calls, including a nonterminal read call.
+The current cleanup guard remains closed. A later exact-run cleanup revision
+must first classify every feed row against a known producer, owner, setup,
+event-key family, pair, evidence, and terminal status; bind every tool call to
+the selected owner-run and an allowlisted read-only name with its expected
+selector and terminal result; and reject any unexplained row, active call,
+financial row, credential, or changed child marker. A completed FINN response
+does not establish that its plan-status opening was correct. Opening-copy
+diagnostics are read-only and do not change the acceptance check.
 
 `setup_strategy_journey` is a separate protected FINN 3.0 profile with
 `manifest_id=none`, `allow_fixture_actions=true`, and

@@ -46,6 +46,19 @@ DIAGNOSTIC_READ_TOOLS = READ_TOOLS | frozenset({
 })
 TOOL_STATUSES = frozenset({"requested", "executing", "completed", "failed"})
 CARD_STATUSES = frozenset({"unread", "read", "handled", "resolved"})
+DIAGNOSTIC_CARD_STATUSES = CARD_STATUSES | {"archived"}
+DIAGNOSTIC_EVENT_TYPES = frozenset({
+    "plan_match", "plan_review", "position_risk", "portfolio_cash_low",
+    "live_portfolio_cash_low", "live_trade_filled", "live_order_attention",
+    "trade_review_ready", "live_broker_data_blocked", "weekly_reflection",
+    "improvement_suggestion", "data_blocked", "proposal_pending",
+    "market_move", "bot_decision", "live_bot_paused", "daily_report_ready",
+    "periodic_report_ready", "watchlist_added", "analysis_ready",
+    "strategy_next_step", "paper_next_step",
+})
+DIAGNOSTIC_SUBJECT_TYPES = frozenset({
+    "setup", "strategy", "bot", "asset", "portfolio", "report", "trade",
+})
 READ_SCOPES = frozenset({
     "read_active_setup", "read_linked_strategy", "read_profile", "read_portfolio",
     "read_confirmed_lessons", "read_market_snapshot", "read_decision_history",
@@ -123,6 +136,7 @@ def _turn_projection(row: tuple, cards: dict[str, tuple], calls: list[tuple],
                         sorted({(item["scope"], item["status"]) for item in read_scopes})[:12]],
         "tool_statuses": sorted({call[2] if call[2] in TOOL_STATUSES else "other"
                                  for call in scoped_calls}),
+        "opening_diagnostic": _opening_diagnostic(content),
         "answer_checks": (plan._answer_checks(content, quote) if content and quote else None),
     }
 
@@ -172,6 +186,49 @@ def _tool_diagnostic(call: tuple, run_ids: set[str], child: int,
             ("setup_id", setup_id), ("_selected_feed_setup_id", setup_id),
             ("market_id", market_id), ("user_id", child),
         )},
+    }
+
+
+def _opening_diagnostic(content: str | None) -> dict:
+    lines = (content or "").casefold().splitlines()[:5]
+    old_terms = ("onvoldoende", "ontbreekt", "niet verifieerbaar", "niet betrouwbaar")
+    status_pattern = re.compile(
+        r"\b(?:onvoldoende|ontbreekt|niet verifieerbaar|niet betrouwbaar|"
+        r"niet (?:te )?(?:beoordelen|toetsen|vaststellen)|"
+        r"wacht(?:en)?\b[^.\n]{0,80}\b(?:score|scorerapport))\b"
+    )
+    first = lines[0][:220] if lines else ""
+    first_status = next((index for index, line in enumerate(lines)
+                         if status_pattern.search(line[:220])), None)
+    return {
+        "old_lexicon_first_line": any(term in first for term in old_terms),
+        "alternative_status_first_line": bool(status_pattern.search(first))
+            and not any(term in first for term in old_terms),
+        "status_line": ("first" if first_status == 0 else "second" if first_status == 1
+                        else "later" if first_status is not None else "none"),
+    }
+
+
+def _feed_diagnostic(row: tuple, btc: dict, eth_setup: int | None,
+                     selected_card_ids: set[str]) -> dict:
+    item_id, event_key, event_type, subject_type, subject_id, symbol, status, evidence = row
+    relation = next((quote.lower() for quote in ("USDT", "EUR")
+                     if quote in btc and str(btc[quote][0]) == str(subject_id)), None)
+    if relation is None and str(subject_id) == str(eth_setup):
+        relation = "eth_fixture"
+    pair = (evidence or {}).get("trading_pair") if isinstance(evidence, dict) else None
+    return {
+        "selected_by_run": str(item_id) in selected_card_ids,
+        "event_type": event_type if event_type in DIAGNOSTIC_EVENT_TYPES else "other",
+        "subject_type": subject_type if subject_type in DIAGNOSTIC_SUBJECT_TYPES else "other",
+        "subject_relation": relation or "other",
+        "status": status if status in DIAGNOSTIC_CARD_STATUSES else "other",
+        "symbol_category": "btc" if symbol == "BTC" else "eth" if symbol == "ETH" else "other",
+        "event_key_matches_subject_plan": event_key == f"plan-review:{subject_id}",
+        "evidence_pair": ("btc_usdt" if pair == "BTC/USDT" else
+                          "btc_eur" if pair == "BTC/EUR" else "other_or_missing"),
+        "evidence_setup_matches_subject": isinstance(evidence, dict)
+            and str(evidence.get("setup_id")) == str(subject_id),
     }
 
 
@@ -272,6 +329,11 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         cur.execute("""SELECT id,status,error_code,response_json,client_context_json
                        FROM finn_v2_runs WHERE user_id=%s ORDER BY created_at,id""", (child,))
         runs = cur.fetchall()
+        selected_card_ids = {str((row[4] or {}).get("feed_item_id") or "") for row in runs}
+        feed_diagnostics = [_feed_diagnostic(row, btc if setup_ok else {},
+                                             eth_setup, selected_card_ids)
+                            for row in sorted(feeds, key=lambda row:
+                                              str(row[0]) not in selected_card_ids)[:16]]
         cur.execute("""SELECT run_id,tool_name,status,selector_json,success
                        FROM finn_v2_tool_calls WHERE user_id=%s""", (child,))
         calls = cur.fetchall()
@@ -285,7 +347,7 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         ))
         tool_diagnostics = [_tool_diagnostic(call, run_ids, child,
                                             expected_setup, expected_market)
-                            for call in diagnostic_calls[:12]]
+                            for call in diagnostic_calls[:64]]
         tool_call_binding_ok = all(_tool_call_bound(
             call, run_ids, child, expected_setup, expected_market) for call in calls)
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
@@ -319,8 +381,11 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                 "marker_bound": marker_ok, "setup_shape_ok": setup_ok,
                 "card_shape_ok": card_ok, "owner_scope_ok": run_scope_ok,
                 "card_mismatch_fields": sorted(card_mismatches),
-                "tool_call_count": min(len(calls), 13),
-                "tool_diagnostics_truncated": len(calls) > 12,
+                "feed_row_count": min(len(feeds), 17),
+                "feed_diagnostics_truncated": len(feeds) > 16,
+                "feed_diagnostics": feed_diagnostics,
+                "tool_call_count": min(len(calls), 65),
+                "tool_diagnostics_truncated": len(calls) > 64,
                 "tool_diagnostics": tool_diagnostics,
                 "terminal_turns": all(row[1] in TERMINAL_STATUSES for row in runs),
                 "run_count": min(len(runs), 4), "turns": turns,
