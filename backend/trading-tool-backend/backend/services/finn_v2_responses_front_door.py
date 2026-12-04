@@ -1298,6 +1298,88 @@ def _complete_selected_strategy_advice(
                    model_owned_repair=False)
 
 
+def _complete_selected_plan_status(
+    result: FinnResponsesResult, facts: list[dict[str, Any]] | None, locale: str,
+) -> FinnResponsesResult:
+    """Lead a selected plan discussion with its reread, owner-bound setup status."""
+    if result.answer_kind != "free_text" or not result.text:
+        return result
+    target = _selected_plan_review_target(facts)
+    if target is None:
+        return result
+    setup_id, asset, quote = target
+    pair = f"{asset}/{quote}"
+    rows = [item["facts"] for item in facts or []
+            if isinstance(item, dict) and isinstance(item.get("facts"), dict)]
+    selected = next((row for row in rows if row.get("event_type") == "plan_review"
+                     and row.get("selection_origin") == "current_run"
+                     and row.get("historical_notification") is True), None)
+    current = next((row for row in rows if selected and row.get("feed_item_id") == selected.get("feed_item_id")
+                    and isinstance(row.get("current_setup"), dict)), None)
+    setup = (current or {}).get("current_setup") or {}
+    name = " ".join(str(setup.get("name") or "").split())[:100]
+    if not name:
+        return result
+    # A historical card alone is insufficient. The answer must be supported by
+    # a completed read of precisely the selected owner's saved setup.
+    verified = any(
+        call.get("name") == "get_active_plan_and_strategy"
+        and any(
+            item.get("scope") == "read_active_setup" and item.get("status") == "completed"
+            and isinstance(item.get("data"), dict)
+            and str(item["data"].get("setup_id")) == str(setup_id)
+            and str(item["data"].get("pair") or "").upper() == pair
+            and str(item["data"].get("name") or "") == name
+            for item in (call.get("result") or {}).get("results") or []
+            if isinstance(item, dict)
+        )
+        for call in result.tool_trace if isinstance(call, dict)
+    )
+    if not verified:
+        return result
+    status = str(setup.get("status") or "")
+    language = str(locale or "nl").split("-")[0].lower()
+    status_text = {
+        "matches": {
+            "nl": "voldoet nu aan de gemeten scorevoorwaarde",
+            "en": "currently meets the measured score condition",
+            "de": "erfüllt derzeit die gemessene Score-Bedingung",
+        },
+        "outside_conditions": {
+            "nl": "voldoet nu niet aan de opgeslagen scorevoorwaarde",
+            "en": "currently falls outside the saved score condition",
+            "de": "liegt derzeit außerhalb der gespeicherten Score-Bedingung",
+        },
+        "insufficient_data": {
+            "nl": "kan ik met de beschikbare scores nog niet volledig beoordelen",
+            "en": "cannot yet be fully assessed from the available scores",
+            "de": "kann ich mit den verfügbaren Scores noch nicht vollständig beurteilen",
+        },
+        "not_assessed": {
+            "nl": "kan ik op dit moment niet volledig beoordelen",
+            "en": "cannot be fully assessed right now",
+            "de": "kann ich derzeit nicht vollständig beurteilen",
+        },
+        "unconfigured": {
+            "nl": "heeft nog geen vastgelegde scorevoorwaarde",
+            "en": "has no saved score condition yet",
+            "de": "hat noch keine gespeicherte Score-Bedingung",
+        },
+    }.get(status, {}).get(language)
+    if not status_text:
+        return result
+    opening = {
+        "nl": f"Je setup {name} voor {pair} {status_text}.",
+        "en": f"Your setup {name} for {pair} {status_text}.",
+        "de": f"Dein Setup {name} für {pair} {status_text}.",
+    }.get(language, f"Je setup {name} voor {pair} {status_text}.")
+    first_sentence = result.text.split(".", 1)[0].casefold()
+    if name.casefold() in first_sentence and pair.casefold() in first_sentence and status_text.casefold() in first_sentence:
+        return result
+    return replace(result, text=f"{opening}\n\n{result.text.strip()}",
+                   response_id_reusable=False, model_owned_repair=False)
+
+
 def _selected_paper_next_step(facts: list[dict[str, Any]] | None, locale: str) -> tuple[str, bool] | None:
     """Answer the selected setup from its owner-read current state only."""
     rows = [item.get("facts") for item in (facts or [])
@@ -8020,6 +8102,7 @@ class FinnResponsesFrontDoor:
         result = _complete_report_current_score_answer(result, feed_evidence, locale)
         if is_read_only_turn and workspace_hints.get("feed_draft_edited") is not True:
             result = _complete_selected_strategy_advice(result, feed_evidence, locale)
+            result = _complete_selected_plan_status(result, feed_evidence, locale)
         if is_read_only_turn and result.answer_kind == "free_text":
             for trace_item in reversed(result.tool_trace):
                 if trace_item.get("name") != "get_personal_asset_outlook":

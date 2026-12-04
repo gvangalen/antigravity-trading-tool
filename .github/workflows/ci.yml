@@ -102,7 +102,7 @@ jobs:
         run: python backend/trading-tool-backend/backend/scripts/probe_report_v2_provider_language.py
 
       - name: Verify selected FINN plan advice with the real Responses provider
-        if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && github.ref == 'refs/heads/codex/finn-feed-plan-personal-20261204'
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && (github.ref == 'refs/heads/codex/finn-feed-plan-personal-20261204' || github.ref == 'refs/heads/codex/finn-plan-review-practical-status')
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           PYTHONPATH: backend/trading-tool-backend

@@ -13,6 +13,7 @@ from backend.services.finn_v2_reasoning_context_service import FinnV2ReasoningCo
 from backend.services.finn_v2_orchestrator_service import FinnV2OrchestratorService
 from backend.services.finn_v2_responses_front_door import (
     FinnResponsesFrontDoor, _complete_report_current_score_answer,
+    _complete_selected_plan_status,
     _feed_evidence_instruction, _plan_review_context_reads, _selected_plan_review_target,
 )
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
@@ -863,6 +864,39 @@ def test_selected_plan_review_requires_same_current_setup_and_exact_pair():
     assert _selected_plan_review_target([selected, {"facts": {
         "feed_item_id": "card-1", "current_setup": {
             "id": 17, "trading_pair": "BTC/EUR"}}}]) is None
+
+
+def test_selected_plan_discussion_leads_with_reread_setup_status_only_for_exact_pair():
+    feed = [
+        {"facts": {"event_type": "plan_review", "historical_notification": True,
+                   "selection_origin": "current_run", "feed_item_id": "card-1",
+                   "symbol": "BTC", "historical_event_facts": {
+                       "setup_id": 17, "trading_pair": "BTC/USDT"}}},
+        {"facts": {"feed_item_id": "card-1", "current_setup": {
+            "id": 17, "name": "Mijn BTC-plan", "trading_pair": "BTC/USDT",
+            "status": "outside_conditions"}}},
+    ]
+    result = FinnResponsesResult(
+        text="Controleer bij de volgende evaluatie de scoreband en je positie.",
+        response_id="response-1", answer_kind="free_text",
+        tool_trace=({"name": "get_active_plan_and_strategy", "result": {"results": [
+            {"scope": "read_active_setup", "status": "completed", "data": {
+                "setup_id": 17, "name": "Mijn BTC-plan", "pair": "BTC/USDT"}},
+        ]}},),
+    )
+    completed = _complete_selected_plan_status(result, feed, "nl")
+    assert completed.text.startswith(
+        "Je setup Mijn BTC-plan voor BTC/USDT voldoet nu niet aan de opgeslagen scorevoorwaarde."
+    )
+    assert completed.text.endswith(result.text)
+    assert _complete_selected_plan_status(completed, feed, "nl") == completed
+    wrong_pair = FinnResponsesResult(**{
+        **result.__dict__, "tool_trace": ({"name": "get_active_plan_and_strategy",
+            "result": {"results": [{"scope": "read_active_setup", "status": "completed",
+                                    "data": {"setup_id": 17, "name": "Mijn BTC-plan",
+                                             "pair": "BTC/EUR"}}]}},),
+    })
+    assert _complete_selected_plan_status(wrong_pair, feed, "nl") == wrong_pair
 
 
 def test_stock_plan_review_keeps_verified_catalog_quote_without_market_id(monkeypatch):
