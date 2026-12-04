@@ -101,6 +101,37 @@ def _exact_candidate(candidates: list[str]) -> str | None:
     return candidates[0]
 
 
+def _setup_artifact_category(row: tuple, *, run_id: int, setup_id: int,
+                             setup_name: str, market_id: int) -> str:
+    if row[5] is None:
+        return "artifact_missing"
+    if row[1] != run_id or row[2:4] != ("completed", True):
+        return "call_not_completed"
+    if row[5] != run_id or row[6] is not True or row[7] != "read_active_setup":
+        return "artifact_scope_mismatch"
+    selector = row[4]
+    if (not isinstance(selector, dict)
+            or str(selector.get("setup_id")) != str(setup_id)
+            or any(key in selector and str(selector[key]) != str(value)
+                   for key, value in (("asset", "BTC"), ("symbol", "BTC"),
+                                      ("quote_currency", "USDT"),
+                                      ("pair", "BTC/USDT"),
+                                      ("market_id", market_id),
+                                      ("_selected_feed_setup_id", setup_id)))):
+        return "selector_mismatch"
+    payload = row[8]
+    if not isinstance(payload, dict):
+        return "payload_missing"
+    if (str(payload.get("setup_id")) != str(setup_id)
+            or payload.get("name") != setup_name == plan.NAMES["USDT"]
+            or payload.get("symbol") != "BTC"
+            or str(payload.get("market_id")) != str(market_id)
+            or payload.get("quote_currency") != "USDT"
+            or payload.get("pair") != "BTC/USDT"):
+        return "payload_identity_mismatch"
+    return "exact"
+
+
 def _typed_source_diagnostic(conn, child: int) -> dict:
     with conn.cursor() as cur:
         cur.execute("""SELECT s.id,s.name,s.symbol,s.market_id,m.quote_currency
@@ -141,24 +172,13 @@ def _typed_source_diagnostic(conn, child: int) -> dict:
         and row[5].get("symbol") == "BTC"
         for row in active
     )
-    active_evidence_bound = len(artifacts) == 3 and len({row[0] for row in artifacts}) == 3 and all(
-        row[1] == run_id and row[2:4] == ("completed", True)
-        and isinstance(row[4], dict) and str(row[4].get("setup_id")) == str(setup_id)
-        and all(key not in row[4] or str(row[4][key]) == str(value)
-                for key, value in (("asset", "BTC"), ("symbol", "BTC"),
-                                   ("quote_currency", "USDT"), ("pair", "BTC/USDT"),
-                                   ("market_id", market_id),
-                                   ("_selected_feed_setup_id", setup_id)))
-        and row[5] == run_id and row[6] is True and row[7] == "read_active_setup"
-        and isinstance(row[8], dict)
-        and str(row[8].get("setup_id")) == str(setup_id)
-        and row[8].get("name") == setup_name == plan.NAMES["USDT"]
-        and row[8].get("symbol") == symbol == "BTC"
-        and str(row[8].get("market_id")) == str(market_id)
-        and row[8].get("quote_currency") == quote == "USDT"
-        and row[8].get("pair") == "BTC/USDT"
-        for row in artifacts
-    )
+    all_artifact_categories = sorted(_setup_artifact_category(
+        row, run_id=run_id, setup_id=setup_id, setup_name=setup_name,
+        market_id=market_id) for row in artifacts)
+    active_evidence_bound = (len(artifacts) == 3
+                             and len({row[0] for row in artifacts}) == 3
+                             and all_artifact_categories == ["exact"] * 3
+                             and symbol == "BTC" and quote == "USDT")
     active_bound = active_summary_bound and active_evidence_bound
     quote_selectors = sum(
         row[4].get("quote_currency") == "USDT"
@@ -203,6 +223,9 @@ def _typed_source_diagnostic(conn, child: int) -> dict:
     return {
         "active_setup_result_bound": active_bound,
         "active_setup_evidence_bound": active_evidence_bound,
+        "active_setup_artifact_categories": all_artifact_categories[:4],
+        "active_setup_artifact_count": min(len(artifacts), 5),
+        "active_setup_artifacts_truncated": len(artifacts) > 4,
         "active_setup_quote_selector_count": quote_selectors,
         "typed_trace_bound": typed_bound,
         "score_failure_categories": score_categories,
@@ -238,7 +261,7 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
                     "candidate_count": min(len(candidates), 2)}
         target = recovery._target(
             conn, namespace, bound, lock=False, origin_sha=ORIGIN_SHA,
-            eth_feed_status="unread", read_results=NEW_READ_RESULTS,
+            eth_feed_status=("resolved", "unread"), read_results=NEW_READ_RESULTS,
             read_selectors=NEW_READ_SELECTORS,
         )
         typed = _typed_source_diagnostic(conn, target["child"]) if target.get("child") else {}
@@ -317,7 +340,7 @@ def cleanup_fixture(run_label: str, current_sha: str) -> dict:
                     "safe_to_cleanup": False}
         target = recovery._target(
             conn, namespace, bound, lock=True, origin_sha=ORIGIN_SHA,
-            eth_feed_status="unread", read_results=NEW_READ_RESULTS,
+            eth_feed_status=("resolved", "unread"), read_results=NEW_READ_RESULTS,
             read_selectors=NEW_READ_SELECTORS,
         )
         child = target.get("child")

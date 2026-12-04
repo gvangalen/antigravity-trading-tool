@@ -122,7 +122,7 @@ def test_new_run_audit_projects_only_fixed_categories(monkeypatch):
                eth_feed_status, read_results, read_selectors):
         assert (_conn, namespace, owner, lock, origin_sha) == (
             conn, NAMESPACE, 99, False, audit.ORIGIN_SHA)
-        assert eth_feed_status == "unread"
+        assert eth_feed_status == ("resolved", "unread")
         assert read_results == audit.NEW_READ_RESULTS
         assert read_selectors == audit.NEW_READ_SELECTORS
         return {
@@ -242,6 +242,7 @@ def test_typed_source_diagnostic_checks_result_identity_and_score_categories(mon
     class Cursor:
         bad_artifact = False
         missing_artifact = False
+        extra_artifacts = False
         def __enter__(self):
             return self
 
@@ -293,6 +294,9 @@ def test_typed_source_diagnostic_checks_result_identity_and_score_categories(mon
                     self.rows[1][-1]["pair"] = "BTC/EUR"
                 if self.missing_artifact:
                     self.rows[1] = (*self.rows[1][:-1], None)
+                if self.extra_artifacts:
+                    self.rows.extend((*self.rows[0][:1], *self.rows[0][1:])
+                                     for _ in range(5))
             else:
                 raise AssertionError(query)
 
@@ -310,6 +314,7 @@ def test_typed_source_diagnostic_checks_result_identity_and_score_categories(mon
     result = audit._typed_source_diagnostic(conn, 44)
     assert result["active_setup_result_bound"] is True
     assert result["active_setup_evidence_bound"] is True
+    assert result["active_setup_artifact_categories"] == ["exact"] * 3
     assert result["active_setup_quote_selector_count"] == 1
     assert result["typed_trace_bound"] is True
     assert result["score_failure_categories"] == ["other", "tool_internal_error"]
@@ -318,14 +323,94 @@ def test_typed_source_diagnostic_checks_result_identity_and_score_categories(mon
     assert "private-db-message" not in str(result)
 
     conn.value.bad_artifact = True
-    assert audit._typed_source_diagnostic(conn, 44)["active_setup_result_bound"] is False
+    diagnostic = audit._typed_source_diagnostic(conn, 44)
+    assert diagnostic["active_setup_result_bound"] is False
+    assert diagnostic["active_setup_artifact_categories"] == [
+        "exact", "exact", "payload_identity_mismatch"]
     conn.value.bad_artifact = False
     conn.value.missing_artifact = True
-    assert audit._typed_source_diagnostic(conn, 44)["active_setup_result_bound"] is False
+    diagnostic = audit._typed_source_diagnostic(conn, 44)
+    assert diagnostic["active_setup_result_bound"] is False
+    assert diagnostic["active_setup_artifact_categories"] == [
+        "exact", "exact", "payload_missing"]
     conn.value.missing_artifact = False
+    conn.value.extra_artifacts = True
+    diagnostic = audit._typed_source_diagnostic(conn, 44)
+    assert diagnostic["active_setup_result_bound"] is False
+    assert diagnostic["active_setup_artifact_count"] == 5
+    assert diagnostic["active_setup_artifacts_truncated"] is True
+    assert len(diagnostic["active_setup_artifact_categories"]) == 4
+    conn.value.extra_artifacts = False
 
     monkeypatch.setattr(audit.plan, "NAMES", {**audit.plan.NAMES, "USDT": "Another setup"})
     assert audit._typed_source_diagnostic(conn, 44)["typed_trace_bound"] is False
+
+
+def test_new_run_feed_shape_requires_exact_historical_eth_revision():
+    btc = {"USDT": (11, "u", "BTC", 21), "EUR": (12, "e", "BTC", 22)}
+    feeds = [
+        (101, "plan-review:11", "plan_review", "setup", 11, "BTC", "handled",
+         {"setup_id": 11, "trading_pair": "BTC/USDT", "market_id": 21,
+          "status": "measured_move", "plan_status": "insufficient_data",
+          "source_status": "missing_scores"}),
+        (102, "strategy-next-step:11", "strategy_next_step", "setup", 11,
+         "BTC", "unread", {"setup_id": 11, "trading_pair": "BTC/USDT",
+                            "market_id": 21, "setup_name": audit.plan.NAMES["USDT"]}),
+        (103, "strategy-next-step:12", "strategy_next_step", "setup", 12,
+         "BTC", "unread", {"setup_id": 12, "trading_pair": "BTC/EUR",
+                            "market_id": 22, "setup_name": audit.plan.NAMES["EUR"]}),
+        (104, "plan-match:13", "plan_match", "setup", 13, "ETH", "resolved",
+         {"setup_id": 13, "status": "matches", "match_status": "matches"}),
+        (105, "plan-match:13", "plan_match", "setup", 13, "ETH", "unread",
+         {"setup_id": 13, "status": "matches", "match_status": "matches"}),
+    ]
+    assert recovery._exact_feed_shape(
+        feeds, btc, 13, "101", eth_status=("resolved", "unread"))
+    assert not recovery._exact_feed_shape(feeds, btc, 13, "101", eth_status="unread")
+    for changed in (
+        [*feeds[:-1], (*feeds[-1][:6], "resolved", feeds[-1][-1])],
+        [*feeds[:-1], (*feeds[-1][:1], "plan-match:12", *feeds[-1][2:])],
+        [*feeds[:-1], (*feeds[-1][:-1], {"setup_id": 13, "status": "other",
+                                              "match_status": "matches"})],
+        [*feeds[:-1], (*feeds[-1][:6], "handled", feeds[-1][-1])],
+    ):
+        assert not recovery._exact_feed_shape(
+            changed, btc, 13, "101", eth_status=("resolved", "unread"))
+
+
+def test_missing_artifact_is_not_treated_as_a_typed_setup_read():
+    row = (101, 33, "completed", True, {"setup_id": 11}, None, None,
+           None, None)
+    assert audit._setup_artifact_category(
+        row, run_id=33, setup_id=11, setup_name=audit.plan.NAMES["USDT"],
+        market_id=22) == "artifact_missing"
+
+
+def test_new_run_audit_keeps_cleanup_closed_without_all_setup_artifacts(monkeypatch):
+    _authorize(monkeypatch)
+    conn = _Connection([NAMESPACE])
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "marker_bound": True, "bot": 4, "setup_shape_ok": True,
+        "owner_scope_ok": True, "unexpected_tool_call_present": False,
+        "financial_rows_present": False, "inactive_portfolio_empty": True,
+        "run_count": 1, "terminal_turns": True,
+        "turns": [{"selected_card_bound": True, "pair": "USDT"}],
+        "feed_diagnostics": [{"selected_by_run": True,
+                              "event_type": "plan_review", "subject_relation": "usdt",
+                              "evidence_pair": "btc_usdt",
+                              "evidence_setup_matches_subject": True}],
+        "safe_to_cleanup": True, "fixture_state": "QUARANTINED_INACTIVE",
+        "child": 44,
+    })
+    monkeypatch.setattr(audit, "_typed_source_diagnostic", lambda *_args: {
+        "active_setup_result_bound": False, "typed_trace_bound": True,
+        "active_setup_artifact_categories": ["exact", "artifact_missing", "exact"],
+        "score_failure_count": 2,
+    })
+    result = audit.audit_fixture(LABEL, CURRENT_SHA)
+    assert result["fixture_state"] == "QUARANTINED_INACTIVE"
+    assert result["safe_to_cleanup"] is False
 
 
 def test_new_cleanup_requires_exact_authorization_and_never_uses_audit_flags(monkeypatch):
