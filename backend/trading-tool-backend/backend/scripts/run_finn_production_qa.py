@@ -86,6 +86,7 @@ ALLOWED_PROFILES = {
     "typed_entry_paper",
     "coach_feed_triggers",
     "coach_feed_journey",
+    "plan_review_journey",
     "setup_strategy_journey",
     "pair_context_journey",
     "pair_context_journey_fixture_audit",
@@ -437,6 +438,10 @@ def profile_error_category(profile: str, error: Exception) -> str:
         from backend.scripts.probe_protected_coach_feed_journey import SAFE_FAILURES
         code = str(error)
         return code if code in SAFE_FAILURES else "feed_journey_runtime_failed"
+    if profile == "plan_review_journey":
+        from backend.scripts.probe_protected_plan_review_journey import FAILURES
+        code = str(error)
+        return code if code in FAILURES else "plan_feed_runtime_failed"
     if profile == "setup_strategy_journey":
         from backend.scripts.probe_protected_setup_strategy_journey import FAILURES
         code = str(error)
@@ -4577,6 +4582,24 @@ def main() -> int:
                 report["outcome"] = (
                     "passed" if report[args.profile]["result"] == "PASS" else "failed"
                 )
+                report["qa_status"] = "COMPLETED"
+            elif args.profile == "plan_review_journey":
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_PLAN_REVIEW_JOURNEY") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"):
+                    raise ValueError("plan_feed_not_authorized")
+                from backend.scripts.probe_protected_plan_review_journey import run as run_plan_feed
+
+                report["protected_profile_attempted"] = True
+                report["qa_status"] = "INCOMPLETE"
+                report["outcome"] = "incomplete"
+                report["safety"]["read_only_profile"] = False
+                report["safety"]["execution_calls"] = 0
+                report["safety"]["live_trading_calls"] = None
+                report[args.profile] = run_plan_feed(fixture_namespace or "", args.release_sha)
+                report["safety"]["live_trading_calls"] = report[args.profile]["live_calls"]
+                report["outcome"] = "passed" if report[args.profile]["result"] == "PASS" else "failed"
                 report["qa_status"] = "COMPLETED"
             elif args.profile == "setup_strategy_journey":
                 if args.manifest_id != "none" or args.manifest_bundle_path:
