@@ -37,6 +37,12 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
     try:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s",
+                        (bound,))
+            owner = cur.fetchone()
+            if (not owner or owner[0] != "user" or owner[1] is not True
+                    or (owner[2] or {}).get("qa_fixture") != fixture.QA_OWNER_MARKER):
+                raise RuntimeError("plan_feed_new_audit_not_authorized")
             cur.execute("""SELECT ai_preferences->>'qa_namespace' FROM users
                            WHERE ai_preferences->>'qa_namespace' LIKE %s""",
                         (f"{NAMESPACE_PREFIX}%",))

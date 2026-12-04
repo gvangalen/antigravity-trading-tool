@@ -16,8 +16,9 @@ CURRENT_SHA = "c" * 40
 
 
 class _Cursor:
-    def __init__(self, candidates):
+    def __init__(self, candidates, *, bad_owner=False):
         self.candidates = candidates
+        self.bad_owner = bad_owner
         self.statements = []
         self.rows = []
 
@@ -32,6 +33,10 @@ class _Cursor:
         self.statements.append((sql, params))
         if sql.startswith("SELECT ai_preferences->>'qa_namespace'"):
             self.rows = [(value,) for value in self.candidates]
+        elif sql.startswith("SELECT role,is_active,ai_preferences FROM users"):
+            self.rows = [("user", True,
+                          {"qa_fixture": "wrong" if self.bad_owner
+                           else fixture.QA_OWNER_MARKER})]
         elif sql == "SET TRANSACTION READ ONLY":
             self.rows = []
         else:
@@ -40,10 +45,13 @@ class _Cursor:
     def fetchall(self):
         return self.rows
 
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
 
 class _Connection:
-    def __init__(self, candidates):
-        self.cursor_value = _Cursor(candidates)
+    def __init__(self, candidates, *, bad_owner=False):
+        self.cursor_value = _Cursor(candidates, bad_owner=bad_owner)
         self.rolled_back = False
         self.closed = False
 
@@ -79,6 +87,16 @@ def test_new_run_audit_is_bound_to_source_label_and_read_only_flags(monkeypatch)
     monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "1")
     with pytest.raises(RuntimeError, match="plan_feed_new_audit_not_authorized"):
         audit._authorized(LABEL, CURRENT_SHA)
+
+
+def test_wrong_owner_stops_before_namespace_lookup(monkeypatch):
+    _authorize(monkeypatch)
+    conn = _Connection([NAMESPACE], bad_owner=True)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    with pytest.raises(RuntimeError, match="plan_feed_new_audit_not_authorized"):
+        audit.audit_fixture(LABEL, CURRENT_SHA)
+    assert not any("qa_namespace" in sql for sql, _ in conn.cursor_value.statements)
+    assert conn.rolled_back and conn.closed
 
 
 def test_new_run_audit_error_category_is_allowlisted():
