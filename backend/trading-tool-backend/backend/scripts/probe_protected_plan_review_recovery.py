@@ -262,17 +262,23 @@ def _feed_diagnostic(row: tuple, btc: dict, eth_setup: int | None,
 
 
 def _exact_feed_shape(feeds: list[tuple], btc: dict, eth_setup: int | None,
-                      selected_item_id: str, *, eth_status: str = "resolved") -> bool:
-    if len(feeds) != 4 or set(btc) != {"USDT", "EUR"} or eth_setup is None:
+                      selected_item_id: str, *,
+                      eth_status: str | tuple[str, str] = "resolved") -> bool:
+    eth_statuses = (eth_status,) if isinstance(eth_status, str) else eth_status
+    if (eth_statuses not in (("resolved",), ("unread",),
+                             ("resolved", "unread"))
+            or len(feeds) != 3 + len(eth_statuses)
+            or set(btc) != {"USDT", "EUR"} or eth_setup is None):
         return False
     expected = {
-        ("plan_review", "USDT"): (btc["USDT"][0], "plan-review", "handled"),
-        ("strategy_next_step", "USDT"): (
-            btc["USDT"][0], "strategy-next-step", "unread"),
-        ("strategy_next_step", "EUR"): (
-            btc["EUR"][0], "strategy-next-step", "unread"),
-        ("plan_match", "ETH"): (eth_setup, "plan-match", eth_status),
+        ("plan_review", "USDT", "handled"): (btc["USDT"][0], "plan-review"),
+        ("strategy_next_step", "USDT", "unread"): (
+            btc["USDT"][0], "strategy-next-step"),
+        ("strategy_next_step", "EUR", "unread"): (
+            btc["EUR"][0], "strategy-next-step"),
     }
+    expected.update({("plan_match", "ETH", status): (eth_setup, "plan-match")
+                     for status in eth_statuses})
     found = set()
     item_ids = set()
     for item_id, key, kind, subject_type, subject_id, symbol, status, evidence in feeds:
@@ -282,12 +288,12 @@ def _exact_feed_shape(feeds: list[tuple], btc: dict, eth_setup: int | None,
                       if str(subject_id) == str(btc[name][0])), None)
         if quote is None and str(subject_id) == str(eth_setup):
             quote = "ETH"
-        identity = (kind, quote)
+        identity = (kind, quote, status)
         if identity not in expected or identity in found or str(item_id) in item_ids:
             return False
-        setup_id, prefix, required_status = expected[identity]
+        setup_id, prefix = expected[identity]
         if (str(subject_id) != str(setup_id) or key != f"{prefix}:{setup_id}"
-                or status != required_status or evidence.get("setup_id") != setup_id
+                or evidence.get("setup_id") != setup_id
                 or symbol != ("ETH" if quote == "ETH" else "BTC")):
             return False
         if quote == "ETH":
@@ -305,7 +311,7 @@ def _exact_feed_shape(feeds: list[tuple], btc: dict, eth_setup: int | None,
             return False
         elif kind == "strategy_next_step" and evidence.get("setup_name") != plan.NAMES[quote]:
             return False
-        if (str(item_id) == selected_item_id) != (identity == ("plan_review", "USDT")):
+        if (str(item_id) == selected_item_id) != (identity == ("plan_review", "USDT", "handled")):
             return False
         found.add(identity)
         item_ids.add(str(item_id))
@@ -361,7 +367,8 @@ def _exact_tool_shape(calls: list[tuple], run: tuple | None, child: int,
 
 
 def _target(conn, namespace: str, bound: int, *, lock: bool,
-            origin_sha: str = ORIGIN_SHA, eth_feed_status: str = "resolved",
+            origin_sha: str = ORIGIN_SHA,
+            eth_feed_status: str | tuple[str, str] = "resolved",
             read_results: Counter = EXACT_READ_RESULTS,
             read_selectors: dict = EXACT_READ_SELECTORS) -> dict:
     with conn.cursor() as cur:
