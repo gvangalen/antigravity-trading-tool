@@ -51,7 +51,8 @@ class _Cursor:
     def __init__(self, *, bad_card=False, bad_marker=False, extra_card=False,
                  unexpected_tool=False, wrong_pair=False, missing_selector=False,
                  wrong_setup=False, failed_tool=False, null_success=False,
-                 orphan_tool=False):
+                 orphan_tool=False, extra_malformed_plan=False,
+                 ancillary_wrong_pair=False):
         self.bad_card = bad_card
         self.bad_marker = bad_marker
         self.extra_card = extra_card
@@ -62,6 +63,8 @@ class _Cursor:
         self.failed_tool = failed_tool
         self.null_success = null_success
         self.orphan_tool = orphan_tool
+        self.extra_malformed_plan = extra_malformed_plan
+        self.ancillary_wrong_pair = ancillary_wrong_pair
         self.rows = []
         self.rowcount = 0
         self.statements = []
@@ -120,6 +123,13 @@ class _Cursor:
                           "get_active_plan_and_strategy",
                           "failed" if self.failed_tool else "completed", selector,
                           None if self.null_success else True)]
+            if self.extra_malformed_plan:
+                self.rows.append(("run-u", "get_active_plan_and_strategy", "completed",
+                                  {"asset": "BTC", "quote_currency": "USDT",
+                                   "setup_id": 2}, True))
+            if self.ancillary_wrong_pair:
+                self.rows.append(("run-u", "get_market_snapshot", "completed",
+                                  {"asset": "BTC", "quote_currency": "EUR"}, True))
             if self.unexpected_tool:
                 self.rows.append(("run-u", "confirm_order", "failed", {}, False))
         elif sql.startswith("SELECT run_id,state_json FROM finn_v2_runtime_contracts"):
@@ -196,7 +206,8 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
 @pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card",
                                      "unexpected_tool", "wrong_pair", "missing_selector",
                                      "wrong_setup", "failed_tool", "null_success",
-                                     "orphan_tool"])
+                                     "orphan_tool", "extra_malformed_plan",
+                                     "ancillary_wrong_pair"])
 def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
     _authorize(monkeypatch)
     cursor = _Cursor(**{variant: True})
@@ -209,8 +220,10 @@ def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
         assert result["unexpected_tool_call_present"] is True
         assert "confirm_order" not in str(result)
     if variant in {"wrong_pair", "missing_selector", "wrong_setup", "failed_tool", "null_success",
-                   "orphan_tool"}:
+                   "orphan_tool", "extra_malformed_plan"}:
         assert result["plan_read_verified"] is False
+    if variant in {"extra_malformed_plan", "ancillary_wrong_pair"}:
+        assert result["tool_call_binding_ok"] is False
     if variant == "bad_marker":
         assert not any("FROM finn_v2_runs" in sql for sql, _ in cursor.statements)
 

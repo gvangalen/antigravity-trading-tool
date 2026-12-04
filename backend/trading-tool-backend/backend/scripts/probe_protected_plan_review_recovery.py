@@ -77,7 +77,7 @@ def _turn_projection(row: tuple, cards: dict[str, tuple], calls: list[tuple],
         content = None
     scoped_calls = [call for call in calls if call[0] == run_id]
     plan_reads = [call for call in scoped_calls if call[1] == "get_active_plan_and_strategy"]
-    pair_bound = bool(card and any(
+    pair_bound = bool(card and plan_reads and all(
         isinstance(call[3], dict)
         and call[2] == "completed" and call[4] is True
         and str(call[3].get("setup_id")) == str(setup_id)
@@ -116,6 +116,30 @@ def _turn_projection(row: tuple, cards: dict[str, tuple], calls: list[tuple],
                                  for call in scoped_calls}),
         "answer_checks": (plan._answer_checks(content, quote) if content and quote else None),
     }
+
+
+def _tool_call_bound(call: tuple, run_ids: set[str], child: int,
+                     setup_id: int | None, market_id: int | None) -> bool:
+    run_id, name, status, selector, success = call
+    if (run_id not in run_ids or name not in READ_TOOLS or status != "completed"
+            or success is not True or not isinstance(selector, dict)):
+        return False
+    if name == "get_active_plan_and_strategy" and not (
+            selector.get("asset") == "BTC"
+            and selector.get("quote_currency") == "USDT"
+            and str(selector.get("setup_id")) == str(setup_id)
+            and str(selector.get("_selected_feed_setup_id")) == str(setup_id)):
+        return False
+    for key, expected in (
+        ("asset", "BTC"), ("symbol", "BTC"),
+        ("quote_currency", "USDT"), ("pair", "BTC/USDT"),
+        ("trading_pair", "BTC/USDT"), ("setup_id", setup_id),
+        ("_selected_feed_setup_id", setup_id), ("market_id", market_id),
+        ("user_id", child),
+    ):
+        if key in selector and str(selector[key]) != str(expected):
+            return False
+    return True
 
 
 def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
@@ -201,16 +225,10 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         calls = cur.fetchall()
         unexpected_tool_call = any(call[1] not in READ_TOOLS for call in calls)
         run_ids = {row[0] for row in runs}
-        tool_call_binding_ok = all(
-            call[0] in run_ids and call[1] in READ_TOOLS
-            and call[2] == "completed" and call[4] is True
-            and isinstance(call[3], dict)
-            and call[3].get("asset", "BTC") == "BTC"
-            and call[3].get("quote_currency", "USDT") == "USDT"
-            and str(call[3].get("setup_id", btc.get("USDT", (None,))[0]))
-                == str(btc.get("USDT", (None,))[0])
-            for call in calls
-        )
+        expected_setup = btc["USDT"][0] if setup_ok else None
+        expected_market = btc["USDT"][3] if setup_ok else None
+        tool_call_binding_ok = all(_tool_call_bound(
+            call, run_ids, child, expected_setup, expected_market) for call in calls)
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
                        WHERE user_id=%s""", (child,))
         contracts = {run_id: state for run_id, state in cur.fetchall()}
