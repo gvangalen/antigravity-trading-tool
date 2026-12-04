@@ -184,6 +184,17 @@ writes and cleanup, the QA-only code passes CI, and the final public SHA is
 verified. This profile must not be substituted for `coach_feed_triggers`,
 which includes a virtual Paper purchase.
 
+`plan_review_journey_fixture_audit` and `plan_review_journey_fixture_cleanup`
+are one-off recovery profiles for the quarantined child from workflow
+`47314064884/1`. They require the exact prior namespace, `manifest_id=none`,
+and execution disabled. Audit has fixture actions disabled and publishes only
+fixed diagnostic categories; cleanup requires fixture actions enabled and
+deletes only after the owner, marker, inactive shape, selected card, terminal
+turns, and zero financial rows are verified in the same transaction. An unsafe
+or mismatched child remains retained. Neither profile replays a FINN turn.
+This exact failed attempt stopped at its first discussion, so cleanup expects
+three setups, only the USDT card, and at most one terminal discussion run.
+
 `setup_strategy_journey` is a separate protected FINN 3.0 profile with
 `manifest_id=none`, `allow_fixture_actions=true`, and
 `allow_safe_fixture_execution=true`. It uses one inactive, uncredentialed child
