@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -13,10 +13,11 @@ from backend.services.finn_v2_reasoning_context_service import FinnV2ReasoningCo
 from backend.services.finn_v2_orchestrator_service import FinnV2OrchestratorService
 from backend.services.finn_v2_responses_front_door import (
     FinnResponsesFrontDoor, _complete_report_current_score_answer,
-    _feed_evidence_instruction, _plan_review_context_reads,
+    _feed_evidence_instruction, _plan_review_context_reads, _selected_plan_review_target,
 )
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
 from backend.services.finn_v2_responses_answer_verifier import FinnResponsesVerifiedAnswer
+from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
 from backend.services.finn_v2_run_service import FinnV2RunService
 from backend.api.ai_assistant_api import _feed_context_boundary
 
@@ -824,6 +825,8 @@ def test_plan_review_feed_discussion_starts_with_verified_plan_action():
     assert "A score match and a sharp move are not an order" in instruction
     assert "give one concrete next check" in instruction
     assert "relevant saved profile preference or verified position" in instruction
+    assert "Keep source mechanics in the background" in instruction
+    assert "Do not repeat a generic disclaimer" in instruction
     assert _plan_review_context_reads(("read_active_setup", "read_asset_scores")) == (
         "read_active_setup", "read_asset_scores", "read_profile", "read_portfolio",
         "read_confirmed_lessons",
@@ -834,6 +837,86 @@ def test_plan_review_feed_discussion_starts_with_verified_plan_action():
             "historical_notification": True, "selection_origin": "conversation"},
     }])
     assert "practical plan status now" not in followup
+
+
+def test_selected_plan_review_requires_same_current_setup_and_exact_pair():
+    selected = {"facts": {"event_type": "plan_review", "historical_notification": True,
+                          "selection_origin": "current_run", "feed_item_id": "card-1",
+                          "symbol": "BTC", "historical_event_facts": {
+                              "setup_id": 17, "trading_pair": "BTC/USDT"}}}
+    current = {"facts": {"feed_item_id": "card-1", "current_setup": {
+        "id": 17, "trading_pair": "BTC/USDT"}}}
+    assert _selected_plan_review_target([selected, current]) == (17, "BTC", "USDT")
+    assert _selected_plan_review_target([selected, {"facts": {
+        "feed_item_id": "card-1", "current_setup": None}}]) is None
+    assert _selected_plan_review_target([selected, {"facts": {
+        "feed_item_id": "card-1", "current_setup": {
+            "id": 18, "trading_pair": "BTC/USDT"}}}]) is None
+    assert _selected_plan_review_target([selected, {"facts": {
+        "feed_item_id": "card-1", "current_setup": {
+            "id": 17, "trading_pair": "BTC/EUR"}}}]) is None
+
+
+def test_deleted_selected_plan_review_never_falls_back_to_another_setup():
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=SimpleNamespace()), session=object(),
+        user_id=7, run_id="deleted-plan-card", model_led_coach=True,
+    )
+    feed = [{"facts": {"event_type": "plan_review", "historical_notification": True,
+                       "selection_origin": "current_run", "feed_item_id": "card-1",
+                       "symbol": "BTC", "historical_event_facts": {
+                           "setup_id": 17, "trading_pair": "BTC/USDT"}}},
+            {"facts": {"feed_item_id": "card-1", "current_setup": None}}]
+    result = asyncio.run(front.run(
+        message="Wat betekent deze BTC/USDT-planmelding voor mij?",
+        instructions="Answer from saved facts.", conversation_context={}, verified_asset=None,
+        feed_evidence=feed,
+    ))
+    assert result.response.answer_kind == "selected_plan_unavailable"
+    assert "niet meer beschikbaar" in result.response.text
+
+
+def test_selected_plan_review_binds_model_read_to_card_setup_id():
+    class FakeResponses:
+        def __init__(self):
+            self.responses = [
+                SimpleNamespace(id="read", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_active_plan_and_strategy",
+                                    arguments='{"asset":"BTC","quote_currency":"USDT"}'),
+                ]),
+                SimpleNamespace(id="answer", status="completed",
+                                output_text="Ik controleer je BTC-plan.", output=[]),
+            ]
+        async def create(self, **_kwargs):
+            return self.responses.pop(0)
+
+    calls = []
+    async def captured(_self, call):
+        calls.append(call)
+        return {"status": "completed", "results": []}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=FakeResponses()), session=object(),
+        user_id=7, run_id="selected-plan-card", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+    feed = [{"facts": {"event_type": "plan_review", "historical_notification": True,
+                       "selection_origin": "current_run", "feed_item_id": "card-1",
+                       "symbol": "BTC", "historical_event_facts": {
+                           "setup_id": 17, "trading_pair": "BTC/USDT"}}},
+            {"facts": {"feed_item_id": "card-1", "current_setup": {
+                "id": 17, "trading_pair": "BTC/USDT"}}}]
+    with patch("backend.services.finn_v2_responses_read_executor.FinnResponsesReadExecutor.__call__", captured):
+        asyncio.run(front.run(
+            message="Wat betekent deze BTC/USDT-planmelding voor mij?",
+            instructions="Answer from saved facts.", conversation_context={}, verified_asset=None,
+            feed_evidence=feed,
+        ))
+    assert len(calls) == 1
+    assert calls[0].inputs == {"setup_id": 17, "asset": "BTC", "quote_currency": "USDT"}
+    assert calls[0].primary_read_tools == FinnResponsesToolCatalog().read_tools[
+        "get_active_plan_and_strategy"]
 
 
 def test_paper_bot_fallback_covers_other_persisted_outcomes():

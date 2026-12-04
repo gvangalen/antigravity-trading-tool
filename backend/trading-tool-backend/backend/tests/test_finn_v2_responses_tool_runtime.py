@@ -13283,6 +13283,39 @@ def test_plan_review_personal_context_keeps_missing_bot_non_blocking():
     }
 
 
+def test_plan_review_unavailable_optional_lesson_keeps_verified_plan_usable():
+    class Reads:
+        async def execute_tool(self, **kwargs):
+            name = kwargs["tool_name"]
+            no_lesson = name == "read_confirmed_lessons"
+            return SimpleNamespace(
+                success=not no_lesson,
+                availability="unavailable" if no_lesson else "available",
+                freshness_status="unknown", source="owner_database", asset="BTC",
+                result=None if no_lesson else {"symbol": "BTC"},
+                error_codes=["trade_review_disabled"] if no_lesson else [],
+            )
+
+    executor = FinnResponsesReadExecutor(session=object(), user_id=44, run_id="plan-feed")
+    executor.reads = Reads()
+    original = FinnResponsesToolCatalog().validate(
+        "get_active_plan_and_strategy", {"asset": "BTC", "quote_currency": "USDT"},
+    )
+    call = replace(
+        original,
+        read_tools=(*original.read_tools, "read_profile", "read_portfolio",
+                    "read_confirmed_lessons"),
+        primary_read_tools=original.read_tools,
+        personal_context_reads=("read_profile", "read_portfolio", "read_confirmed_lessons"),
+    )
+    result = asyncio.run(executor(call))
+    assert result["status"] == "completed"
+    assert next(item for item in result["results"]
+                if item["scope"] == "read_confirmed_lessons")["status"] == "unavailable"
+    assert all(item["status"] == "completed" for item in result["results"]
+               if item["scope"] in original.read_tools)
+
+
 def test_plan_bot_mismatch_or_inconsistent_bot_reads_remain_partial():
     class Reads:
         def __init__(self, *, linked_bot_available, reason):

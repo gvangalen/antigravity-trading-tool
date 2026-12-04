@@ -1063,6 +1063,33 @@ def _selected_plan_review(facts: list[dict[str, Any]] | None) -> bool:
     )
 
 
+def _selected_plan_review_target(facts: list[dict[str, Any]] | None) -> tuple[int, str, str] | None:
+    rows = [item["facts"] for item in facts or []
+            if isinstance(item, dict) and isinstance(item.get("facts"), dict)]
+    selected = next((row for row in rows if row.get("event_type") == "plan_review"
+                     and row.get("historical_notification") is True
+                     and row.get("selection_origin") == "current_run"), None)
+    if selected is None:
+        return None
+    historical = selected.get("historical_event_facts") or {}
+    current = next((row for row in rows
+                    if row.get("feed_item_id") == selected.get("feed_item_id")
+                    and "current_setup" in row), None)
+    setup = (current or {}).get("current_setup")
+    if not isinstance(historical, dict) or not isinstance(setup, dict):
+        return None
+    setup_id = historical.get("setup_id")
+    pair = str(historical.get("trading_pair") or "").upper()
+    if (type(setup_id) is not int or setup_id <= 0
+            or str(setup.get("id") or "") != str(setup_id)
+            or not re.fullmatch(r"([A-Z0-9][A-Z0-9._-]{0,19})/(EUR|USDT)", pair)
+            or pair != str(setup.get("trading_pair") or "").upper()
+            or pair.partition("/")[0] != str(selected.get("symbol") or "").upper()):
+        return None
+    asset, quote = pair.split("/", 1)
+    return setup_id, asset, quote
+
+
 def _plan_review_context_reads(read_tools: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys((
         *read_tools, "read_profile", "read_portfolio", "read_confirmed_lessons",
@@ -1123,7 +1150,10 @@ def _feed_evidence_instruction(facts: list[dict[str, Any]] | None) -> str:
            "the execution status is unknown. A score match and a sharp move "
            "are not an order or an entry signal. Do not prescribe an extra "
            "purchase, override a cadence, or recite configuration fields that "
-           "do not change today's decision."
+           "do not change today's decision. Keep source mechanics in the background; "
+           "explain a missing or dated source only when it changes the next step. "
+           "Do not repeat a generic disclaimer that a score is not a buy signal; "
+           "state the specific plan condition or practical check instead."
            if selected_plan_review else "")
     )
 
@@ -2642,6 +2672,21 @@ class FinnResponsesFrontDoor:
             workspace_hints.get("feed_draft_edited") is not True
             and _selected_plan_review(feed_evidence)
         )
+        selected_plan_target = (_selected_plan_review_target(feed_evidence)
+                                if selected_plan_review else None)
+        if selected_plan_review and selected_plan_target is None:
+            language = locale.lower().split("-")[0]
+            answer = {
+                "en": "The plan from this update is no longer available. Open your saved plans to choose one to review.",
+                "de": "Der Plan aus dieser Meldung ist nicht mehr verfügbar. Wähle einen gespeicherten Plan aus, den wir prüfen können.",
+            }.get(language, "Het plan uit deze melding is niet meer beschikbaar. Kies bij Mijn plan een opgeslagen setup die we kunnen bekijken.")
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(text=answer,
+                                    response_id=f"selected-plan-unavailable-{self.run_id}",
+                                    tool_trace=(), answer_kind="selected_plan_unavailable",
+                                    model_led_coach=False, response_id_reusable=False),
+                None, previous_response, locale=locale,
+            )
         selected_paper_step = (None if workspace_hints.get("feed_draft_edited") is True
                                else _selected_paper_next_step(feed_evidence, locale))
         if selected_paper_step is not None:
@@ -5992,7 +6037,10 @@ class FinnResponsesFrontDoor:
                     # the model must not infer preferences from a score.
                     primary_reads = call.primary_read_tools or call.read_tools
                     call = replace(
-                        call, read_tools=_plan_review_context_reads(call.read_tools),
+                        call, inputs={"setup_id": selected_plan_target[0],
+                                      "asset": selected_plan_target[1],
+                                      "quote_currency": selected_plan_target[2]},
+                        read_tools=_plan_review_context_reads(call.read_tools),
                         primary_read_tools=primary_reads,
                         personal_context_reads=tuple(dict.fromkeys((
                             *call.personal_context_reads, "read_profile", "read_portfolio",

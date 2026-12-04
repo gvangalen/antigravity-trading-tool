@@ -271,6 +271,7 @@ class FinnResponsesReadExecutor:
         output = {
             "status": "completed" if missing_linked_bot or all(
                 item["status"] == "completed" for item in results
+                if item["scope"] in primary_reads
             ) else "partial",
             "tool": call.name,
             "results": results,
