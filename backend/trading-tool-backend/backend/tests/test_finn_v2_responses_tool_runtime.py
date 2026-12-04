@@ -13316,6 +13316,34 @@ def test_plan_review_unavailable_optional_lesson_keeps_verified_plan_usable():
                if item["scope"] in original.read_tools)
 
 
+def test_selected_plan_read_discards_message_enrichment_to_other_weekday_setup():
+    seen = []
+
+    class Reads:
+        async def execute_tool(self, **kwargs):
+            seen.append(kwargs["tool_name"])
+            # The existing entity resolver can replace a selected Monday
+            # setup with a Friday setup named in the message.
+            return SimpleNamespace(
+                success=True, availability="available", freshness_status="unknown",
+                source="owner_database", asset="BTC", result={"name": "Friday plan"},
+                selector={"setup_id": 12, "asset": "BTC", "quote_currency": "USDT"},
+                error_codes=[],
+            )
+
+    executor = FinnResponsesReadExecutor(session=object(), user_id=44, run_id="plan-feed")
+    executor.reads = Reads()
+    original = FinnResponsesToolCatalog().validate(
+        "get_active_plan_and_strategy", {"asset": "BTC", "quote_currency": "USDT"},
+    )
+    call = replace(original, inputs={"setup_id": 11, "_selected_feed_setup_id": 11,
+                                    "asset": "BTC", "quote_currency": "USDT"})
+    result = asyncio.run(executor(call))
+    assert result == {"status": "unavailable", "tool": "get_active_plan_and_strategy",
+                      "reason": "selected_feed_setup_conflict", "results": []}
+    assert seen == ["read_active_setup"]
+
+
 def test_plan_bot_mismatch_or_inconsistent_bot_reads_remain_partial():
     class Reads:
         def __init__(self, *, linked_bot_available, reason):

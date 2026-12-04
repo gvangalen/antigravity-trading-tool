@@ -6044,6 +6044,7 @@ class FinnResponsesFrontDoor:
                     primary_reads = call.primary_read_tools or call.read_tools
                     call = replace(
                         call, inputs={"setup_id": selected_plan_target[0],
+                                      "_selected_feed_setup_id": selected_plan_target[0],
                                       "asset": selected_plan_target[1],
                                       "quote_currency": selected_plan_target[2]},
                         read_tools=_plan_review_context_reads(call.read_tools),

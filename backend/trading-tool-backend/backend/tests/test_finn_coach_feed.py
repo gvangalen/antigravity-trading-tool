@@ -951,7 +951,8 @@ def test_selected_plan_review_binds_model_read_to_card_setup_id():
             feed_evidence=feed,
         ))
     assert len(calls) == 1
-    assert calls[0].inputs == {"setup_id": 17, "asset": "BTC", "quote_currency": "USDT"}
+    assert calls[0].inputs == {"setup_id": 17, "_selected_feed_setup_id": 17,
+                               "asset": "BTC", "quote_currency": "USDT"}
     assert calls[0].primary_read_tools == FinnResponsesToolCatalog().read_tools[
         "get_active_plan_and_strategy"]
 

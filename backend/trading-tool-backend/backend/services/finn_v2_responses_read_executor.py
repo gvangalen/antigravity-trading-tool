@@ -191,6 +191,18 @@ class FinnResponsesReadExecutor:
                 )
                 data = to_json_safe(result.result) if result.success else None
                 as_of = str(result.as_of) if getattr(result, "as_of", None) else self._as_of(data)
+            selected_setup_id = call.inputs.get("_selected_feed_setup_id")
+            if (type(selected_setup_id) is int and selected_setup_id > 0
+                    and read_tool in {"read_active_setup", "read_linked_strategy",
+                                      "read_linked_bot", "read_bot_status"}
+                    and (not result.success and read_tool == "read_active_setup"
+                         or result.success and str((getattr(result, "selector", None) or {}).get("setup_id"))
+                         != str(selected_setup_id))):
+                # Message enrichment may prefer another explicitly named
+                # owner setup over the selected feed card. Never expose that
+                # other plan as evidence for this card.
+                return {"status": "unavailable", "tool": call.name,
+                        "reason": "selected_feed_setup_conflict", "results": []}
             if read_tool == "read_linked_strategy" and isinstance(data, dict):
                 data = {**data, "level_geometry": strategy_level_geometry(
                     data.get("entry"), data.get("stop_loss"), data.get("targets"),
