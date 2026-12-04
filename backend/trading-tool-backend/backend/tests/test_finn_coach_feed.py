@@ -897,6 +897,10 @@ def test_selected_plan_discussion_leads_with_reread_setup_status_only_for_exact_
                                              "pair": "BTC/EUR"}}]}},),
     })
     assert _complete_selected_plan_status(wrong_pair, feed, "nl") == wrong_pair
+    mixed_reads = FinnResponsesResult(**{
+        **result.__dict__, "tool_trace": (*result.tool_trace, *wrong_pair.tool_trace),
+    })
+    assert _complete_selected_plan_status(mixed_reads, feed, "nl") == mixed_reads
 
 
 def test_stock_plan_review_keeps_verified_catalog_quote_without_market_id(monkeypatch):

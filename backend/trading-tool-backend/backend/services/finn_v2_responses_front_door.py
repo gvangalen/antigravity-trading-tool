@@ -1322,19 +1322,24 @@ def _complete_selected_plan_status(
         return result
     # A historical card alone is insufficient. The answer must be supported by
     # a completed read of precisely the selected owner's saved setup.
-    verified = any(
-        call.get("name") == "get_active_plan_and_strategy"
-        and any(
-            item.get("scope") == "read_active_setup" and item.get("status") == "completed"
-            and isinstance(item.get("data"), dict)
-            and str(item["data"].get("setup_id")) == str(setup_id)
-            and str(item["data"].get("pair") or "").upper() == pair
-            and str(item["data"].get("name") or "") == name
-            for item in (call.get("result") or {}).get("results") or []
-            if isinstance(item, dict)
-        )
-        for call in result.tool_trace if isinstance(call, dict)
-    )
+    plan_calls = [call for call in result.tool_trace
+                  if isinstance(call, dict)
+                  and call.get("name") == "get_active_plan_and_strategy"]
+    verified = bool(plan_calls)
+    for call in plan_calls:
+        setup_reads = [item for item in (call.get("result") or {}).get("results") or []
+                       if isinstance(item, dict) and item.get("scope") == "read_active_setup"]
+        if len(setup_reads) != 1:
+            verified = False
+            break
+        read = setup_reads[0]
+        data = read.get("data")
+        if (read.get("status") != "completed" or not isinstance(data, dict)
+                or str(data.get("setup_id")) != str(setup_id)
+                or str(data.get("pair") or "").upper() != pair
+                or str(data.get("name") or "") != name):
+            verified = False
+            break
     if not verified:
         return result
     status = str(setup.get("status") or "")
