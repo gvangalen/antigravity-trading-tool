@@ -31,6 +31,10 @@ RECOVERY_FIXTURE_SHA_BY_RUN = {
         "cd1932c96527a4fc85ff853613c92443647d43dc",
         "44c680b4eec8efddccb60d46347c89344f4e869a8889f39c0772ba2d198e131c",
     ),
+    ("47280150174", "1"): (
+        "d1748295bb57c4be4422ac7bc5b608b0f2293f35",
+        "b1fde07973b07a360de1a2a43f55eb41018219edb7611f07bbd54f875ab210ef",
+    ),
 }
 FAILURES = frozenset({
     "lesson_pair_not_authorized", "lesson_pair_fixture_unsafe",
@@ -54,6 +58,18 @@ class SeedFailure(RuntimeError):
     def __init__(self, stage: str):
         super().__init__("lesson_pair_seed_failed")
         self.stage = stage if stage in SEED_STAGES else "unknown"
+
+
+class CleanupFailure(RuntimeError):
+    def __init__(self, stage: str, sqlstate: str | None):
+        super().__init__("lesson_pair_cleanup_failed")
+        self.stage = stage if stage in {
+            "target", "owner", "finn_trade_review_lessons", "finn_trade_reviews",
+            "bot_configs", "strategies", "setups", "watchlists", "user", "commit",
+        } else "unknown"
+        self.sqlstate_class = (sqlstate[:2] if isinstance(sqlstate, str)
+                               and re.fullmatch(r"[0-9A-Z]{5}", sqlstate)
+                               and sqlstate[:2] in {"23", "40", "42", "55"} else "other")
 
 
 def _fixture_release_sha(namespace: str, current_release_sha: str, *, action: str) -> str:
@@ -275,11 +291,13 @@ def _target(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
 
 def _cleanup(namespace: str, release_sha: str, bound: int) -> None:
     conn = fixture._connection()
+    stage = "target"
     try:
         target = _target(namespace, release_sha, bound, conn=conn)
         if not target["safe_to_cleanup"]:
             raise RuntimeError("lesson_pair_fixture_unsafe")
         with conn.cursor() as cur:
+            stage = "owner"
             cur.execute("""SELECT id FROM users WHERE id=%s AND is_active=FALSE
                            AND ai_preferences->>'qa_namespace'=%s FOR UPDATE""",
                         (target["child"], namespace))
@@ -287,14 +305,18 @@ def _cleanup(namespace: str, release_sha: str, bound: int) -> None:
                 raise RuntimeError("lesson_pair_fixture_unsafe")
             for table in ("finn_trade_review_lessons", "finn_trade_reviews",
                           "bot_configs", "strategies", "setups", "watchlists"):
+                stage = table
                 cur.execute(f"DELETE FROM {table} WHERE user_id=%s", (target["child"],))
+            stage = "user"
             cur.execute("DELETE FROM users WHERE id=%s AND is_active=FALSE", (target["child"],))
             if cur.rowcount != 1:
                 raise RuntimeError("lesson_pair_cleanup_failed")
+        stage = "commit"
         conn.commit()
-    except Exception:
+    except Exception as error:
         conn.rollback()
-        raise RuntimeError("lesson_pair_cleanup_failed") from None
+        raise CleanupFailure(stage, getattr(error, "sqlstate", None) or
+                             getattr(error, "pgcode", None)) from None
     finally:
         conn.close()
 
@@ -473,6 +495,42 @@ def run(namespace: str, release_sha: str) -> dict:
             "live_calls": len(live_calls), "fixture_executions": 0, "fixture_confirmations": 0}
 
 
+def _audit_lesson_read_reasons(child: int) -> list[str]:
+    """Owner-bound, read-only projection of the two retained run trace reasons."""
+    allowed = {"trade_review_disabled", "tool_timeout", "tool_internal_error",
+               "tool_feature_disabled", "tool_readonly_violation",
+               "tool_run_invalid_state", "tool_run_not_owned"}
+    conn = fixture._connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT c.state_json FROM finn_v2_runs r
+                           JOIN finn_v2_runtime_contracts c
+                             ON c.run_id=r.id AND c.user_id=r.user_id
+                           WHERE r.user_id=%s AND c.user_id=%s
+                             AND r.client_context_json->>'surface'='qa_confirmed_lesson_pairs'
+                           ORDER BY r.created_at,r.id LIMIT 3""", (child, child))
+            rows = cur.fetchall()
+        if len(rows) != 2:
+            return ["run_count_mismatch"]
+        reasons = []
+        for (state,) in rows:
+            exchange = ((state or {}).get("responses_exchange") or
+                        (state or {}).get("responses_progress") or {})
+            trace = exchange.get("tool_trace") or []
+            personal = next((item for item in reversed(trace) if isinstance(item, dict)
+                             and item.get("name") == "get_personal_asset_outlook"), None)
+            results = ((personal or {}).get("result") or {}).get("results") or []
+            lesson = next((item for item in results if isinstance(item, dict)
+                           and item.get("scope") == "read_confirmed_lessons"), None)
+            reason = lesson.get("reason") if lesson else None
+            reasons.append(reason if isinstance(reason, str) and reason in allowed
+                           else "missing_or_other")
+        return reasons
+    finally:
+        conn.rollback()
+        conn.close()
+
+
 def audit_fixture(namespace: str, release_sha: str) -> dict:
     bound = _authorized(namespace, release_sha, action="audit")
     fixture_sha = _fixture_release_sha(namespace, release_sha, action="audit")
@@ -495,13 +553,20 @@ def audit_fixture(namespace: str, release_sha: str) -> dict:
         conn.close()
     target = _target(namespace, fixture_sha, bound)
     state = "QUARANTINED_INACTIVE" if target["safe_to_cleanup"] else "RETAINED_UNVERIFIED"
-    return {"fixture_state": state, **{key: target[key] for key in (
+    result = {"fixture_state": state, **{key: target[key] for key in (
         "safe_to_cleanup", "terminal_turns", "trade_rows_present", "run_count",
     )}}
+    if target["safe_to_cleanup"]:
+        result["lesson_read_reasons"] = _audit_lesson_read_reasons(target["child"])
+    return result
 
 
 def cleanup_fixture(namespace: str, release_sha: str) -> dict:
     bound = _authorized(namespace, release_sha, action="cleanup")
     fixture_sha = _fixture_release_sha(namespace, release_sha, action="cleanup")
-    _cleanup(namespace, fixture_sha, bound)
+    try:
+        _cleanup(namespace, fixture_sha, bound)
+    except CleanupFailure as error:
+        return {"result": "FAIL", "fixture_state": "CLEANUP_UNVERIFIED",
+                "cleanup_stage": error.stage, "sqlstate_class": error.sqlstate_class}
     return {"result": "PASS", "fixture_state": "cleaned"}

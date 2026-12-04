@@ -4684,7 +4684,9 @@ def main() -> int:
                     if args.profile == "confirmed_lesson_pair_fixture_audit"
                     else cleanup_fixture(args.run_label, args.release_sha)
                 )
-                report["outcome"] = "passed"
+                report["outcome"] = (
+                    "failed" if report[args.profile].get("result") == "FAIL" else "passed"
+                )
                 report["qa_status"] = "COMPLETED"
             elif args.profile == "portfolio_paper_fx_schema":
                 if args.manifest_id != "none" or args.manifest_bundle_path:
