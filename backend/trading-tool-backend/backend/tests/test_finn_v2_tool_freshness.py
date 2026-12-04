@@ -119,21 +119,24 @@ def test_daily_score_report_uses_report_day_not_rolling_midnight_age():
         assert service.freshness_for(tool, today - timedelta(days=1)) == "stale"
 
 
-def test_technical_snapshot_uses_score_source_freshness_for_closed_crypto_candle():
+def test_technical_snapshot_does_not_reuse_old_live_crypto_rsi_advice():
     observed = datetime.now(timezone.utc) - timedelta(hours=12)
     adapter = TechnicalToolAdapter(None)
 
     async def readings(_user_id, *, symbol):
         assert symbol == "ETH"
         return [SimpleNamespace(indicator="RSI", value=31.91, score=40,
-                                advies=None, uitleg=None, timestamp=observed,
+                                advies="Koop", uitleg="Oude uitleg", timestamp=observed,
                                 source_observed_at=observed)]
 
     adapter.service.get_day_indicators = readings
     result = asyncio.run(adapter.execute(user_id=1, asset="ETH"))
-    assert result["freshness_status"] == "fresh"
-    assert result["data"].items[0].score == 40
-    assert result["data"].items[0].source_status == "fresh"
+    assert result["freshness_status"] == "stale"
+    assert result["data"].items[0].value == 31.91
+    assert result["data"].items[0].score is None
+    assert result["data"].items[0].source_status == "stale"
+    assert result["data"].items[0].advice is None
+    assert result["data"].items[0].explanation is None
 
 
 def test_macro_snapshot_uses_score_2_source_window_for_dxy():

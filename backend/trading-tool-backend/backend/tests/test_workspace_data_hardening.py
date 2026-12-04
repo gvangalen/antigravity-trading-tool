@@ -140,13 +140,14 @@ def test_day_macro_hides_legacy_owner_wide_score_until_asset_rebuild():
 
 
 def test_day_indicator_matches_equivalent_utc_source_moments():
+    observed = datetime.now(timezone.utc).isoformat()
     raw = [{"name": "RSI", "value": 31.91, "score": None,
-            "source_observed_at": "2026-10-07T23:55:00+00:00"}]
+            "source_observed_at": observed}]
     daily = {
         "technical": {"score": 40, "source_status": "fresh"},
         "indicator_evidence": {"technical": {"rsi": {
             "value": 31.91, "score": 40, "weight": 1,
-            "source_observed_at": "2026-10-07T23:55:00Z",
+            "source_observed_at": observed.replace("+00:00", "Z"),
             "rule_origin": "system_template",
         }}},
     }
@@ -256,10 +257,11 @@ def test_period_rows_are_aggregated_and_expose_their_sample_size():
 
 
 def test_indicator_rows_expose_source_period_freshness_and_score_contribution():
+    recent = datetime.now(timezone.utc).isoformat()
     rows = _enrich_indicator_rows(
         [
-            {"name": "rsi", "value": 54.0, "score": 50.0, "timestamp": "2026-07-21T08:00:00+00:00", "source_observed_at": "2026-07-21T08:00:00+00:00"},
-            {"name": "ma_200", "value": 0.9, "score": 70.0, "timestamp": "2026-07-21T08:00:00+00:00", "source_observed_at": "2026-07-21T08:00:00+00:00"},
+            {"name": "rsi", "value": 54.0, "score": 50.0, "timestamp": recent, "source_observed_at": recent},
+            {"name": "ma_200", "value": 0.9, "score": 70.0, "timestamp": recent, "source_observed_at": recent},
             {"name": "missing", "value": None, "score": 10.0, "timestamp": None},
         ],
         period="day",
@@ -278,6 +280,25 @@ def test_indicator_rows_expose_source_period_freshness_and_score_contribution():
     }
     assert rows[2]["data_status"] == "insufficient_data"
     assert rows[2]["score_contribution"]["weighted_points"] is None
+
+
+def test_expired_crypto_rsi_is_visible_as_dated_value_without_current_score():
+    expired = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
+    recent = datetime.now(timezone.utc).isoformat()
+    rows = _enrich_indicator_rows([
+        {"name": "rsi", "value": 17.96, "score": 40.0,
+         "source_observed_at": expired},
+        {"name": "ma_200", "value": 0.9, "score": 70.0,
+         "source_observed_at": recent},
+    ], period="day", threshold=36 * 60 * 60,
+        source="technical_indicators", symbol="BTC")
+
+    assert rows[0]["value"] == 17.96
+    assert rows[0]["freshness"]["stale"] is True
+    assert rows[0]["score"] is None
+    assert rows[0]["score_unavailable_reason"] == "stale_source"
+    assert rows[0]["score_contribution"]["status"] == "insufficient_data"
+    assert rows[1]["score_contribution"]["weight"] == 1.0
 
 
 def test_indicator_source_moment_is_distinct_from_receipt_time():

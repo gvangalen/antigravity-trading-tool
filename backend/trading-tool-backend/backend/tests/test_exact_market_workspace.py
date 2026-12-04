@@ -36,6 +36,21 @@ def test_valid_individual_macro_score_survives_pending_group_without_exposing_st
     assert "gold_price" not in evidence["macro"]
 
 
+def test_exact_pair_workspace_marks_old_rsi_as_dated_and_excludes_its_score():
+    old = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
+    category = module.WorkspaceDataService._category_payload(
+        [{"name": "rsi", "value": 17.96, "score": 40.0,
+          "source_observed_at": old}],
+        "day", module.STALE_AFTER_SECONDS["day"],
+        "technical_indicators", symbol="BTC",
+    )
+    row = category["rows"][0]
+    assert row["value"] == 17.96
+    assert row["freshness"]["stale"] is True
+    assert row["score"] is None
+    assert row["score_unavailable_reason"] == "stale_source"
+
+
 def test_24_hour_row_uses_selected_pairs_latest_quote_while_recalculation_is_pending():
     observed = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=2)
     row = {"name": "change_24h", "value": 14.5, "score": 50,

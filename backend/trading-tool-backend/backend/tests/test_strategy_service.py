@@ -173,6 +173,8 @@ def test_multiple_strategies_can_share_a_setup_when_names_differ(monkeypatch):
         return None
 
     monkeypatch.setattr("backend.services.onboarding_service.mark_step_completed", _mark_step_completed)
+    monkeypatch.setattr("backend.services.setup_service.SetupService._notify_coach_feed",
+                        lambda *_args, **_kwargs: None)
 
     async def run():
         service = StrategyService(_Session())

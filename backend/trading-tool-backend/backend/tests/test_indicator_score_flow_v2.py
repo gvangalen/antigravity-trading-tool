@@ -299,7 +299,7 @@ def test_absolute_market_price_and_volume_need_asset_history():
 
 def test_snapshot_is_invalid_after_rule_or_source_changes():
     now = datetime.now(timezone.utc)
-    observed = now - timedelta(hours=1)
+    observed = now - timedelta(minutes=5)
     saved = {"rsi": {"value": 48, "source_observed_at": observed.isoformat(),
                      "rule_origin": "system_template"}}
     readings = [("rsi", 48, observed)]

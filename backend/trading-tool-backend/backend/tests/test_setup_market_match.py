@@ -595,7 +595,7 @@ def test_asset_match_is_owner_scoped_and_requires_fresh_sources():
 
 def test_positive_match_uses_saved_evidence_for_each_selected_source():
     now = datetime.now(timezone.utc)
-    observed = now - timedelta(hours=1)
+    observed = now - timedelta(minutes=5)
     readings = {"market": ("price", 76000), "macro": ("dxy", 100), "technical": ("rsi", 55)}
     evidence = {
         category: {name: {"value": value, "source_observed_at": observed.isoformat(),

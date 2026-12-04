@@ -14,6 +14,8 @@ from backend.infrastructure.models import (
 )
 from backend.services.trading_market_service import TradingMarket
 from backend.services.pair_indicator_config_service import effective_pair_configs
+from backend.schemas.market_provider_schema import AssetRecord
+from backend.services.technical_data_service import TechnicalDataService
 from backend.utils.scoring_utils import normalize_indicator_name, score_exact_market_measurement
 
 PAIR_MATERIALIZATION_LOCK_NAMESPACE = 271025
@@ -75,7 +77,27 @@ class ExactMarketIndicatorService:
                 normalize_indicator_name(config.indicator))
         return by_owner
 
-    async def _source_values(self, market: TradingMarket) -> tuple[dict, dict, datetime | None, datetime | None]:
+    async def _live_rsi_reading(self, market: TradingMarket) -> dict:
+        if (str(market.provider or "").lower() != "binance"
+                or str(market.venue or "").upper() != "BINANCE"
+                or str(market.provider_symbol or "").upper()
+                    != f"{market.asset_symbol}{market.quote_currency}".upper()):
+            raise ValueError("exact_market_rsi_source_invalid")
+        asset = AssetRecord(
+            symbol=market.asset_symbol,
+            display_name=market.asset_symbol,
+            asset_class="crypto",
+            provider=market.provider,
+            primary_provider=market.provider,
+            fallback_provider=None,
+            provider_symbol=market.provider_symbol,
+            exchange=market.venue,
+            quote_currency=market.quote_currency,
+        )
+        return await TechnicalDataService(self.session)._rsi_from_live_market_candles(asset)
+
+    async def _source_values(self, market: TradingMarket, *, include_live_rsi: bool = False,
+                             live_rsi_reading: dict | None = None) -> tuple[dict, dict, datetime | None, datetime | dict | None]:
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         latest = (await self.session.execute(select(MarketData).where(
             MarketData.market_id == market.id,
@@ -102,11 +124,23 @@ class ExactMarketIndicatorService:
         candles = [by_day[day] for day in sorted(by_day)]
         technical_values = calculate_exact_market_technical(candles)
         technical_moment = candles[-1]["observed_at"] if candles else None
+        if include_live_rsi:
+            # Completed candles still supply the other technical indicators.
+            # RSI on a 24/7 pair follows the venue's current open day and uses
+            # the last trade's timestamp, never a new receipt timestamp.
+            technical_values.pop("rsi", None)
+            if live_rsi_reading is not None:
+                technical_values["rsi"] = live_rsi_reading["value"]
+                technical_moment = {"_default": technical_moment,
+                                    "rsi": live_rsi_reading["observed_at"]}
         return market_values, technical_values, latest.source_observed_at, technical_moment
 
     async def _upsert_reading(self, model, *, market: TradingMarket, user_id: int,
                               name: str, value: float, observed_at: datetime,
                               scored: dict) -> None:
+        # PostgreSQL columns are naive UTC. Compare and persist in that form
+        # even when the venue supplies a timezone-aware trade timestamp.
+        observed_at = observed_at.astimezone(timezone.utc).replace(tzinfo=None) if observed_at.tzinfo else observed_at
         column = model.name if model is MarketDataIndicator else model.indicator
         existing = (await self.session.execute(select(model).where(
             model.user_id == user_id, model.market_id == market.id,
@@ -139,7 +173,8 @@ class ExactMarketIndicatorService:
         ))
 
     async def materialize(self, market: TradingMarket, owner_ids: set[int] | None = None,
-                          *, only_owner: bool = False) -> dict:
+                          *, only_owner: bool = False,
+                          live_rsi_reading: dict | None = None) -> dict:
         # Shared refresh and owner repair may run on different Celery queues.
         # Serialize pair writes before reading sources or looking for existing
         # indicator rows, including the first insert for a new owner.
@@ -155,7 +190,10 @@ class ExactMarketIndicatorService:
         if not owners:
             await self.session.commit()
             return {"market_id": market.id, "owners": [], "written": 0}
-        market_values, technical_values, market_at, technical_at = await self._source_values(market)
+        include_live_rsi = any("rsi" in categories["technical"] for categories in owners.values())
+        market_values, technical_values, market_at, technical_at = await self._source_values(
+            market, include_live_rsi=include_live_rsi,
+            live_rsi_reading=live_rsi_reading)
         written = 0
         for user_id, categories in owners.items():
             for category, values, observed_at, model in (
@@ -168,6 +206,9 @@ class ExactMarketIndicatorService:
                     raw = values.get(name)
                     if raw is None:
                         continue
+                    source_at = observed_at.get(name, observed_at.get("_default")) if isinstance(observed_at, dict) else observed_at
+                    if source_at is None:
+                        continue
                     value = float(raw)
                     if not isfinite(value):
                         continue
@@ -176,7 +217,7 @@ class ExactMarketIndicatorService:
                         user_id, market.asset_symbol, market.id)
                     await self._upsert_reading(
                         model, market=market, user_id=user_id, name=name,
-                        value=value, observed_at=observed_at, scored=scored)
+                        value=value, observed_at=source_at, scored=scored)
                     written += 1
         await self.session.commit()
         return {"market_id": market.id, "owners": sorted(owners), "written": written}
