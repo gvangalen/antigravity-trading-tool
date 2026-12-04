@@ -72,6 +72,13 @@ def test_exact_old_fixture_identity_is_separate_from_current_release(monkeypatch
     assert probe._authorized(namespace, current_sha, action="audit") == 99
 
 
+def test_second_exact_recovery_binding_rejects_other_namespace():
+    with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
+        probe._fixture_release_sha("qa-47280150174-1-d1748295-aaaaaaaa", SHA, action="audit")
+    with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
+        probe._fixture_release_sha("qa-47280150175-1-d1748295-aaaaaaaa", SHA, action="audit")
+
+
 def test_workflow_gates_and_persists_all_lesson_pair_flags():
     workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
     choices = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["qa_profile"]
@@ -163,6 +170,71 @@ def test_turn_diagnostic_distinguishes_missing_read_from_missing_answer():
     assert diagnostic["lesson_read_count"] == "none"
     assert diagnostic["lesson_in_answer"] is False
     assert diagnostic["terminal_status"] == "unavailable"
+
+
+def test_cleanup_failure_projects_only_fixed_stage_and_sqlstate_class():
+    error = probe.CleanupFailure("finn_trade_reviews", "23503")
+    assert error.stage == "finn_trade_reviews"
+    assert error.sqlstate_class == "23"
+    unsafe = probe.CleanupFailure("private_table", "secret")
+    assert unsafe.stage == "unknown"
+    assert unsafe.sqlstate_class == "other"
+
+
+def test_retained_lesson_audit_projects_only_allowlisted_reasons(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+
+    class Cursor:
+        def execute(self, query, params):
+            assert params == (99, 99)
+            assert "c.user_id=r.user_id" in query
+
+        def fetchall(self):
+            def state(reason):
+                return {"responses_exchange": {"tool_trace": [{
+                    "name": "get_personal_asset_outlook", "result": {"results": [{
+                        "scope": "read_confirmed_lessons", "reason": reason,
+                        "data": {"private": probe.LESSON},
+                    }]},
+                }]}}
+            return [(state("tool_timeout"),), (state("private_db_error"),)]
+
+    class Connection:
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(fixture, "_connection", Connection)
+    assert probe._audit_lesson_read_reasons(99) == ["tool_timeout", "missing_or_other"]
+
+
+def test_cleanup_profile_returns_failed_category_without_raw_exception(monkeypatch):
+    monkeypatch.setattr(probe, "_authorized", lambda *args, **kwargs: 99)
+    monkeypatch.setattr(probe, "_fixture_release_sha", lambda *args, **kwargs: SHA)
+    def fail(*args):
+        raise probe.CleanupFailure("user", "23503")
+    monkeypatch.setattr(probe, "_cleanup", fail)
+    assert probe.cleanup_fixture(NAMESPACE, SHA) == {
+        "result": "FAIL", "fixture_state": "CLEANUP_UNVERIFIED",
+        "cleanup_stage": "user", "sqlstate_class": "23",
+    }
+
+
+@pytest.mark.parametrize("stage", ["target", "commit"])
+def test_cleanup_failure_never_claims_verified_quarantine(monkeypatch, stage):
+    monkeypatch.setattr(probe, "_authorized", lambda *args, **kwargs: 99)
+    monkeypatch.setattr(probe, "_fixture_release_sha", lambda *args, **kwargs: SHA)
+    def fail(*args):
+        raise probe.CleanupFailure(stage, None)
+    monkeypatch.setattr(probe, "_cleanup", fail)
+    result = probe.cleanup_fixture(NAMESPACE, SHA)
+    assert result["result"] == "FAIL"
+    assert result["fixture_state"] == "CLEANUP_UNVERIFIED"
+    assert result["cleanup_stage"] == stage
 
 
 def test_seed_failure_reports_only_fixed_stage_and_rolls_back(monkeypatch):
