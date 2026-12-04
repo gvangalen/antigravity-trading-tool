@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections import Counter
 
 from backend.scripts import probe_protected_plan_review_journey as plan
 from backend.scripts import probe_protected_plan_review_recovery as recovery
@@ -17,6 +18,15 @@ RUN_LABEL = "qa-plan-review-1510-20261204"
 NAMESPACE_PREFIX = f"qa-{SOURCE_RUN_ID}-1-{ORIGIN_SHA[:8]}-"
 SAFE_ERRORS = frozenset({"plan_feed_1510_audit_not_authorized",
                          "plan_feed_1510_audit_failed"})
+ANSWER_KINDS = frozenset({
+    "free_text", "grounded_plan_review", "selected_plan_unavailable",
+    "factual_source", "provider_unavailable",
+})
+VERIFIER_ACTIONS = frozenset({
+    "deliver", "repair_once", "downgrade_to_fact",
+    "downgrade_to_clarification", "downgrade_to_unavailable", "reject",
+})
+READ_STATUSES = recovery.READ_STATUSES | {"executing"}
 
 
 def _authorized(run_label: str, current_sha: str) -> int:
@@ -120,6 +130,88 @@ def _direct_selected_run(conn, child: int, setup: tuple | None,
     return {"checks": checks, "bound": all(checks.values())}
 
 
+def _read_scope_summary(trace: object) -> dict:
+    if not isinstance(trace, list):
+        return {"categories": [], "result_count": 0, "truncated": False}
+    counts: Counter[tuple[str, str]] = Counter()
+    seen = 0
+    truncated = len(trace) > 32
+    for call in trace[:32]:
+        result = call.get("result") if isinstance(call, dict) else None
+        results = result.get("results") if isinstance(result, dict) else None
+        if not isinstance(results, list):
+            continue
+        for item in results:
+            if seen == 32:
+                truncated = True
+                break
+            seen += 1
+            scope = item.get("scope") if isinstance(item, dict) else None
+            status = item.get("status") if isinstance(item, dict) else None
+            counts[(scope if isinstance(scope, str)
+                    and scope in recovery.DIAGNOSTIC_READ_TOOLS else "other",
+                    status if isinstance(status, str)
+                    and status in READ_STATUSES else "other")] += 1
+    categories = [
+        {"scope": scope, "status": status, "count": min(count, 4)}
+        for (scope, status), count in sorted(counts.items())[:12]
+    ]
+    return {"categories": categories, "result_count": min(seen, 32),
+            "truncated": truncated or len(counts) > 12}
+
+
+def _terminal_cause(conn, child: int, run_id: str, error_code: object,
+                    status: str) -> dict:
+    queries = (
+        ("policy", "SELECT decision_json FROM finn_v2_policy_decisions "
+         "WHERE user_id=%s AND run_id=%s ORDER BY created_at DESC LIMIT 4"),
+        ("verifier", "SELECT action,passed,reason_codes_json FROM finn_v2_verifier_results "
+         "WHERE user_id=%s AND run_id=%s ORDER BY created_at DESC LIMIT 4"),
+        ("orchestrator", "SELECT unavailable_codes_json FROM finn_v2_orchestrator_results "
+         "WHERE user_id=%s AND run_id=%s ORDER BY created_at DESC LIMIT 4"),
+        ("reasoning", "SELECT result_json FROM finn_v2_reasoning_results "
+         "WHERE user_id=%s AND run_id=%s ORDER BY created_at DESC LIMIT 4"),
+    )
+    rows_by_phase = {}
+    for phase, query in queries:
+        with conn.cursor() as cur:
+            cur.execute(query, (child, run_id))
+            rows_by_phase[phase] = cur.fetchall()
+    verifier_rows = rows_by_phase["verifier"]
+    actions = {row[0] for row in verifier_rows
+               if isinstance(row[0], str) and row[0] in VERIFIER_ACTIONS}
+    action = (next(iter(actions)) if len(actions) == 1 and
+              all(row[0] in actions for row in verifier_rows
+                  if isinstance(row[0], str)) and
+              all(isinstance(row[0], str) for row in verifier_rows) else
+              "multiple_or_missing")
+    code = error_code if isinstance(error_code, str) else None
+    reason_class = "none" if not code else "other"
+    if code:
+        def codes_from(row: tuple, key: str | None = None) -> list:
+            value = row[0]
+            if key is not None:
+                value = value.get(key) if isinstance(value, dict) else None
+            return value if isinstance(value, list) else []
+
+        phase_codes = (
+            ("policy", lambda row: codes_from(row, "blocking_codes")),
+            ("verifier", lambda row: row[2]),
+            ("orchestrator", lambda row: codes_from(row)),
+            ("reasoning", lambda row: codes_from(row, "uncertainty_codes")),
+        )
+        for phase, extract in phase_codes:
+            if any(code in codes for row in rows_by_phase[phase]
+                   if isinstance((codes := extract(row)), list)):
+                reason_class = phase
+                break
+        if reason_class == "other" and code == f"terminal_{status}":
+            reason_class = "terminal_fallback"
+    return {"reason_class": reason_class, "verifier_action": action,
+            "verifier_rows": min(len(verifier_rows), 4),
+            "verifier_rows_truncated": len(verifier_rows) > 3}
+
+
 def audit_fixture(run_label: str, current_sha: str) -> dict:
     bound = _authorized(run_label, current_sha)
     conn = fixture._connection()
@@ -186,6 +278,14 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
                 exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
                 trace = exchange.get("tool_trace") if isinstance(exchange, dict) else None
                 plan_calls = _plan_call_checks(trace, setups[0][0], setups[0][1])
+                answer_kind = (exchange.get("answer_kind")
+                               if isinstance(exchange, dict) else None)
+                cause = _terminal_cause(conn, child, run[0], run[2], run[1])
+                read_scopes = _read_scope_summary(trace)
+            else:
+                answer_kind = None
+                cause = None
+                read_scopes = None
             response = run[3] if direct_bound and isinstance(run[3], dict) else {}
             content = response.get("content") if isinstance(response.get("content"), str) else ""
             answer_checks = plan._answer_checks(content, "USDT") if content else None
@@ -200,6 +300,11 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
                     "current_status_first", "setup", "pair", "practical_check",
                     "other_pair_absent", "no_fabricated_buy")} if answer_checks else None,
                 "plan_calls": plan_calls,
+                "answer_kind": (answer_kind if isinstance(answer_kind, str)
+                                and answer_kind in ANSWER_KINDS else
+                                "other" if answer_kind else "missing") if direct_bound else None,
+                "terminal_cause": cause,
+                "read_scopes": read_scopes,
                 "trace_withheld": plan_calls is None,
             })
         return {

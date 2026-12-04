@@ -36,12 +36,15 @@ def test_exact_label_and_read_only_flags(monkeypatch):
 
 class Cursor:
     def __init__(self, *, owner_ok=True, candidates=None, bad_card=False,
-                 multiple_owner_runs=False, second_wrong_card=False):
+                 multiple_owner_runs=False, second_wrong_card=False,
+                 terminal_code=None, answer_kind="free_text"):
         self.owner_ok = owner_ok
         self.candidates = [NAMESPACE] if candidates is None else candidates
         self.bad_card = bad_card
         self.multiple_owner_runs = multiple_owner_runs
         self.second_wrong_card = second_wrong_card
+        self.terminal_code = terminal_code
+        self.answer_kind = answer_kind
         self.statements = []
         self.rows = []
 
@@ -66,9 +69,10 @@ class Cursor:
         elif sql.startswith("SELECT s.id,s.name,s.market_id FROM setups"):
             self.rows = [(11, plan.NAMES["USDT"], 22)]
         elif sql.startswith("SELECT r.id,r.status,r.error_code"):
-            self.rows = [(33, "completed", None,
+            self.rows = [(33, "completed", self.terminal_code,
                           {"content": "private answer"},
-                          {"responses_exchange": {"tool_trace": [
+                          {"responses_exchange": {"answer_kind": self.answer_kind,
+                                                  "tool_trace": [
                               {"name": "get_active_plan_and_strategy", "result": {
                                   "results": [{"scope": "read_active_setup",
                                                "status": "completed",
@@ -92,6 +96,15 @@ class Cursor:
                                              "market_id": 22})]
         elif sql.startswith("SELECT COUNT(*) FROM finn_v2_proposals"):
             self.rows = [(0,)]
+        elif sql.startswith("SELECT decision_json FROM finn_v2_policy_decisions"):
+            self.rows = [({"blocking_codes": []},)]
+        elif sql.startswith("SELECT action,passed,reason_codes_json FROM finn_v2_verifier_results"):
+            self.rows = [("downgrade_to_unavailable", False,
+                          [self.terminal_code] if self.terminal_code else [])]
+        elif sql.startswith("SELECT unavailable_codes_json FROM finn_v2_orchestrator_results"):
+            self.rows = [([],)]
+        elif sql.startswith("SELECT result_json FROM finn_v2_reasoning_results"):
+            self.rows = [({"uncertainty_codes": []},)]
         else:
             raise AssertionError(sql)
 
@@ -288,4 +301,46 @@ def test_second_run_with_wrong_selected_card_does_not_borrow_first_trace(monkeyp
     assert result["direct_runs"][1]["direct_selected_plan_bound"] is False
     assert result["direct_runs"][1]["plan_calls"] is None
     assert result["direct_runs"][1]["answer_checks"] is None
+    assert result["direct_runs"][1]["terminal_cause"] is None
+    assert result["direct_runs"][1]["read_scopes"] is None
+    assert sum(sql.startswith("SELECT action,passed,reason_codes_json")
+               for sql in conn.cur.statements) == 1
     assert result["safe_to_cleanup"] is False
+
+
+def test_direct_run_projects_fixed_cause_kind_and_read_categories(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn(terminal_code="private_verifier_reason", answer_kind="free_text")
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "child": 44, "marker_bound": True, "setup_shape_ok": True,
+        "bot": 55, "owner_scope_ok": False, "financial_rows_present": False,
+        "inactive_portfolio_empty": True, "run_count": 1,
+        "turns": [], "feed_diagnostics": [],
+    })
+    result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    run = result["direct_runs"][0]
+    assert run["answer_kind"] == "free_text"
+    assert run["terminal_cause"] == {
+        "reason_class": "verifier", "verifier_action": "downgrade_to_unavailable",
+        "verifier_rows": 1, "verifier_rows_truncated": False,
+    }
+    assert run["read_scopes"] == {
+        "categories": [{"scope": "read_active_setup", "status": "completed", "count": 1}],
+        "result_count": 1, "truncated": False,
+    }
+    assert "private_verifier_reason" not in str(result)
+
+
+def test_read_scope_projection_is_bounded_and_unknowns_are_redacted():
+    trace = [{"result": {"results": [
+        {"scope": "private_scope", "status": "private_status"}
+        for _ in range(40)
+    ]}}]
+    summary = audit._read_scope_summary(trace)
+    assert summary == {"categories": [{"scope": "other", "status": "other", "count": 4}],
+                       "result_count": 32, "truncated": True}
+    assert "private" not in str(summary)
+    assert audit._read_scope_summary([{"result": {"results": [
+        {"scope": {"private": True}, "status": ["private"]}
+    ]}}])["categories"] == [{"scope": "other", "status": "other", "count": 1}]
