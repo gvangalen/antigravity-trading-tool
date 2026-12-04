@@ -74,7 +74,7 @@ def _seed_pairs(namespace: str, release_sha: str, bound: int, child: int) -> dic
                 cursor.execute("""INSERT INTO setups
                     (user_id,name,symbol,market_id,timeframe,setup_type,dca_frequency,
                      min_benchmark_score,max_benchmark_score,created_at,last_validated)
-                    VALUES (%s,%s,'BTC',%s,'1D','dca','weekly',30,70,NOW(),NOW())
+                    VALUES (%s,%s,'BTC',%s,'1D','dca','daily',30,70,NOW(),NOW())
                     RETURNING id""", (child, NAMES[quote], markets[quote]))
                 setups[quote] = int(cursor.fetchone()[0])
         connection.commit()
