@@ -73,7 +73,8 @@ class CleanupFailure(RuntimeError):
         super().__init__("lesson_pair_cleanup_failed")
         self.stage = stage if stage in {
             "target", "owner", "finn_trade_review_lessons", "finn_trade_reviews",
-            "bot_configs", "strategies", "setups", "watchlists", "user", "commit",
+            "bot_configs", "strategies", "setups", "watchlists",
+            "finn_coach_feed_items", "daily_scores", "user", "commit",
         } else "unknown"
         self.sqlstate_class = (sqlstate[:2] if isinstance(sqlstate, str)
                                and re.fullmatch(r"[0-9A-Z]{5}", sqlstate)
@@ -311,7 +312,8 @@ def _cleanup(namespace: str, release_sha: str, bound: int) -> None:
                         (target["child"], namespace))
             if cur.fetchone() != (target["child"],):
                 raise RuntimeError("lesson_pair_fixture_unsafe")
-            for table in ("finn_trade_review_lessons", "finn_trade_reviews",
+            for table in ("finn_coach_feed_items", "daily_scores",
+                          "finn_trade_review_lessons", "finn_trade_reviews",
                           "bot_configs", "strategies", "setups", "watchlists"):
                 stage = table
                 cur.execute(f"DELETE FROM {table} WHERE user_id=%s", (target["child"],))
