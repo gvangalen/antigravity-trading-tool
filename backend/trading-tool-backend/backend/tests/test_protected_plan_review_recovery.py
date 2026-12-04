@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -159,6 +160,8 @@ class _Cursor:
                     {"scope": "read_profile", "status": "unavailable"},
                 ]},
             }]}})]
+        elif sql.startswith("SELECT d.status,d.lease_expires_at"):
+            self.rows = []
         elif sql.startswith("SELECT COUNT(*) FROM"):
             self.rows = [(0,)]
         elif sql.startswith("SELECT cash_eur,position_qty,invested_eur"):
@@ -193,24 +196,153 @@ class _Connection:
         self.closed = True
 
 
+class _ExactCursor(_Cursor):
+    def __init__(self, *, variant=None):
+        super().__init__()
+        self.variant = variant
+        self.finished = datetime.now(timezone.utc) - timedelta(hours=2)
+
+    def execute(self, query, params=()):
+        super().execute(query, params)
+        sql = " ".join(query.split())
+        if sql.startswith("SELECT id,event_key,event_type,subject_type"):
+            self.rows = [
+                ("card-u", "plan-review:2", "plan_review", "setup", "2", "BTC",
+                 "handled", {"setup_id": 2, "market_id": 12,
+                             "trading_pair": "BTC/USDT", "status": "measured_move",
+                             "plan_status": "insufficient_data", "source_status": "missing_scores"}),
+                ("next-u", "strategy-next-step:2", "strategy_next_step", "setup",
+                 "2", "BTC", "unread", {"setup_id": 2, "market_id": 12,
+                                        "trading_pair": "BTC/USDT",
+                                        "setup_name": plan.NAMES["USDT"]}),
+                ("next-e", "strategy-next-step:3", "strategy_next_step", "setup",
+                 "3", "BTC", "unread", {"setup_id": 3, "market_id": 13,
+                                        "trading_pair": "BTC/EUR",
+                                        "setup_name": plan.NAMES["EUR"]}),
+                ("match-eth", "plan-match:1", "plan_match", "setup", "1", "ETH",
+                 "resolved", {"setup_id": 1, "status": "matches",
+                              "match_status": "matches"}),
+            ]
+            if self.variant == "wrong_feed_key":
+                row = self.rows[1]
+                self.rows[1] = (row[0], "other:key", *row[2:])
+            elif self.variant == "extra_feed":
+                self.rows.append(("extra", "plan-review:3", "plan_review", "setup",
+                                  "3", "BTC", "unread", {"setup_id": 3}))
+            elif self.variant == "wrong_feed_pair":
+                self.rows[2][7]["trading_pair"] = "BTC/USDT"
+        elif sql.startswith("SELECT id,status,error_code,response_json"):
+            finished = (datetime.now(timezone.utc) - timedelta(minutes=5)
+                        if self.variant == "recent_run" else self.finished)
+            self.rows = [("run-u", "completed", None,
+                          {"content": "Voor BTC/USDT kan ik je plan nu niet beoordelen."},
+                          {"surface": "qa_coach_feed", "feed_item_id": "card-u"},
+                          "trace-u", finished)]
+        elif sql.startswith("SELECT run_id,tool_name,status,selector_json"):
+            started = self.finished - timedelta(minutes=1)
+            ended = self.finished - timedelta(seconds=30)
+            rows = []
+            for (name, status, success), count in recovery.EXACT_READ_RESULTS.items():
+                for _ in range(count):
+                    selector = {key: {
+                        "asset": "BTC", "quote_currency": "USDT", "setup_id": 2,
+                    }[key] for key in recovery.EXACT_READ_SELECTORS[name]}
+                    rows.append(("run-u", name, status, selector, success,
+                                 "trace-u", None, started,
+                                 None if status == "executing" else ended))
+            if self.variant == "action_call":
+                row = rows[0]
+                rows[0] = (row[0], "confirm_order", *row[2:])
+            elif self.variant == "wrong_selector":
+                row = rows[0]
+                rows[0] = (*row[:3], {**row[3], "quote_currency": "EUR"}, *row[4:])
+            elif self.variant == "missing_selector":
+                row = rows[0]
+                rows[0] = (*row[:3], {}, *row[4:])
+            elif self.variant == "wrong_owner_selector":
+                row = rows[0]
+                rows[0] = (*row[:3], {**row[3], "user_id": 999}, *row[4:])
+            elif self.variant == "wrong_trace":
+                row = rows[0]
+                rows[0] = (*row[:5], "other-trace", *row[6:])
+            elif self.variant == "operation_lineage":
+                row = rows[0]
+                rows[0] = (*row[:6], "operation-private", *row[7:])
+            elif self.variant == "extra_tool":
+                rows.append(rows[0])
+            elif self.variant == "unfinished_late":
+                index = next(i for i, row in enumerate(rows)
+                             if row[1] == "read_review_history")
+                row = rows[index]
+                rows[index] = (*row[:7], self.finished + timedelta(seconds=1), row[8])
+            elif self.variant == "unfinished_ended":
+                index = next(i for i, row in enumerate(rows)
+                             if row[1] == "read_review_history")
+                row = rows[index]
+                rows[index] = (*row[:8], ended)
+            self.rows = rows
+        elif sql.startswith("SELECT d.status,d.lease_expires_at"):
+            self.rows = ([("running", datetime.now(timezone.utc) + timedelta(minutes=5))]
+                         if self.variant == "active_dispatch" else [])
+        elif sql.startswith("SELECT COUNT(*) FROM bot_orders") and self.variant == "financial_row":
+            self.rows = [(1,)]
+
+
+def test_exact_retained_shape_is_guarded_cleanup_candidate(monkeypatch):
+    _authorize(monkeypatch)
+    cursor = _ExactCursor()
+    conn = _Connection(cursor)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
+    assert result["fixture_state"] == "QUARANTINED_INACTIVE"
+    assert result["safe_to_cleanup"] is True
+    assert result["card_shape_ok"] is True
+    assert result["exact_tool_shape_ok"] is True
+    assert result["stale_read_quiescent"] is True
+    assert result["dispatch_quiescent"] is True
+    assert result["run_count"] == 1
+    assert result["tool_call_count"] == 27
+    assert result["turns"][0]["status"] == "completed"
+    assert result["turns"][0]["answer_checks"]["current_status_first"] is True
+    assert conn.rolled_back and not conn.committed
+
+
+@pytest.mark.parametrize("variant", [
+    "wrong_feed_key", "extra_feed", "wrong_feed_pair", "action_call",
+    "wrong_selector", "missing_selector", "wrong_owner_selector",
+    "wrong_trace", "operation_lineage", "extra_tool", "unfinished_late",
+    "unfinished_ended", "recent_run", "active_dispatch", "financial_row",
+])
+def test_exact_retained_shape_fails_closed_on_any_drift(monkeypatch, variant):
+    _authorize(monkeypatch)
+    cursor = _ExactCursor(variant=variant)
+    conn = _Connection(cursor)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
+    assert result["fixture_state"] == "RETAINED_UNVERIFIED"
+    assert result["safe_to_cleanup"] is False
+    assert conn.rolled_back and not conn.committed
+
+
 def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
     _authorize(monkeypatch)
     cursor = _Cursor()
     conn = _Connection(cursor)
     monkeypatch.setattr(fixture, "_connection", lambda: conn)
     result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
-    assert result["fixture_state"] == "QUARANTINED_INACTIVE"
-    assert result["safe_to_cleanup"] is True
+    assert result["fixture_state"] == "RETAINED_UNVERIFIED"
+    assert result["safe_to_cleanup"] is False
     assert result["run_count"] == 1
-    assert result["card_shape_ok"] is True
+    assert result["card_shape_ok"] is False
+    assert result["legacy_card_shape_ok"] is True
     assert result["financial_rows_present"] is False
     assert result["turns"][0]["selected_card_bound"] is True
-    assert result["turns"][0]["plan_read_pair_bound"] is True
+    assert result["turns"][0]["plan_read_pair_bound"] is False
     assert result["tool_call_binding_ok"] is True
-    assert result["plan_read_verified"] is True
+    assert result["plan_read_verified"] is False
     assert result["turns"][0]["status"] == "failed"
     assert result["turns"][0]["opening_diagnostic"]["status_line"] == "none"
-    assert result["card_mismatch_fields"] == []
+    assert result["legacy_card_mismatch_fields"] == []
     assert result["feed_row_count"] == 1
     assert result["feed_diagnostics"][0]["selected_by_run"] is True
     assert result["feed_diagnostics"][0]["subject_relation"] == "usdt"
@@ -238,16 +370,17 @@ def test_audit_diagnoses_mismatches_without_selector_values(monkeypatch):
     result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
     assert result["fixture_state"] == "RETAINED_UNVERIFIED"
     assert result["safe_to_cleanup"] is False
-    assert result["card_mismatch_fields"] == ["evidence_pair"]
+    assert result["legacy_card_mismatch_fields"] == ["evidence_pair"]
     assert result["unexpected_tool_call_present"] is True
     assert result["tool_call_count"] == 3
     assert result["tool_diagnostics_truncated"] is False
     assert [item["name"] for item in result["tool_diagnostics"]] == [
-        "read_active_setup", "get_active_plan_and_strategy",
-        "get_active_plan_and_strategy"]
+        "get_active_plan_and_strategy", "get_active_plan_and_strategy",
+        "read_active_setup"]
     assert result["tool_diagnostics"][0]["allowed_by_cleanup"] is False
-    assert result["tool_diagnostics"][1]["selector"]["quote_currency"] == "mismatch"
-    assert result["tool_diagnostics"][2]["selector"]["_selected_feed_setup_id"] == "missing"
+    assert result["tool_diagnostics"][0]["selector"]["quote_currency"] == "mismatch"
+    assert result["tool_diagnostics"][1]["selector"]["_selected_feed_setup_id"] == "missing"
+    assert result["tool_diagnostics"][2]["allowed_by_cleanup"] is True
     assert "run-u" not in str(result) and "card-u" not in str(result)
     assert "BTC/EUR" not in str(result) and TEST_NAMESPACE not in str(result)
     assert conn.rolled_back and not conn.committed
@@ -292,12 +425,12 @@ def test_audit_lists_all_observed_read_calls_up_to_bounded_limit(monkeypatch):
     ("De huidige score is niet verifieerbaar.", True, False),
     ("Ik heb naar BTC/USDT gekeken.", False, False),
 ])
-def test_opening_diagnostic_does_not_change_acceptance(opening, old, alternative):
+def test_opening_diagnostic_and_bounded_acceptance(opening, old, alternative):
     result = recovery._opening_diagnostic(opening)
     assert result["old_lexicon_first_line"] is old
     assert result["alternative_status_first_line"] is alternative
     assert result["status_line"] == ("first" if old or alternative else "none")
-    assert plan._answer_checks(opening, "USDT")["current_status_first"] is old
+    assert plan._answer_checks(opening, "USDT")["current_status_first"] is old or alternative
 
 
 @pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card",

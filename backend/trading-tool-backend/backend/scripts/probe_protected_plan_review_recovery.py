@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 from backend.scripts import probe_protected_plan_review_journey as plan
 from backend.scripts import probe_protected_score2_stale_paper as fixture
@@ -59,6 +61,32 @@ DIAGNOSTIC_EVENT_TYPES = frozenset({
 DIAGNOSTIC_SUBJECT_TYPES = frozenset({
     "setup", "strategy", "bot", "asset", "portfolio", "report", "trade",
 })
+EXACT_READ_RESULTS = Counter({
+    ("read_active_setup", "completed", True): 3,
+    ("read_asset_scores", "completed", True): 3,
+    ("read_bot_status", "failed", False): 3,
+    ("read_confirmed_lessons", "failed", False): 1,
+    ("read_latest_report", "failed", False): 1,
+    ("read_linked_bot", "failed", False): 1,
+    ("read_linked_strategy", "failed", False): 3,
+    ("read_market_snapshot", "completed", True): 1,
+    ("read_portfolio", "completed", True): 6,
+    ("read_profile", "completed", True): 2,
+    ("read_review_history", "executing", None): 3,
+})
+EXACT_READ_SELECTORS = {
+    "read_active_setup": ("quote_currency", "setup_id"),
+    "read_asset_scores": ("asset", "quote_currency"),
+    "read_bot_status": ("quote_currency", "setup_id"),
+    "read_confirmed_lessons": ("asset",),
+    "read_latest_report": ("asset", "quote_currency"),
+    "read_linked_bot": ("quote_currency", "setup_id"),
+    "read_linked_strategy": ("quote_currency", "setup_id"),
+    "read_market_snapshot": ("asset", "quote_currency"),
+    "read_portfolio": (),
+    "read_profile": (),
+    "read_review_history": ("asset", "quote_currency"),
+}
 READ_SCOPES = frozenset({
     "read_active_setup", "read_linked_strategy", "read_profile", "read_portfolio",
     "read_confirmed_lessons", "read_market_snapshot", "read_decision_history",
@@ -98,14 +126,14 @@ def _turn_projection(row: tuple, cards: dict[str, tuple], calls: list[tuple],
     if not isinstance(content, str):
         content = None
     scoped_calls = [call for call in calls if call[0] == run_id]
-    plan_reads = [call for call in scoped_calls if call[1] == "get_active_plan_and_strategy"]
+    plan_reads = [call for call in scoped_calls if call[1] == "read_active_setup"]
     pair_bound = bool(card and plan_reads and all(
         isinstance(call[3], dict)
         and call[2] == "completed" and call[4] is True
         and str(call[3].get("setup_id")) == str(setup_id)
-        and str(call[3].get("_selected_feed_setup_id")) == str(setup_id)
-        and call[3].get("asset") == "BTC"
         and call[3].get("quote_currency") == quote
+        and ("_selected_feed_setup_id" not in call[3]
+             or str(call[3]["_selected_feed_setup_id"]) == str(setup_id))
         for call in plan_reads
     ))
     state = contracts.get(run_id) or {}
@@ -131,7 +159,8 @@ def _turn_projection(row: tuple, cards: dict[str, tuple], calls: list[tuple],
         "response_present": isinstance(response, dict),
         "content_present": bool(content),
         "plan_read_pair_bound": pair_bound,
-        "tool_reads": sorted({call[1] for call in scoped_calls if call[1] in READ_TOOLS}),
+        "tool_reads": sorted({call[1] for call in scoped_calls
+                              if call[1] in EXACT_READ_SELECTORS}),
         "read_scopes": [{"scope": scope, "status": read_status} for scope, read_status in
                         sorted({(item["scope"], item["status"]) for item in read_scopes})[:12]],
         "tool_statuses": sorted({call[2] if call[2] in TOOL_STATUSES else "other"
@@ -176,7 +205,7 @@ def _tool_diagnostic(call: tuple, run_ids: set[str], child: int,
     run_id, name, status, selector, success = call
     return {
         "name": name if name in DIAGNOSTIC_READ_TOOLS else "other_or_action",
-        "allowed_by_cleanup": name in READ_TOOLS,
+        "allowed_by_cleanup": name in EXACT_READ_SELECTORS,
         "run_bound": run_id in run_ids,
         "status": status if status in TOOL_STATUSES else "other",
         "success": "true" if success is True else "false" if success is False else "unknown",
@@ -230,6 +259,103 @@ def _feed_diagnostic(row: tuple, btc: dict, eth_setup: int | None,
         "evidence_setup_matches_subject": isinstance(evidence, dict)
             and str(evidence.get("setup_id")) == str(subject_id),
     }
+
+
+def _exact_feed_shape(feeds: list[tuple], btc: dict, eth_setup: int | None,
+                      selected_item_id: str) -> bool:
+    if len(feeds) != 4 or set(btc) != {"USDT", "EUR"} or eth_setup is None:
+        return False
+    expected = {
+        ("plan_review", "USDT"): (btc["USDT"][0], "plan-review", "handled"),
+        ("strategy_next_step", "USDT"): (
+            btc["USDT"][0], "strategy-next-step", "unread"),
+        ("strategy_next_step", "EUR"): (
+            btc["EUR"][0], "strategy-next-step", "unread"),
+        ("plan_match", "ETH"): (eth_setup, "plan-match", "resolved"),
+    }
+    found = set()
+    item_ids = set()
+    for item_id, key, kind, subject_type, subject_id, symbol, status, evidence in feeds:
+        if not isinstance(evidence, dict) or subject_type != "setup":
+            return False
+        quote = next((name for name in ("USDT", "EUR")
+                      if str(subject_id) == str(btc[name][0])), None)
+        if quote is None and str(subject_id) == str(eth_setup):
+            quote = "ETH"
+        identity = (kind, quote)
+        if identity not in expected or identity in found or str(item_id) in item_ids:
+            return False
+        setup_id, prefix, required_status = expected[identity]
+        if (str(subject_id) != str(setup_id) or key != f"{prefix}:{setup_id}"
+                or status != required_status or evidence.get("setup_id") != setup_id
+                or symbol != ("ETH" if quote == "ETH" else "BTC")):
+            return False
+        if quote == "ETH":
+            if (evidence.get("status") != "matches"
+                    or evidence.get("match_status") != "matches"
+                    or evidence.get("trading_pair") not in (None, "")):
+                return False
+        elif (evidence.get("trading_pair") != f"BTC/{quote}"
+              or evidence.get("market_id") != btc[quote][3]):
+            return False
+        elif kind == "plan_review" and (
+                evidence.get("status") != "measured_move"
+                or evidence.get("plan_status") != "insufficient_data"
+                or evidence.get("source_status") != "missing_scores"):
+            return False
+        elif kind == "strategy_next_step" and evidence.get("setup_name") != plan.NAMES[quote]:
+            return False
+        if (str(item_id) == selected_item_id) != (identity == ("plan_review", "USDT")):
+            return False
+        found.add(identity)
+        item_ids.add(str(item_id))
+    return found == set(expected)
+
+
+def _aware(moment: object) -> bool:
+    return isinstance(moment, datetime) and moment.tzinfo is not None
+
+
+def _exact_tool_shape(calls: list[tuple], run: tuple | None, child: int,
+                      setup_id: int | None, market_id: int | None,
+                      dispatches: list[tuple]) -> tuple[bool, bool, bool]:
+    if (run is None or len(run) != 7 or len(calls) != 27
+            or Counter((call[1], call[2], call[4]) for call in calls)
+            != EXACT_READ_RESULTS):
+        return False, False, False
+    run_id, status, error_code, response, _context, trace_id, finished_at = run
+    quiescent = (len(dispatches) <= 1 and all(
+        row[0] == "completed" and row[1] is None for row in dispatches))
+    if (status != "completed" or error_code is not None
+            or not isinstance(response, dict) or not trace_id
+            or not _aware(finished_at) or not quiescent):
+        return False, False, quiescent
+    now = datetime.now(timezone.utc)
+    # Three historical read-only calls never recorded completion; require a
+    # terminal, aged run with no live dispatch before treating them as stale.
+    stale = now - finished_at >= timedelta(hours=1)
+    expected = {
+        "asset": "BTC", "symbol": "BTC", "quote_currency": "USDT",
+        "pair": "BTC/USDT", "trading_pair": "BTC/USDT",
+        "setup_id": setup_id, "_selected_feed_setup_id": setup_id,
+        "market_id": market_id, "user_id": child,
+    }
+    for call in calls:
+        if len(call) != 9:
+            return False, False, quiescent
+        call_run, name, call_status, selector, _success, call_trace, operation_id, started, ended = call
+        if (call_run != run_id or call_trace != trace_id or operation_id is not None
+                or not isinstance(selector, dict) or not _aware(started)
+                or started > finished_at
+                or any(key in selector and str(selector[key]) != str(value)
+                       for key, value in expected.items())
+                or any(key not in selector for key in EXACT_READ_SELECTORS[name])):
+            return False, False, quiescent
+        if call_status == "executing":
+            stale = stale and name == "read_review_history" and ended is None
+        elif not _aware(ended) or ended < started or ended > finished_at:
+            return False, False, quiescent
+    return stale, stale, quiescent
 
 
 def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
@@ -326,34 +452,44 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         card_ok = card_ok and {quote for quote, _ in cards.values()} == {"USDT"}
         if {quote for quote, _ in cards.values()} != {"USDT"}:
             card_mismatches.add("selected_pair")
-        cur.execute("""SELECT id,status,error_code,response_json,client_context_json
+        cur.execute("""SELECT id,status,error_code,response_json,client_context_json,trace_id,completed_at
                        FROM finn_v2_runs WHERE user_id=%s ORDER BY created_at,id""", (child,))
         runs = cur.fetchall()
+        selected_item_id = str((runs[0][4] or {}).get("feed_item_id") or "") if len(runs) == 1 else ""
+        exact_card_ok = setup_ok and _exact_feed_shape(feeds, btc, eth_setup,
+                                                        selected_item_id)
         selected_card_ids = {str((row[4] or {}).get("feed_item_id") or "") for row in runs}
         feed_diagnostics = [_feed_diagnostic(row, btc if setup_ok else {},
                                              eth_setup, selected_card_ids)
                             for row in sorted(feeds, key=lambda row:
                                               str(row[0]) not in selected_card_ids)[:16]]
-        cur.execute("""SELECT run_id,tool_name,status,selector_json,success
+        cur.execute("""SELECT run_id,tool_name,status,selector_json,success,
+                              trace_id,operation_id,started_at,completed_at
                        FROM finn_v2_tool_calls WHERE user_id=%s""", (child,))
         calls = cur.fetchall()
-        unexpected_tool_call = any(call[1] not in READ_TOOLS for call in calls)
+        unexpected_tool_call = any(call[1] not in EXACT_READ_SELECTORS for call in calls)
         run_ids = {row[0] for row in runs}
         expected_setup = btc["USDT"][0] if setup_ok else None
         expected_market = btc["USDT"][3] if setup_ok else None
         diagnostic_calls = sorted(calls, key=lambda call: (
-            call[1] in READ_TOOLS,
-            _tool_call_bound(call, run_ids, child, expected_setup, expected_market),
+            call[1] in EXACT_READ_SELECTORS,
+            _tool_call_bound(call[:5], run_ids, child, expected_setup, expected_market),
         ))
-        tool_diagnostics = [_tool_diagnostic(call, run_ids, child,
+        tool_diagnostics = [_tool_diagnostic(call[:5], run_ids, child,
                                             expected_setup, expected_market)
                             for call in diagnostic_calls[:64]]
         tool_call_binding_ok = all(_tool_call_bound(
-            call, run_ids, child, expected_setup, expected_market) for call in calls)
+            call[:5], run_ids, child, expected_setup, expected_market) for call in calls)
+        cur.execute("""SELECT d.status,d.lease_expires_at FROM finn_v2_run_dispatches d
+                       JOIN finn_v2_runs r ON r.id=d.run_id WHERE r.user_id=%s""", (child,))
+        dispatches = cur.fetchall()
+        exact_tool_ok, stale_read_quiescent, dispatch_quiescent = _exact_tool_shape(
+            calls, runs[0] if len(runs) == 1 else None, child,
+            expected_setup, expected_market, dispatches)
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
                        WHERE user_id=%s""", (child,))
         contracts = {run_id: state for run_id, state in cur.fetchall()}
-        turns = [_turn_projection(row, cards, calls, contracts) for row in runs[:3]]
+        turns = [_turn_projection(row[:5], cards, calls, contracts) for row in runs[:3]]
         plan_read_verified = bool(turns) and any(
             turn["plan_read_pair_bound"] for turn in turns
         )
@@ -371,16 +507,20 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         portfolio_ok = (len(portfolios) == 1 and float(portfolios[0][0] or 0) == 100
                         and float(portfolios[0][1] or 0) == 0
                         and float(portfolios[0][2] or 0) == 0)
-        safe = (marker_ok and setup_ok and strategy_ok and bot_ok and card_ok
-                and run_scope_ok and not unexpected_tool_call
-                and tool_call_binding_ok and plan_read_verified
+        safe = (marker_ok and setup_ok and strategy_ok and bot_ok and exact_card_ok
+                and run_scope_ok and not unexpected_tool_call and exact_tool_ok
+                and stale_read_quiescent and dispatch_quiescent
                 and not any(financial.values()) and portfolio_ok)
         return {"fixture_state": "QUARANTINED_INACTIVE" if safe else "RETAINED_UNVERIFIED",
                 "safe_to_cleanup": safe, "child": child,
                 "bot": bots[0][0] if bot_ok else None,
                 "marker_bound": marker_ok, "setup_shape_ok": setup_ok,
-                "card_shape_ok": card_ok, "owner_scope_ok": run_scope_ok,
-                "card_mismatch_fields": sorted(card_mismatches),
+                "card_shape_ok": exact_card_ok, "owner_scope_ok": run_scope_ok,
+                "legacy_card_shape_ok": card_ok,
+                "legacy_card_mismatch_fields": sorted(card_mismatches),
+                "exact_tool_shape_ok": exact_tool_ok,
+                "stale_read_quiescent": stale_read_quiescent,
+                "dispatch_quiescent": dispatch_quiescent,
                 "feed_row_count": min(len(feeds), 17),
                 "feed_diagnostics_truncated": len(feeds) > 16,
                 "feed_diagnostics": feed_diagnostics,
