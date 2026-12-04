@@ -181,6 +181,75 @@ def test_cleanup_failure_projects_only_fixed_stage_and_sqlstate_class():
     assert unsafe.sqlstate_class == "other"
 
 
+def test_cleanup_removes_exact_owner_side_rows_before_user(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+    statements = []
+
+    class Cursor:
+        rowcount = 1
+        def execute(self, query, params):
+            statements.append((" ".join(query.split()), params))
+        def fetchone(self):
+            return (99,)
+
+    class Connection:
+        def cursor(self):
+            return contextmanager(lambda: (yield Cursor()))()
+        def commit(self):
+            statements.append(("COMMIT", ()))
+        def rollback(self):
+            statements.append(("ROLLBACK", ()))
+        def close(self):
+            pass
+
+    monkeypatch.setattr(fixture, "_connection", Connection)
+    monkeypatch.setattr(probe, "_target", lambda *args, **kwargs:
+                        {"safe_to_cleanup": True, "child": 99})
+    probe._cleanup(NAMESPACE, SHA, 42)
+    deletes = [query for query, params in statements if query.startswith("DELETE FROM")]
+    assert deletes[:2] == ["DELETE FROM finn_coach_feed_items WHERE user_id=%s",
+                           "DELETE FROM daily_scores WHERE user_id=%s"]
+    assert deletes[-1] == "DELETE FROM users WHERE id=%s AND is_active=FALSE"
+    assert all(params == (99,) for query, params in statements if query.startswith("DELETE FROM"))
+    assert statements[-1][0] == "COMMIT"
+
+
+@pytest.mark.parametrize("table", ["finn_coach_feed_items", "daily_scores"])
+def test_cleanup_side_table_failure_is_classified_and_rolled_back(monkeypatch, table):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+    calls = []
+
+    class DbError(Exception):
+        sqlstate = "23503"
+
+    class Cursor:
+        def execute(self, query, params):
+            if query.startswith(f"DELETE FROM {table} "):
+                raise DbError()
+        def fetchone(self):
+            return (99,)
+        rowcount = 1
+
+    class Connection:
+        def cursor(self):
+            return contextmanager(lambda: (yield Cursor()))()
+        def commit(self):
+            calls.append("commit")
+        def rollback(self):
+            calls.append("rollback")
+        def close(self):
+            pass
+
+    monkeypatch.setattr(fixture, "_connection", Connection)
+    monkeypatch.setattr(probe, "_target", lambda *args, **kwargs:
+                        {"safe_to_cleanup": True, "child": 99})
+    with pytest.raises(probe.CleanupFailure) as result:
+        probe._cleanup(NAMESPACE, SHA, 42)
+    assert result.value.stage == table
+    assert result.value.sqlstate_class == "23"
+    assert calls == ["rollback"]
+
+
 def test_retained_lesson_audit_projects_only_allowlisted_reasons(monkeypatch):
     from backend.scripts import probe_protected_score2_stale_paper as fixture
 
