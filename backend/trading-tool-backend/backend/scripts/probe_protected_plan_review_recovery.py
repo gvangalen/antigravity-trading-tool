@@ -358,7 +358,8 @@ def _exact_tool_shape(calls: list[tuple], run: tuple | None, child: int,
     return stale, stale, quiescent
 
 
-def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
+def _target(conn, namespace: str, bound: int, *, lock: bool,
+            origin_sha: str = ORIGIN_SHA) -> dict:
     with conn.cursor() as cur:
         cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s", (bound,))
         owner = cur.fetchone()
@@ -384,7 +385,7 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
             and (prefs or {}).get("qa_namespace") == namespace
             and (prefs or {}).get("qa_plan_feed_child") == plan.MARKER
             and (prefs or {}).get("qa_bound_owner") == bound
-            and (prefs or {}).get("qa_release_sha") == ORIGIN_SHA
+            and (prefs or {}).get("qa_release_sha") == origin_sha
         )
         if not marker_ok:
             return {"fixture_state": "RETAINED_UNVERIFIED", "safe_to_cleanup": False,
