@@ -79,6 +79,7 @@ def _turn_projection(row: tuple, cards: dict[str, tuple], calls: list[tuple],
     plan_reads = [call for call in scoped_calls if call[1] == "get_active_plan_and_strategy"]
     pair_bound = bool(card and any(
         isinstance(call[3], dict)
+        and call[2] == "completed" and call[4] is True
         and str(call[3].get("setup_id")) == str(setup_id)
         and str(call[3].get("_selected_feed_setup_id")) == str(setup_id)
         and call[3].get("asset") == "BTC"
@@ -199,10 +200,24 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                        FROM finn_v2_tool_calls WHERE user_id=%s""", (child,))
         calls = cur.fetchall()
         unexpected_tool_call = any(call[1] not in READ_TOOLS for call in calls)
+        run_ids = {row[0] for row in runs}
+        tool_call_binding_ok = all(
+            call[0] in run_ids and call[1] in READ_TOOLS
+            and call[2] == "completed" and call[4] is True
+            and isinstance(call[3], dict)
+            and call[3].get("asset", "BTC") == "BTC"
+            and call[3].get("quote_currency", "USDT") == "USDT"
+            and str(call[3].get("setup_id", btc.get("USDT", (None,))[0]))
+                == str(btc.get("USDT", (None,))[0])
+            for call in calls
+        )
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
                        WHERE user_id=%s""", (child,))
         contracts = {run_id: state for run_id, state in cur.fetchall()}
         turns = [_turn_projection(row, cards, calls, contracts) for row in runs[:3]]
+        plan_read_verified = bool(turns) and any(
+            turn["plan_read_pair_bound"] for turn in turns
+        )
         run_scope_ok = (len(runs) <= 1
                         and all((row[4] or {}).get("surface") == "qa_coach_feed"
                                 and str((row[4] or {}).get("feed_item_id") or "") in cards
@@ -219,6 +234,7 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                         and float(portfolios[0][2] or 0) == 0)
         safe = (marker_ok and setup_ok and strategy_ok and bot_ok and card_ok
                 and run_scope_ok and not unexpected_tool_call
+                and tool_call_binding_ok and plan_read_verified
                 and not any(financial.values()) and portfolio_ok)
         return {"fixture_state": "QUARANTINED_INACTIVE" if safe else "RETAINED_UNVERIFIED",
                 "safe_to_cleanup": safe, "child": child,
@@ -228,6 +244,8 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                 "terminal_turns": all(row[1] in TERMINAL_STATUSES for row in runs),
                 "run_count": min(len(runs), 4), "turns": turns,
                 "unexpected_tool_call_present": unexpected_tool_call,
+                "tool_call_binding_ok": tool_call_binding_ok,
+                "plan_read_verified": plan_read_verified,
                 "financial_rows_present": any(financial.values()),
                 "inactive_portfolio_empty": portfolio_ok}
 

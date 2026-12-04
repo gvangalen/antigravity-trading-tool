@@ -49,11 +49,19 @@ def test_recovery_authorization_is_exact_and_execution_free(monkeypatch):
 
 class _Cursor:
     def __init__(self, *, bad_card=False, bad_marker=False, extra_card=False,
-                 unexpected_tool=False):
+                 unexpected_tool=False, wrong_pair=False, missing_selector=False,
+                 wrong_setup=False, failed_tool=False, null_success=False,
+                 orphan_tool=False):
         self.bad_card = bad_card
         self.bad_marker = bad_marker
         self.extra_card = extra_card
         self.unexpected_tool = unexpected_tool
+        self.wrong_pair = wrong_pair
+        self.missing_selector = missing_selector
+        self.wrong_setup = wrong_setup
+        self.failed_tool = failed_tool
+        self.null_success = null_success
+        self.orphan_tool = orphan_tool
         self.rows = []
         self.rowcount = 0
         self.statements = []
@@ -104,9 +112,14 @@ class _Cursor:
             self.rows = [("run-u", "failed", "orchestrator_failed", None,
                           {"surface": "qa_coach_feed", "feed_item_id": "card-u"})]
         elif sql.startswith("SELECT run_id,tool_name,status,selector_json"):
-            self.rows = [("run-u", "get_active_plan_and_strategy", "completed",
-                          {"setup_id": 2, "_selected_feed_setup_id": 2,
-                           "asset": "BTC", "quote_currency": "USDT"}, True)]
+            selector = None if self.missing_selector else {
+                "setup_id": 3 if self.wrong_setup else 2,
+                "_selected_feed_setup_id": 3 if self.wrong_setup else 2, "asset": "BTC",
+                "quote_currency": "EUR" if self.wrong_pair else "USDT"}
+            self.rows = [("orphan-run" if self.orphan_tool else "run-u",
+                          "get_active_plan_and_strategy",
+                          "failed" if self.failed_tool else "completed", selector,
+                          None if self.null_success else True)]
             if self.unexpected_tool:
                 self.rows.append(("run-u", "confirm_order", "failed", {}, False))
         elif sql.startswith("SELECT run_id,state_json FROM finn_v2_runtime_contracts"):
@@ -164,6 +177,8 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
     assert result["financial_rows_present"] is False
     assert result["turns"][0]["selected_card_bound"] is True
     assert result["turns"][0]["plan_read_pair_bound"] is True
+    assert result["tool_call_binding_ok"] is True
+    assert result["plan_read_verified"] is True
     assert result["turns"][0]["status"] == "failed"
     assert result["turns"][0]["read_scopes"] == [
         {"scope": "read_active_setup", "status": "completed"},
@@ -179,7 +194,9 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
 
 
 @pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card",
-                                     "unexpected_tool"])
+                                     "unexpected_tool", "wrong_pair", "missing_selector",
+                                     "wrong_setup", "failed_tool", "null_success",
+                                     "orphan_tool"])
 def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
     _authorize(monkeypatch)
     cursor = _Cursor(**{variant: True})
@@ -191,6 +208,9 @@ def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
     if variant == "unexpected_tool":
         assert result["unexpected_tool_call_present"] is True
         assert "confirm_order" not in str(result)
+    if variant in {"wrong_pair", "missing_selector", "wrong_setup", "failed_tool", "null_success",
+                   "orphan_tool"}:
+        assert result["plan_read_verified"] is False
     if variant == "bad_marker":
         assert not any("FROM finn_v2_runs" in sql for sql, _ in cursor.statements)
 
