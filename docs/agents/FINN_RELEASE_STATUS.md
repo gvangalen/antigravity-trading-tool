@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
-Phase: `LOCAL_VALIDATED_PR_PENDING`. De feedklik uit PR #1520 staat op de publieke
+Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. De feedklik uit PR #1520 staat op de publieke
 release `dd4f751c9845a68e1176e92b55974012fdccb6df` en is door
 onafhankelijke browser-QA geaccepteerd: een ongelezen rapportkaart opent het
 bewerkbare FINN-gesprek, een tweede kaart opent het rapport, en beide blijven
@@ -32,9 +32,17 @@ strategietests groen; 127 frontend-commandtests,
 frontend-typecheck, i18n-lint en build groen. Een lokale
 read-only providerproef op 4 december leverde BTC/USDT-RSI 14,76 en
 BTC/EUR-RSI 16,88 met een bronleeftijd van minder dan een seconde.
-Onafhankelijke Security- en Architecture-herreviews vonden na de
-assetbrede-RSI-correctie geen blocker. PR-CI, deploy en onafhankelijk live
-QA-verdict voor deze RSI-reparatie ontbreken nog.
+Onafhankelijke Security-, Architecture- en QA-codeherreviews vonden na de
+assetbrede-RSI-correctie geen blocker. [PR #1522](https://github.com/gvangalen/antigravity-trading-tool/pull/1522)
+is gemerged als `a55c01491fc9c53a29a2cc0fa19c8b98ce157701`.
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47416803942)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47417931112)
+hadden elk vijf groene jobs. [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47419007803)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna HTTP 200 en exact deze merge-SHA.
+Deze status-only wijziging maakt nog één nieuwe SHA; Build verifieert de
+laatste main-CI, Auto Deploy en publieke SHA-pariteit vóór de onafhankelijke
+live QA. Het live RSI-verdict ontbreekt nog.
 
 ## Feedactie en gecontroleerde crypto-RSI (4 december 2026)
 
