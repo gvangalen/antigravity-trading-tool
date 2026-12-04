@@ -132,6 +132,39 @@ def test_seeded_setup_satisfies_production_legacy_dca_fields():
     assert "'dca','daily',0,100,NOW(),NOW()" in setup_insert
 
 
+def test_turn_diagnostic_is_fixed_and_contains_no_private_values():
+    raw = {
+        "status": "completed", "text": f"private {probe.LESSON} token-123",
+        "proposal": False, "execute_allowed": False, "personal_tool_seen": True,
+        "personal_scope": {"asset": "BTC", "pair": "BTC/USDT", "market_scope": "exact",
+                           "private": "token-123"},
+        "lesson_rows": [{"status": "completed", "data": {"lessons": [
+            {"review_id": 987, "confirmed_lesson": {"lesson_text": probe.LESSON}}
+        ]}}],
+    }
+    diagnostic = probe._turn_diagnostic(raw, "BTC/USDT")
+    assert diagnostic == {
+        "terminal_status": "completed", "personal_tool_seen": True,
+        "exact_pair_scope": True, "lesson_read_status": "completed",
+        "lesson_read_count": "one", "lesson_count": "one",
+        "lesson_in_answer": True, "eur_absence_in_answer": False,
+        "proposal_present": False, "execute_allowed": False,
+    }
+    assert "token-123" not in repr(diagnostic)
+    assert probe.LESSON not in repr(diagnostic)
+
+
+def test_turn_diagnostic_distinguishes_missing_read_from_missing_answer():
+    missing = {"status": "unavailable", "text": "", "lesson_rows": [],
+               "personal_scope": None}
+    diagnostic = probe._turn_diagnostic(missing, "BTC/EUR")
+    assert diagnostic["personal_tool_seen"] is False
+    assert diagnostic["lesson_read_status"] == "missing_or_other"
+    assert diagnostic["lesson_read_count"] == "none"
+    assert diagnostic["lesson_in_answer"] is False
+    assert diagnostic["terminal_status"] == "unavailable"
+
+
 def test_seed_failure_reports_only_fixed_stage_and_rolls_back(monkeypatch):
     from backend.scripts import probe_protected_score2_stale_paper as fixture
     from backend.utils import auth_utils
