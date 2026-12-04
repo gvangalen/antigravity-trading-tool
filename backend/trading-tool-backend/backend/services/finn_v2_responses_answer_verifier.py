@@ -26,6 +26,7 @@ from backend.services.finn_v2_responses_loop import (
     limited_evaluation_format,
     plan_review_next_step_from_evidence,
 )
+from backend.services.finn_v2_selected_plan_review_answer import render_selected_plan_review_answer
 from backend.services.finn_v2_semantic_verifier_service import FinnV2SemanticVerifierService
 from backend.services.finn_v2_lifecycle_budget import remaining_lifecycle_seconds
 from backend.services.finn_v2_request_preprocessor_service import FinnV2RequestPreprocessorService
@@ -3133,6 +3134,27 @@ class FinnResponsesAnswerVerifier:
             for item in (payload.get("results") or [])
             if isinstance(item, dict)
         )
+        if result.answer_kind == "selected_plan_review":
+            # The front door built this answer from the selected owner's feed
+            # reread. Verify its exact setup tool evidence and render it again;
+            # unrelated unavailable supplemental reads cannot invent facts.
+            read_only_trace = all(
+                isinstance(call, dict)
+                and str(call.get("name") or "").startswith("get_")
+                and call.get("operation_id") is None
+                for call in result.tool_trace
+            )
+            expected = (render_selected_plan_review_answer(
+                result.tool_trace, result.selected_plan_review_attestation, locale,
+            ) if read_only_trace else None)
+            if expected is not None and result.text == expected:
+                return FinnResponsesVerifiedAnswer(
+                    "completed", expected, "selected_plan_review_verified", evidence,
+                )
+            return FinnResponsesVerifiedAnswer(
+                "unavailable", "Ik kan deze planmelding nu niet verifiëren.",
+                "selected_plan_review_unavailable", evidence,
+            )
         if result.answer_kind == "selected_analysis_target_conflict":
             marker = result.tool_trace[0] if len(result.tool_trace) == 1 else {}
             claim = marker.get("result") if isinstance(marker, dict) else None
