@@ -913,9 +913,9 @@ def test_selected_plan_discussion_leads_with_reread_setup_status_only_for_exact_
         **result.__dict__, "tool_trace": ({"name": "get_active_plan_and_strategy",
             "result": {"results": [*result.tool_trace[0]["result"]["results"],
                 {"scope": "read_portfolio", "status": "completed", "data": {"bots": [
-                    {"setup_id": 17, "symbol": "BTC", "is_live": False,
+                    {"bot_id": 71, "setup_id": 17, "symbol": "BTC", "is_live": False,
                      "portfolio_initialized": True, "position_qty": 0.02},
-                    {"setup_id": 18, "symbol": "BTC", "is_live": False,
+                    {"bot_id": 72, "setup_id": 18, "symbol": "BTC", "is_live": False,
                      "portfolio_initialized": True, "position_qty": 9},
                 ]}},
             ]}},),
@@ -923,6 +923,19 @@ def test_selected_plan_discussion_leads_with_reread_setup_status_only_for_exact_
     position_answer = _complete_selected_plan_status(with_position, feed, "nl")
     assert "0.02 BTC open" in position_answer.text
     assert "9 BTC" not in position_answer.text
+    conflicting_position = FinnResponsesResult(**{
+        **result.__dict__, "tool_trace": (*with_position.tool_trace, {
+            "name": "get_active_plan_and_strategy", "result": {"results": [
+                *result.tool_trace[0]["result"]["results"],
+                {"scope": "read_portfolio", "status": "completed", "data": {"bots": [
+                    {"bot_id": 71, "setup_id": 17, "symbol": "BTC", "is_live": False,
+                     "portfolio_initialized": True, "position_qty": 0},
+                ]}},
+            ]},
+        }),
+    })
+    assert "positie" not in _complete_selected_plan_status(
+        conflicting_position, feed, "nl").text
 
 
 def test_stock_plan_review_keeps_verified_catalog_quote_without_market_id(monkeypatch):

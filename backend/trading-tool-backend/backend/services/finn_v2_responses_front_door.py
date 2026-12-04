@@ -1382,37 +1382,40 @@ def _complete_selected_plan_status(
     # assert the opposite plan status later in the paragraph. Use only a
     # bounded, practical continuation from the same verified owner reads.
     position = ""
+    position_reads: list[tuple[int, float]] = []
     for call in plan_calls:
-        for item in (call.get("result") or {}).get("results") or []:
-            if (not isinstance(item, dict) or item.get("scope") != "read_portfolio"
-                    or item.get("status") != "completed"
-                    or not isinstance(item.get("data"), dict)):
-                continue
-            bots = item["data"].get("bots")
-            if not isinstance(bots, list):
-                continue
-            linked = [bot for bot in bots if isinstance(bot, dict)
-                      and str(bot.get("setup_id")) == str(setup_id)
-                      and str(bot.get("symbol") or "").upper() == asset
-                      and bot.get("is_live") is False
-                      and bot.get("portfolio_initialized") is True]
-            if len(linked) != 1:
-                continue
-            quantity = linked[0].get("position_qty")
-            if (type(quantity) not in {int, float} or not math.isfinite(quantity)
-                    or quantity < 0):
-                continue
-            position = {
-                "nl": (f"Volgens je gekoppelde Paper-bot staat er {quantity:g} {asset} open. "
-                       if quantity else f"Volgens je gekoppelde Paper-bot staat er geen {asset}-positie open. "),
-                "en": (f"Your linked Paper bot has {quantity:g} {asset} open. "
-                       if quantity else f"Your linked Paper bot has no open {asset} position. "),
-                "de": (f"Dein verknüpfter Paper-Bot hält {quantity:g} {asset}. "
-                       if quantity else f"Dein verknüpfter Paper-Bot hält derzeit keine {asset}-Position. "),
-            }.get(language, "")
+        portfolio_reads = [item for item in (call.get("result") or {}).get("results") or []
+                           if isinstance(item, dict) and item.get("scope") == "read_portfolio"]
+        if (len(portfolio_reads) != 1 or portfolio_reads[0].get("status") != "completed"
+                or not isinstance(portfolio_reads[0].get("data"), dict)):
             break
-        if position:
+        bots = portfolio_reads[0]["data"].get("bots")
+        if not isinstance(bots, list):
             break
+        linked = [bot for bot in bots if isinstance(bot, dict)
+                  and str(bot.get("setup_id")) == str(setup_id)
+                  and str(bot.get("symbol") or "").upper() == asset
+                  and bot.get("is_live") is False
+                  and bot.get("portfolio_initialized") is True]
+        if len(linked) != 1:
+            break
+        bot_id = linked[0].get("bot_id")
+        quantity = linked[0].get("position_qty")
+        if (type(bot_id) is not int or bot_id <= 0
+                or type(quantity) not in {int, float} or not math.isfinite(quantity)
+                or quantity < 0):
+            break
+        position_reads.append((bot_id, float(quantity)))
+    if len(position_reads) == len(plan_calls) and len(set(position_reads)) == 1:
+        quantity = position_reads[0][1]
+        position = {
+            "nl": (f"Volgens je gekoppelde Paper-bot staat er {quantity:g} {asset} open. "
+                   if quantity else f"Volgens je gekoppelde Paper-bot staat er geen {asset}-positie open. "),
+            "en": (f"Your linked Paper bot has {quantity:g} {asset} open. "
+                   if quantity else f"Your linked Paper bot has no open {asset} position. "),
+            "de": (f"Dein verknüpfter Paper-Bot hält {quantity:g} {asset}. "
+                   if quantity else f"Dein verknüpfter Paper-Bot hält derzeit keine {asset}-Position. "),
+        }.get(language, "")
     next_check = {
         "matches": {
             "nl": "Controleer nu de overige voorwaarden in je strategie en de laatste botbeslissing voor deze setup.",
