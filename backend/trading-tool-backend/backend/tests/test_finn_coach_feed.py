@@ -967,7 +967,11 @@ def test_selected_plan_review_binds_model_read_to_card_setup_id():
     calls = []
     async def captured(_self, call):
         calls.append(call)
-        return {"status": "completed", "results": []}
+        return {"status": "completed", "results": [{
+            "scope": "read_active_setup", "status": "completed", "data": {
+                "setup_id": 17, "name": "Rustig BTC Plan", "pair": "BTC/USDT",
+            },
+        }]}
 
     front = FinnResponsesFrontDoor(
         client=SimpleNamespace(responses=FakeResponses()), session=object(),
@@ -979,13 +983,17 @@ def test_selected_plan_review_binds_model_read_to_card_setup_id():
                        "symbol": "BTC", "historical_event_facts": {
                            "setup_id": 17, "trading_pair": "BTC/USDT"}}},
             {"facts": {"feed_item_id": "card-1", "current_setup": {
-                "id": 17, "trading_pair": "BTC/USDT"}}}]
+                "id": 17, "name": "Rustig BTC Plan", "status": "matches",
+                "trading_pair": "BTC/USDT"}}}]
     with patch("backend.services.finn_v2_responses_read_executor.FinnResponsesReadExecutor.__call__", captured):
-        asyncio.run(front.run(
+        response = asyncio.run(front.run(
             message="Wat betekent deze BTC/USDT-planmelding voor mij?",
             instructions="Answer from saved facts.", conversation_context={}, verified_asset=None,
             feed_evidence=feed,
         ))
+    assert response.response.text.startswith(
+        "Je setup Rustig BTC Plan voor BTC/USDT voldoet nu aan de gemeten scorevoorwaarde."
+    )
     assert len(calls) == 1
     assert calls[0].inputs == {"setup_id": 17, "_selected_feed_setup_id": 17,
                                "asset": "BTC", "quote_currency": "USDT"}
