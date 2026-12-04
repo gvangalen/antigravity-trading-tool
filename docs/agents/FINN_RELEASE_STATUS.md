@@ -16,12 +16,14 @@ onjuiste of meer dan 15 minuten oude handelsdata worden niet als nieuwe
 RSI-score opgeslagen. Dit legacy pad is base-symbolgebonden en bewijst geen
 afzonderlijke BTC/EUR-RSI.
 
-Gemeten vóór release: 47 gerichte backendtests en 126 frontend-commandtests
-geslaagd; frontend typecheck, i18n-lint en build groen. Een lokale read-only
+Gemeten vóór release: 47 gerichte backendtests, de volledige lokale backendtest
+**6.126 passed, 8 skipped**, en 127 frontend-commandtests geslaagd; frontend
+typecheck, i18n-lint en build groen. Een lokale read-only
 aanroep van de echte Binance-provider leverde voor BTC/USDT een berekende
 RSI met getimestampte trade van minder dan een minuut oud. Onafhankelijke
 read-only Security-herreview vond na bronmoment- en netwerkklokcorrectie
-geen blocker. Volledige backendtest, PR-CI, main-CI, Auto Deploy, publieke
+geen blocker. Onafhankelijke read-only QA-codeherreview vond na een extra
+stale-kaartnavigatiefix geen blocker. PR-CI, main-CI, Auto Deploy, publieke
 SHA-pariteit en onafhankelijke live QA zijn op dit moment nog niet voltooid.
 
 ## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
