@@ -142,8 +142,9 @@ def _seed(namespace: str, release_sha: str, bound: int) -> tuple[int, int, int]:
                                VALUES (%s,'BTC',%s,NOW())""", (child, markets[quote]))
             stage = "setup"
             cur.execute("""INSERT INTO setups
-                           (user_id,name,symbol,market_id,timeframe,setup_type,created_at)
-                           VALUES (%s,%s,'BTC',%s,'1D','dca',NOW()) RETURNING id""",
+                           (user_id,name,symbol,market_id,timeframe,setup_type,dca_frequency,
+                            min_benchmark_score,max_benchmark_score,created_at,last_validated)
+                           VALUES (%s,%s,'BTC',%s,'1D','dca','daily',0,100,NOW(),NOW()) RETURNING id""",
                         (child, namespace, markets["USDT"]))
             setup_id = int(cur.fetchone()[0])
             stage = "strategy"
