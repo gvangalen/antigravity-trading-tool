@@ -40,6 +40,13 @@ test("a rewritten feed question is delivered as a question, not as the card's de
 test("feed discussion names the selected event and exact pair", () => {
   assert.match(coachFeedDiscussionQuestion({ event_type: "plan_review", symbol: "BTC",
     title: "Plan herzien", evidence: { trading_pair: "BTC/USDT" } }), /BTC\/USDT/);
+  const planQuestion = coachFeedDiscussionQuestion({ event_type: "plan_review", symbol: "BTC",
+    title: "Plancontrole na koersbeweging", evidence: { trading_pair: "BTC/USDT" } });
+  assert.match(planQuestion, /wat er nu volgens mijn plan speelt/);
+  assert.match(planQuestion, /of een bot al heeft gehandeld/);
+  assert.match(planQuestion, /mijn relevante profielvoorkeuren en positie/);
+  assert.match(planQuestion, /één praktische volgende controle/);
+  assert.doesNotMatch(planQuestion, /geen koop(?:sein|opdracht)/);
   const unpaired = coachFeedDiscussionQuestion({ event_type: "plan_review", symbol: "BTC",
     title: "Beoordeling beperkt", evidence: { setup_name: "BTC concept",
       trading_pair_status: "not_saved_on_setup" } });

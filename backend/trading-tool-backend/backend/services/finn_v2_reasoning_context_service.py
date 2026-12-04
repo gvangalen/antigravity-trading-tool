@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.domain.plan_price_comparison import compare_plan_entry_with_market
+from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
 
 from backend.infrastructure.repositories.finn_v2_evidence_repository import FinnV2EvidenceRepository
 from backend.infrastructure.repositories.finn_v2_runtime_contract_repository import FinnV2RuntimeContractRepository
@@ -387,17 +388,21 @@ class FinnV2ReasoningContextService:
                 if selected_setup_id:
                     current = next((match for match in assessment.get("matches", [])
                                     if str(match.get("setup_id")) == str(selected_setup_id)), None)
+                    catalog = DEFAULT_ASSET_CATALOG.get(str(symbol).upper()) or {}
+                    saved_quote = str((owned_setup or {}).get("quote_currency") or "").upper()
+                    saved_pair = bool(owned_setup and saved_quote and (
+                        owned_setup.get("market_id")
+                        or (catalog.get("asset_class") in {"stock", "etf"}
+                            and saved_quote == str(catalog.get("quote_currency") or "").upper())
+                    ))
                     current_facts["current_setup"] = ({"id": current.get("setup_id") if current else owned_setup.get("id"),
                                                 "name": current.get("name") if current else owned_setup.get("name"),
                                                 "status": current.get("status") if current else "not_assessed",
                                                 "trading_pair": (
                                                     f"{owned_setup['symbol']}/{owned_setup['quote_currency']}"
-                                                    if owned_setup and owned_setup.get("market_id")
-                                                    and owned_setup.get("quote_currency") else None),
+                                                    if saved_pair else None),
                                                 "trading_pair_status": (
-                                                    "saved" if owned_setup and owned_setup.get("market_id")
-                                                    and owned_setup.get("quote_currency")
-                                                    else "not_saved_on_setup")}
+                                                    "saved" if saved_pair else "not_saved_on_setup")}
                                                if (current or owned_setup) else None)
                 if event_type in {"data_blocked", "improvement_suggestion"}:
                     current_facts["current_component_source_status"] = assessment.get("component_source_status")
