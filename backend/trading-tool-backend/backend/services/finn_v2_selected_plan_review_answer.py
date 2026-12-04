@@ -117,9 +117,9 @@ def render_selected_plan_review_answer(
     language = str(locale or "nl").split("-")[0].lower()
     index = {"nl": 0, "en": 1, "de": 2}.get(language, 0)
     opening = (
-        f"Je setup {name} voor {pair} {_STATUS[status][index]}." if index == 0 else
-        f"Your setup {name} for {pair} {_STATUS[status][index]}." if index == 1 else
-        f"Dein Setup {name} für {pair} {_STATUS[status][index]}."
+        f"De geselecteerde setup voor {pair} {_STATUS[status][index]}." if index == 0 else
+        f"The selected setup for {pair} {_STATUS[status][index]}." if index == 1 else
+        f"Das ausgewählte Setup für {pair} {_STATUS[status][index]}."
     )
     position = ""
     position_reads: list[tuple[int, float]] = []
