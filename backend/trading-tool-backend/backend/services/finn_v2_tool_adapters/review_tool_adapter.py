@@ -62,7 +62,7 @@ class ReviewToolAdapter:
             JOIN finn_trade_reviews r ON r.user_id=l.user_id AND r.id=l.review_id
             WHERE l.user_id=:user_id AND l.status='active'
               AND l.evidence_revision=r.input_revision
-              AND (:asset IS NULL OR UPPER(r.symbol)=:asset
+              AND (CAST(:asset AS TEXT) IS NULL OR UPPER(r.symbol)=:asset
                    OR UPPER(r.symbol) LIKE :asset_prefix)
             ORDER BY l.confirmed_at DESC, l.review_id DESC
             LIMIT 6

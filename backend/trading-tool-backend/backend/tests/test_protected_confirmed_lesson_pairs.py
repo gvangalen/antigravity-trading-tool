@@ -212,6 +212,36 @@ def test_retained_lesson_audit_projects_only_allowlisted_reasons(monkeypatch):
     assert probe._audit_lesson_read_reasons(99) == ["tool_timeout", "missing_or_other"]
 
 
+def test_side_table_audit_returns_only_fixed_owner_bound_categories(monkeypatch):
+    from backend.scripts import probe_protected_score2_stale_paper as fixture
+    seen = []
+
+    class Cursor:
+        def execute(self, query, params):
+            self.query = query
+            self.params = params
+            seen.append((query, params))
+
+        def fetchone(self):
+            if "to_regclass" in self.query:
+                return (self.params[0],)
+            return (1 if "system_logs" in self.query else 0,)
+
+    class Connection:
+        @contextmanager
+        def cursor(self):
+            yield Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(fixture, "_connection", Connection)
+    assert probe._audit_child_side_tables(99) == ["system_logs"]
+    assert all(params == (99,) for query, params in seen if "COUNT(*)" in query)
+    assert len([query for query, _ in seen if "COUNT(*)" in query]) == len(probe.SIDE_TABLES)
+
+
 def test_cleanup_profile_returns_failed_category_without_raw_exception(monkeypatch):
     monkeypatch.setattr(probe, "_authorized", lambda *args, **kwargs: 99)
     monkeypatch.setattr(probe, "_fixture_release_sha", lambda *args, **kwargs: SHA)
