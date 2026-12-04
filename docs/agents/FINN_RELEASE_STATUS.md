@@ -6,8 +6,8 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
 
-Phase: `BUILD_VALIDATED_DEPLOY_PENDING`. [PR #1501](https://github.com/gvangalen/antigravity-trading-tool/pull/1501)
-bevat de gecombineerde, nog niet gedeployde kandidaat. Bij **Bespreek** op een
+Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. [PR #1501](https://github.com/gvangalen/antigravity-trading-tool/pull/1501)
+is gemerged als `6d59c6375ca2f48bb48c81234082ccabdef76ffc`. Bij **Bespreek** op een
 geselecteerde planmelding leest FINN de exact gekoppelde setup en de huidige
 planstatus; profiel, portefeuille en bevestigde tradelessen zijn aanvullende
 eigenaargebonden bronnen. Het antwoord richt zich op de betekenis voor het
@@ -33,10 +33,18 @@ hadden elk vijf groene jobs. De providerantwoordcheck rapporteerde op deze
 head acht geslaagde voorwaarden: voltooid antwoord, geselecteerde planread,
 exact paar, opgeslagen plan, concrete stap, geen verzonnen aankoop, geen
 algemene scorewaarschuwing en geen backendbronlijst. Deze statuswijziging
-maakt een volgende uitsluitend documentgebonden PR-head; daarop wordt CI
-opnieuw gecontroleerd. Er is nog geen live QA-verdict voor deze planfeedroute. De providerproef gebruikt
+maakte een volgende uitsluitend documentgebonden PR-head; ook die
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47297669439)
+was vijf op vijf groen. [Main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47299101665)
+had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47300408828)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna HTTP 200 en exact
+`6d59c6375ca2f48bb48c81234082ccabdef76ffc`.
+Er is nog geen live QA-verdict voor deze planfeedroute. De providerproef gebruikt
 synthetische, niet persoonlijke feiten en toetst alleen antwoordkwaliteit,
-niet de volledige feed- of browserroute. De eerdere bot-herkomstscope
+niet de volledige feed- of browserroute. Deze statuswijziging creëert opnieuw
+een uitsluitend documentgebonden SHA; Build verifieert de finale publieke
+pariteit na die deploy vóór QA-start. De eerdere bot-herkomstscope
 hieronder heeft een afzonderlijke QA-status en wordt hiermee niet afgetekend.
 
 ## FINN 3.0: gecontroleerde botherkomst bij afgesloten trades (3 december 2026)
