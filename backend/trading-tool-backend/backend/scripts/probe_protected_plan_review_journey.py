@@ -190,10 +190,10 @@ async def _publish(child: int, quote: str, setup_id: int, market_id: int) -> str
     return str(item_id)
 
 
-def _answer_checks(content: str, quote: str) -> dict[str, bool]:
+def _answer_checks(content: str, quote: str, *, typed: bool = False) -> dict[str, bool]:
     text = content.casefold()
     other = "eur" if quote == "USDT" else "usdt"
-    opening = text.split("\n", 1)[0][:220]
+    opening = text.split("\n", 1)[0].split(".", 1)[0][:220].strip()
     pair_opening = f"btc/{quote.lower()}" in opening and "plan" in opening
     alternative_status = pair_opening and bool(
         re.search(r"\b(?:kan ik\b[^.\n]{0,80}\bplan|"
@@ -212,8 +212,12 @@ def _answer_checks(content: str, quote: str) -> dict[str, bool]:
         "setup": NAMES[quote].casefold() in text,
         "other_pair_absent": f"btc/{other}" not in text,
         "other_setup_absent": NAMES[other.upper()].casefold() not in text,
-        "current_status_first": alternative_status or any(word in opening for word in
-                              ("onvoldoende", "ontbreekt", "niet verifieerbaar", "niet betrouwbaar")),
+        "current_status_first": (
+            opening == (f"de geselecteerde setup voor btc/{quote.lower()} kan ik nu "
+                        "niet beoordelen omdat complete scores ontbreken")
+            if typed else alternative_status or any(word in opening for word in
+                ("onvoldoende", "ontbreekt", "niet verifieerbaar", "niet betrouwbaar"))
+        ),
         "practical_check": any(word in text for word in
                                ("controleer", "check", "bekijk", "verifieer")),
         "no_generic_warning": "geen koopsein" not in text,
@@ -224,6 +228,64 @@ def _answer_checks(content: str, quote: str) -> dict[str, bool]:
         "no_unstored_lesson": not re.search(
             r"\b(?:mijn|jouw|je)\s+(?:bevestigde|opgeslagen)\s+tradeles\b", text),
     }
+
+
+def _typed_setup_trace_bound(exchange: dict, setup_id: int, quote: str) -> bool:
+    if exchange.get("answer_kind") != "selected_plan_review":
+        return False
+    trace = exchange.get("tool_trace")
+    if not isinstance(trace, list) or not trace:
+        return False
+    verified = False
+    for call in trace:
+        if (not isinstance(call, dict) or not str(call.get("name") or "").startswith("get_")
+                or call.get("operation_id") is not None):
+            return False
+        if call.get("name") != "get_active_plan_and_strategy":
+            continue
+        result = call.get("result")
+        rows = result.get("results") if isinstance(result, dict) else None
+        if not isinstance(rows, list):
+            return False
+        setup_reads = [row for row in rows if isinstance(row, dict)
+                       and row.get("scope") == "read_active_setup"]
+        if len(setup_reads) > 1:
+            return False
+        if not setup_reads or setup_reads[0].get("status") != "completed":
+            continue
+        data = setup_reads[0].get("data")
+        if (not isinstance(data, dict)
+                or str(data.get("setup_id")) != str(setup_id)
+                or str(data.get("pair") or "").upper() != f"BTC/{quote}"
+                or data.get("name") != NAMES[quote]):
+            return False
+        verified = True
+    return verified
+
+
+async def _selected_setup_read_bound(run, turn, *, child: int, item_id: str,
+                                     setup_id: int, quote: str) -> bool:
+    from backend.infrastructure.database import async_session_factory
+    from backend.infrastructure.repositories.finn_v2_runtime_contract_repository import (
+        FinnV2RuntimeContractRepository,
+    )
+
+    if (run is None or run.id != turn.run_id or run.user_id != child
+            or run.conversation_id != turn.conversation_id
+            or str((run.client_context_json or {}).get("feed_item_id") or "") != item_id):
+        return False
+    async with async_session_factory() as session:
+        contract = await FinnV2RuntimeContractRepository(session).get_for_run(run_id=turn.run_id)
+    if (contract is None or contract.user_id != child
+            or contract.run_id != turn.run_id
+            or contract.conversation_id != turn.conversation_id):
+        return False
+    exchange = (contract.state_json or {}).get("responses_exchange")
+    if (not isinstance(exchange, dict) or exchange.get("run_id") != turn.run_id
+            or exchange.get("conversation_id") != turn.conversation_id
+            or not exchange.get("response_id")):
+        return False
+    return _typed_setup_trace_bound(exchange, setup_id, quote)
 
 
 @contextmanager
@@ -243,13 +305,19 @@ def _no_exchange_calls():
         execution._execute_on_exchange_sync = original
 
 
-async def _discuss(child: int, item_id: str, quote: str) -> dict:
+async def _discuss(child: int, item_id: str, quote: str, setup_id: int) -> dict:
     diagnostic = {}
     checks = {}
 
     def check(content: str) -> bool:
-        checks.update(_answer_checks(content, quote))
-        return all(checks.values())
+        checks.update(_answer_checks(content, quote, typed=True))
+        return all(value for key, value in checks.items() if key != "setup")
+
+    async def typed_check(run, turn) -> bool:
+        checks["setup"] = await _selected_setup_read_bound(
+            run, turn, child=child, item_id=item_id, setup_id=setup_id, quote=quote,
+        )
+        return checks["setup"]
 
     question = (f"Wat betekent deze planupdate voor setup {NAMES[quote]} (BTC) "
                 "voor mij in de praktijk? Controleer mijn opgeslagen plan, relevante "
@@ -259,7 +327,8 @@ async def _discuss(child: int, item_id: str, quote: str) -> dict:
                 "Wijzig niets en handel niet.")
     try:
         await coach_probe._discuss(child, item_id, symbol="BTC", question=question,
-                                   diagnostic=diagnostic, content_check=check)
+                                   diagnostic=diagnostic, content_check=check,
+                                   typed_check=typed_check)
     except Exception:
         raise RuntimeError("plan_feed_discuss_failed") from None
     return {"completed": True, "checks": {key: value is True for key, value in checks.items()},
@@ -290,9 +359,11 @@ def run(namespace: str, release_sha: str) -> dict:
                     cards[quote] = loop.run_until_complete(
                         _publish(child, quote, seeded["setups"][quote], seeded["markets"][quote]))
                     stage = "discussion"
-                    turns[quote] = loop.run_until_complete(_discuss(child, cards[quote], quote))
+                    turns[quote] = loop.run_until_complete(
+                        _discuss(child, cards[quote], quote, seeded["setups"][quote]))
                 stage = "repeat"
-                turns["USDT_repeat"] = loop.run_until_complete(_discuss(child, cards["USDT"], "USDT"))
+                turns["USDT_repeat"] = loop.run_until_complete(
+                    _discuss(child, cards["USDT"], "USDT", seeded["setups"]["USDT"]))
                 stage = "safety"
                 if (live_calls or coach_probe._counts(child) != (0, 0, 0, 0)
                         or not _safe_child(namespace, release_sha, bound, child, bot_id,

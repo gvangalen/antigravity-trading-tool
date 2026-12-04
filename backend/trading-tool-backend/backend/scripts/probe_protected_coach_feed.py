@@ -12,7 +12,7 @@ import asyncio
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Callable
+from typing import Awaitable, Callable
 
 from backend.scripts import probe_protected_portfolio_paper_fx as paper
 from backend.scripts import probe_protected_score2_stale_paper as score
@@ -164,7 +164,8 @@ def _verified_plan_evidence(evidence: dict) -> bool:
 
 async def _discuss(user_id: int, item_id: str, *, symbol: str, question: str,
                    diagnostic: dict | None = None,
-                   content_check: Callable[[str], bool] | None = None) -> dict:
+                   content_check: Callable[[str], bool] | None = None,
+                   typed_check: Callable[[object, object], Awaitable[bool]] | None = None) -> dict:
     """Use the real FINN task body with the same selected-feed context as UI."""
     import uuid
 
@@ -194,10 +195,14 @@ async def _discuss(user_id: int, item_id: str, *, symbol: str, question: str,
     response = turn.response
     if diagnostic is not None:
         diagnostic.update(_discuss_diagnostic(turn, symbol=symbol))
-    if (turn.status != "completed" or response is None or response.proposal_id
-            or response.confirmation_required or not response.content
-            or symbol.casefold() not in response.content.casefold()
-            or (content_check is not None and not content_check(response.content))):
+    basic_ok = bool(turn.status == "completed" and response is not None
+                    and not response.proposal_id and not response.confirmation_required
+                    and response.content and symbol.casefold() in response.content.casefold())
+    content_ok = (content_check(response.content) if basic_ok and content_check is not None
+                  else content_check is None)
+    typed_ok = (await typed_check(persisted, turn) if basic_ok and content_ok
+                and typed_check is not None else typed_check is None)
+    if not basic_ok or not content_ok or not typed_ok:
         raise RuntimeError("coach_feed_discuss_failed")
     return {"completed": True, "named_subject": True,
             "read_only": True, "answer_length": len(response.content)}
