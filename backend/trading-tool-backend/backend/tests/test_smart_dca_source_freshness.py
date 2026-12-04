@@ -21,6 +21,11 @@ def test_unknown_provider_candle_has_no_verified_source_timestamp():
 
 def test_score_source_age_matches_release_cadence_and_asset_market():
     now = datetime(2026, 10, 4, 12, tzinfo=timezone.utc)
+    assert score_source_is_fresh("technical", "rsi", now - timedelta(minutes=14),
+                                 symbol="BTC", now=now)
+    assert not score_source_is_fresh("technical", "rsi", now - timedelta(minutes=16),
+                                     symbol="BTC", now=now)
+    assert score_source_is_fresh("technical", "ma_200", now - timedelta(hours=12), symbol="BTC", now=now)
     assert not score_source_is_fresh("technical", "rsi", now - timedelta(days=2), symbol="BTC", now=now)
     assert score_source_is_fresh("technical", "rsi", now - timedelta(days=2), symbol="AAPL", now=now)
     assert score_source_is_fresh("macro", "inflation_rate", now - timedelta(days=30), now=now)

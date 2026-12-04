@@ -105,6 +105,9 @@ class _SourceStore:
         self.names = {"macro": "dxy", "technical": "rsi", "market": "price"}
         self.values = {"macro": 102.2, "technical": 55, "market": 76000}
         self.observed = {category: now - timedelta(hours=1) for category in self.names}
+        # Crypto RSI now follows the open venue candle and needs a recent
+        # trade timestamp even in the asset-wide Smart DCA route.
+        self.observed["technical"] = now - timedelta(minutes=5)
         if missing:
             self.observed[missing] = None
         if stale:

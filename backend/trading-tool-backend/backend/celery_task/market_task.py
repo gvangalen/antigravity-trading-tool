@@ -264,7 +264,20 @@ async def _sync_exact_market_snapshots(market_id: int | None = None) -> dict:
                     logger.warning("Exact market history pending: market_id=%s code=%s",
                                    market.id, type(history_exc).__name__)
                     history = {"status": "source_unavailable", "observed_days": 0}
-                indicators = await ExactMarketIndicatorService(session).materialize(market)
+                indicator_service = ExactMarketIndicatorService(session)
+                live_rsi_reading = None
+                if str(market.provider or "").lower() == "binance":
+                    # The venue read is deliberately outside the pair write lock
+                    # and any open database transaction. Owner-only repair and
+                    # synchronous configuration APIs never call the provider.
+                    await session.rollback()
+                    try:
+                        live_rsi_reading = await indicator_service._live_rsi_reading(market)
+                    except Exception as rsi_exc:
+                        logger.warning("Exact market RSI pending: market_id=%s code=%s",
+                                       market.id, type(rsi_exc).__name__)
+                indicators = await indicator_service.materialize(
+                    market, live_rsi_reading=live_rsi_reading)
                 score_outcomes = []
                 for user_id in indicators["owners"]:
                     pair_configs = effective_pair_configs(

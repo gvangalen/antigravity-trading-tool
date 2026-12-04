@@ -182,6 +182,8 @@ def test_exact_market_refresh_uses_persisted_pair_identity(monkeypatch, market_i
             return [row]
 
     class Session:
+        rollbacks = 0
+
         async def execute(self, statement, params=None):
             # The scheduled job supplies None. PostgreSQL cannot infer the
             # type of an uncast bind in `:market_id IS NULL`.
@@ -190,7 +192,7 @@ def test_exact_market_refresh_uses_persisted_pair_identity(monkeypatch, market_i
             return Result()
 
         async def rollback(self):
-            pass
+            self.rollbacks += 1
 
     class Context:
         async def __aenter__(self):
@@ -217,10 +219,17 @@ def test_exact_market_refresh_uses_persisted_pair_identity(monkeypatch, market_i
             return {"status": "ready", "observed_days": 16}
 
     class Indicators:
-        def __init__(self, _session):
-            pass
+        def __init__(self, session):
+            self.session = session
 
-        async def materialize(self, market):
+        async def _live_rsi_reading(self, market):
+            assert market.provider_symbol == "BTCEUR"
+            assert self.session.rollbacks >= 2
+            calls.append((market.id, "live_rsi"))
+            return {"value": 31.0, "observed_at": datetime.now(timezone.utc)}
+
+        async def materialize(self, market, *, live_rsi_reading):
+            assert live_rsi_reading["value"] == 31.0
             calls.append((market.id, "indicators"))
             return {"owners": [7], "written": 2}
 
@@ -238,7 +247,7 @@ def test_exact_market_refresh_uses_persisted_pair_identity(monkeypatch, market_i
 
     result = asyncio.run(market_task._sync_exact_market_snapshots(market_id=market_id))
 
-    assert calls == [(73, "BTCEUR", "EUR"), (73, "history"),
+    assert calls == [(73, "BTCEUR", "EUR"), (73, "history"), (73, "live_rsi"),
                      (73, "indicators"), (7, 73, "score")]
     assert result["scopes"][0]["market_id"] == 73
 

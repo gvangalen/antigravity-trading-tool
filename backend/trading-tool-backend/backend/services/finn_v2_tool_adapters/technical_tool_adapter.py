@@ -35,33 +35,34 @@ class TechnicalToolAdapter:
                     seen.add(key)
         if not rows:
             raise LookupError("source_unavailable")
-        payload = [
-            TechnicalSnapshotItem(
+        def snapshot_item(row):
+            fresh = score_source_is_fresh(
+                "technical", row.indicator, getattr(row, "source_observed_at", None),
+                symbol=asset,
+            )
+            return TechnicalSnapshotItem(
                 indicator=row.indicator,
                 measurement_id=getattr(row, "id", None),
                 value=float(row.value) if row.value is not None else None,
-                score=(float(row.score) if row.score is not None and
-                       score_source_is_fresh("technical", row.indicator, getattr(row, "source_observed_at", None), symbol=asset)
-                       else None),
-                source_status=("fresh" if score_source_is_fresh(
-                    "technical", row.indicator, getattr(row, "source_observed_at", None), symbol=asset
-                ) else "stale" if getattr(row, "source_observed_at", None) else "unknown"),
-                advice=row.advies,
-                explanation=row.uitleg,
+                score=float(row.score) if fresh and row.score is not None else None,
+                source_status=("fresh" if fresh else "stale"
+                               if getattr(row, "source_observed_at", None) else "unknown"),
+                advice=row.advies if fresh else None,
+                explanation=row.uitleg if fresh else None,
                 timestamp=display_source_moment(row.timestamp),
                 source_observed_at=display_source_moment(getattr(row, "source_observed_at", None)),
             )
-            for row in rows
-        ]
+        payload = [snapshot_item(row) for row in rows]
         latest = max((getattr(row, "source_observed_at", None) for row in rows
                       if getattr(row, "source_observed_at", None)), default=None)
-        # The scoring pipeline permits a closed crypto candle for 36 hours.
-        # A generic six-hour tool TTL must not call the same RSI measurement stale.
+        # Crypto RSI follows the current open candle; older advice must not
+        # be presented as a fresh technical reading in FINN's context.
         measured = [row for row in rows if row.value is not None]
         freshness_status = (
             "unknown" if not measured else
             "fresh" if all(score_source_is_fresh(
-                "technical", row.indicator, getattr(row, "source_observed_at", None), symbol=asset
+                "technical", row.indicator, getattr(row, "source_observed_at", None),
+                symbol=asset,
             ) for row in measured) else "stale"
         )
         return {

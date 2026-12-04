@@ -44,7 +44,11 @@ def test_pair_quote_move_still_dispatches_plan_review_when_score_fails(monkeypat
     async def bootstrap(self, _market, *, required_days):
         return {"status": "ready", "observed_days": required_days}
 
-    async def materialize(self, _market):
+    async def live_rsi(self, _market):
+        return {"value": 50.0, "observed_at": datetime.now(timezone.utc)}
+
+    async def materialize(self, _market, *, live_rsi_reading):
+        assert live_rsi_reading["value"] == 50.0
         return {"owners": [7], "written": 2}
 
     async def configs(self, _user_id, _market):
@@ -64,6 +68,8 @@ def test_pair_quote_move_still_dispatches_plan_review_when_score_fails(monkeypat
                         bootstrap)
     monkeypatch.setattr(exact_market_indicator_service.ExactMarketIndicatorService,
                         "materialize", materialize)
+    monkeypatch.setattr(exact_market_indicator_service.ExactMarketIndicatorService,
+                        "_live_rsi_reading", live_rsi)
     monkeypatch.setattr(pair_indicator_config_service.PairIndicatorConfigService,
                         "rows", configs)
     monkeypatch.setattr(store_daily_scores_task, "build_daily_scores_for_market", score)
@@ -73,17 +79,19 @@ def test_pair_quote_move_still_dispatches_plan_review_when_score_fails(monkeypat
 
     assert result["scopes"][0]["status"] == "ready"
     assert result["scopes"][0]["score_count"] == 0
-    assert events == ["rollback", "quote_committed", "score_failed",
+    assert events == ["rollback", "quote_committed", "rollback", "score_failed",
                       ("plan_review", (7, "BTC", 23))]
 
 
 def test_setup_change_dispatches_exact_pair_scope(monkeypatch):
     from backend.celery_task import store_daily_scores_task
+    from backend.celery_task.celery_app import celery_app
     from backend.services.setup_service import SetupService
 
     calls = []
     monkeypatch.setattr(store_daily_scores_task.reconcile_coach_feed_score, "delay",
                         lambda *args: calls.append(args))
+    monkeypatch.setattr(celery_app, "send_task", lambda *_args, **_kwargs: None)
 
     SetupService._notify_coach_feed(7, "BTC", 23)
     SetupService._notify_coach_feed(7, "AAPL")

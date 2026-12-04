@@ -4,9 +4,41 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## Exacte-paar-RSI na feedrelease (4 december 2026)
+
+Phase: `LOCAL_VALIDATED_PR_PENDING`. De feedklik uit PR #1520 staat op de publieke
+release `dd4f751c9845a68e1176e92b55974012fdccb6df` en is door
+onafhankelijke browser-QA geaccepteerd: een ongelezen rapportkaart opent het
+bewerkbare FINN-gesprek, een tweede kaart opent het rapport, en beide blijven
+na refresh gelezen. De browserproef voor openen in een nieuw tabblad is nog
+niet uitgevoerd.
+
+Dezelfde browser-QA heeft de BTC/USDT-RSI van die release **niet geaccepteerd**:
+de zichtbare exacte-paarpagina toonde RSI 17,96 met bronmoment 00:59 CET als
+actueel, terwijl Binance rond 20:25 CET voor de lopende dagkaars ongeveer
+14,91 gaf. De legacy base-asset reparatie van PR #1520 bereikt die
+exacte-paarpagina niet. De nieuwe kandidaat laat alleen de geplande
+exacte-paarworker de Binance-dagkaars en tijdgestempelde laatste trade vóór
+de DB-schrijflock ophalen; de RSI voor BTC/EUR en BTC/USDT blijft per paar
+gescheiden. Bij ontbrekende of te oude bron blijft de laatst opgeslagen waarde
+gedateerd zichtbaar, zonder actuele score of Smart-DCA-bijdrage. Dezelfde
+15-minutengrens geldt voor assetbrede crypto-RSI, omdat ook die nu uit de
+lopende Binance-dagkaars komt. FINN krijgt bij een verlopen RSI geen oude
+score of uitleg als actueel bewijs.
+
+Gemeten tijdens Build: volledige backendtest **6.133 passed, 8 skipped**;
+161 gerichte backend-/Smart-DCA-tests, 93 score-/setup-/Paper-tests en 22
+strategietests groen; 127 frontend-commandtests,
+frontend-typecheck, i18n-lint en build groen. Een lokale
+read-only providerproef op 4 december leverde BTC/USDT-RSI 14,76 en
+BTC/EUR-RSI 16,88 met een bronleeftijd van minder dan een seconde.
+Onafhankelijke Security- en Architecture-herreviews vonden na de
+assetbrede-RSI-correctie geen blocker. PR-CI, deploy en onafhankelijk live
+QA-verdict voor deze RSI-reparatie ontbreken nog.
+
 ## Feedactie en gecontroleerde crypto-RSI (4 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. [PR #1520](https://github.com/gvangalen/antigravity-trading-tool/pull/1520)
+Phase: `LIVE_QA_PARTIAL`. [PR #1520](https://github.com/gvangalen/antigravity-trading-tool/pull/1520)
 combineert de feedklikfix met de RSI-broncorrectie. Een ongelezen feedkaart
 wordt bij het openen van de bestemming of een bewerkbaar FINN-gesprek als
 gelezen gemarkeerd; de knop noemt de werkelijke bestemming. De legacy
@@ -29,9 +61,11 @@ en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/
 hadden elk vijf groene jobs. [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47403768645)
 slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna HTTP 200 en exact
-`4491da00cabbe6dd24bf3a477655f16776211ff4`. Deze documentwijziging
-maakt zelf een nieuwe SHA; Build verifieert de finale publieke pariteit na
-die deploy voordat onafhankelijke live QA start. Het QA-verdict ontbreekt nog.
+`4491da00cabbe6dd24bf3a477655f16776211ff4`. De daaropvolgende
+status-only release eindigde op publieke SHA
+`dd4f751c9845a68e1176e92b55974012fdccb6df`. Onafhankelijke browser-QA
+accepteerde daar de feedklik en wees de zichtbare exacte-paar-RSI af; de
+gerichte reparatie staat in de sectie hierboven.
 
 ## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
 

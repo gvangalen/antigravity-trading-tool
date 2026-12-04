@@ -284,23 +284,38 @@ def _enrich_indicator_rows(
         else row
         for row in rows
     ]
+    from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
+    live_crypto_rsi = (source == "technical_indicators" and period == "day"
+                       and DEFAULT_ASSET_CATALOG.get(str(symbol).upper(), {}).get("asset_class") == "crypto")
+
+    def expired_rsi(row: dict[str, Any]) -> bool:
+        return (live_crypto_rsi and _indicator_key(row.get("name")) == "rsi"
+                and not score_source_is_fresh(
+                    "technical", "rsi", _as_utc(row.get("source_observed_at")),
+                    symbol=symbol))
+
     scored = [
         row
         for row in rows
         if row.get("value") is not None and row.get("score") is not None
+        and not expired_rsi(row)
     ]
     total_weight = sum(float(row.get("score_weight") or 1) for row in scored)
 
     enriched = []
     for row in rows:
         available = row.get("value") is not None
-        scored_row = available and row.get("score") is not None
+        rsi_expired = expired_rsi(row)
+        scored_row = available and row.get("score") is not None and not rsi_expired
         data_status = (
             "available" if available else
             "pending_refresh" if row.get("data_status") == "pending_refresh" else
             "insufficient_data"
         )
         payload = dict(row)
+        if rsi_expired:
+            payload.update({"score": None, "trend": None,
+                            "interpretation": None, "action": None})
         freshness = _freshness(row.get("source_observed_at"), threshold, source)
         category = {
             "market_data_indicators": "market",

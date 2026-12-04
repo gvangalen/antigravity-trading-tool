@@ -40,7 +40,14 @@ def score_source_is_fresh(category: str, indicator: str, timestamp: Any, *,
     elif category in {"technical", "market"}:
         from backend.services.asset_catalog_service import DEFAULT_ASSET_CATALOG
         asset_class = DEFAULT_ASSET_CATALOG.get(str(symbol).upper(), {}).get("asset_class")
-        limit = timedelta(hours=36 if asset_class == "crypto" else 96)
+        if (asset_class == "crypto" and category == "technical"
+                and normalize_indicator_name(indicator) == "rsi"):
+            # Crypto RSI uses the current open venue candle. Its last trade
+            # must stay recent for both the visible freshness label and any
+            # score-driven Smart DCA amount.
+            limit = timedelta(minutes=15)
+        else:
+            limit = timedelta(hours=36 if asset_class == "crypto" else 96)
     else:
         return False
     age = current - observed
