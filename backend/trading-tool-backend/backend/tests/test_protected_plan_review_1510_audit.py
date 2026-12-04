@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import pytest
+
+from backend.scripts import probe_protected_plan_review_1510_audit as audit
+from backend.scripts import probe_protected_plan_review_journey as plan
+from backend.scripts import probe_protected_plan_review_recovery as recovery
+from backend.scripts import probe_protected_score2_stale_paper as fixture
+from backend.scripts.run_finn_production_qa import profile_error_category
+
+
+CURRENT_SHA = "c" * 40
+NAMESPACE = "qa-47351371580-1-89dbab49-bbbbbbbb"
+
+
+def _flags(monkeypatch):
+    monkeypatch.setenv("FINN_QA_USER_ID", "99")
+    monkeypatch.setenv("FINN_QA_ALLOW_PLAN_REVIEW_1510_AUDIT", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "0")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+
+
+def test_exact_label_and_read_only_flags(monkeypatch):
+    _flags(monkeypatch)
+    assert audit._authorized(audit.RUN_LABEL, CURRENT_SHA) == 99
+    for label in ("qa-plan-review-1510-20261205", "qa-plan-review-20261204"):
+        with pytest.raises(RuntimeError, match="not_authorized"):
+            audit._authorized(label, CURRENT_SHA)
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "1")
+    with pytest.raises(RuntimeError, match="not_authorized"):
+        audit._authorized(audit.RUN_LABEL, CURRENT_SHA)
+    assert profile_error_category(
+        "plan_review_journey_1510_audit", RuntimeError("private error")) == (
+            "plan_feed_1510_audit_failed")
+
+
+class Cursor:
+    def __init__(self, *, owner_ok=True, candidates=None):
+        self.owner_ok = owner_ok
+        self.candidates = [NAMESPACE] if candidates is None else candidates
+        self.statements = []
+        self.rows = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def execute(self, query, params=()):
+        sql = " ".join(query.split())
+        self.statements.append(sql)
+        if sql == "SET TRANSACTION READ ONLY":
+            self.rows = []
+        elif sql.startswith("SELECT role,is_active,ai_preferences FROM users"):
+            self.rows = [("user", True, {"qa_fixture": fixture.QA_OWNER_MARKER
+                         if self.owner_ok else "wrong"})]
+        elif sql.startswith("SELECT COUNT(*) FROM exchange_keys"):
+            self.rows = [(0,)]
+        elif sql.startswith("SELECT ai_preferences->>'qa_namespace'"):
+            self.rows = [(value,) for value in self.candidates]
+        elif sql.startswith("SELECT s.id,s.name FROM setups"):
+            self.rows = [(11, plan.NAMES["USDT"])]
+        elif sql.startswith("SELECT r.id,r.status,r.error_code"):
+            self.rows = [(33, "completed", None,
+                          {"content": "private answer"},
+                          {"responses_exchange": {"tool_trace": [
+                              {"name": "get_active_plan_and_strategy", "result": {
+                                  "results": [{"scope": "read_active_setup",
+                                               "status": "completed",
+                                               "data": {"setup_id": 11,
+                                                        "pair": "BTC/USDT",
+                                                        "name": plan.NAMES["USDT"]}}]}}
+                          ]}})]
+        elif sql.startswith("SELECT COUNT(*) FROM finn_v2_proposals"):
+            self.rows = [(0,)]
+        else:
+            raise AssertionError(sql)
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+
+class Conn:
+    def __init__(self, **kwargs):
+        self.cur = Cursor(**kwargs)
+        self.rolled_back = False
+        self.closed = False
+
+    def cursor(self):
+        return self.cur
+
+    def rollback(self):
+        self.rolled_back = True
+
+    def close(self):
+        self.closed = True
+
+
+def test_wrong_owner_never_queries_candidate_namespace(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn(owner_ok=False)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    with pytest.raises(RuntimeError, match="not_authorized"):
+        audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    assert not any("qa_namespace" in sql for sql in conn.cur.statements)
+    assert conn.rolled_back and conn.closed
+
+
+def test_missing_or_multiple_candidate_never_reads_child(monkeypatch):
+    _flags(monkeypatch)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs:
+                        pytest.fail("must not inspect unbound child"))
+    for candidates in ([], [NAMESPACE, NAMESPACE[:-8] + "cccccccc"],
+                       [NAMESPACE + "-extra"]):
+        conn = Conn(candidates=candidates)
+        monkeypatch.setattr(fixture, "_connection", lambda: conn)
+        result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+        assert result["safe_to_cleanup"] is False
+        assert "namespace_sha256" not in result
+        assert conn.rolled_back and conn.closed
+
+
+def test_trace_projects_only_bounded_identity_checks():
+    trace = [{"name": "get_active_plan_and_strategy", "result": {"results": [
+        {"scope": "read_active_setup", "status": "completed",
+         "data": {"setup_id": 11, "pair": "BTC/USDT",
+                  "name": plan.NAMES["USDT"], "secret": "private"}}]}},
+        {"name": "get_active_plan_and_strategy", "result": {"results": [
+            {"scope": "read_active_setup", "status": "failed",
+             "data": {"setup_id": 12, "pair": "BTC/EUR", "name": "Other"}}]}}]
+    result = audit._plan_call_checks(trace, 11, plan.NAMES["USDT"])
+    assert result["call_count"] == 2 and result["all_exact"] is False
+    assert result["calls"][0] == {"read_count": 1, "status": "completed",
+                                   "setup_id_match": True, "pair_match": True,
+                                   "name_match": True}
+    assert result["calls"][1] == {"read_count": 1, "status": "failed",
+                                   "setup_id_match": False, "pair_match": False,
+                                   "name_match": False}
+    assert "private" not in str(result) and "Other" not in str(result)
+    assert audit._plan_call_checks([], 11, plan.NAMES["USDT"])["all_exact"] is False
+
+
+def test_audit_projects_no_raw_answer_or_ids_and_never_enables_cleanup(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn()
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "child": 44, "marker_bound": True, "setup_shape_ok": True,
+        "bot": 55, "owner_scope_ok": True, "financial_rows_present": False,
+        "inactive_portfolio_empty": True, "run_count": 1,
+        "turns": [{"status": "completed", "error_code": "none",
+                   "selected_card_bound": True,
+                   "answer_checks": {"current_status_first": False,
+                                     "setup": False, "pair": True,
+                                     "practical_check": True}}],
+        "feed_diagnostics": [{"selected_by_run": True,
+                              "event_type": "plan_review",
+                              "subject_relation": "usdt",
+                              "event_key_matches_subject_plan": True,
+                              "evidence_pair": "btc_usdt",
+                              "evidence_setup_matches_subject": True}],
+    })
+    result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    assert result["fixture_state"] == "QUARANTINED_INACTIVE"
+    assert result["safe_to_cleanup"] is False
+    assert result["plan_calls"]["all_exact"] is True
+    assert result["answer_checks"]["current_status_first"] is False
+    assert result["answer_checks"]["setup"] is False
+    assert result["proposal_rows_present"] is False
+    assert "private answer" not in str(result)
+    assert "44" not in str(result) and "55" not in str(result)
+    assert conn.rolled_back and conn.closed
+    assert all(not sql.startswith(("INSERT", "UPDATE", "DELETE"))
+               for sql in conn.cur.statements)
+
+
+def test_wrong_card_event_key_does_not_project_plan_trace(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn()
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "child": 44, "marker_bound": True, "setup_shape_ok": True,
+        "bot": 55, "owner_scope_ok": True, "financial_rows_present": False,
+        "inactive_portfolio_empty": True, "run_count": 1,
+        "turns": [{"status": "completed", "error_code": "none",
+                   "selected_card_bound": True}],
+        "feed_diagnostics": [{"selected_by_run": True,
+                              "event_type": "plan_review", "subject_relation": "usdt",
+                              "event_key_matches_subject_plan": False,
+                              "evidence_pair": "btc_usdt",
+                              "evidence_setup_matches_subject": True}],
+    })
+    result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    assert result["selected_plan_card_bound"] is False
+    assert result["plan_calls"]["call_count"] == 0
+    assert result["terminal"]["status"] == "unknown"
+    assert result["proposal_rows_present"] is None
+    assert result["fixture_state"] == "RETAINED_UNVERIFIED"

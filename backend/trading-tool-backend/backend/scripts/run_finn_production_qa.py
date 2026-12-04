@@ -91,6 +91,7 @@ ALLOWED_PROFILES = {
     "plan_review_journey_fixture_cleanup",
     "plan_review_journey_new_run_audit",
     "plan_review_journey_new_run_cleanup",
+    "plan_review_journey_1510_audit",
     "setup_strategy_journey",
     "pair_context_journey",
     "pair_context_journey_fixture_audit",
@@ -458,6 +459,10 @@ def profile_error_category(profile: str, error: Exception) -> str:
         return code if code in SAFE_ERRORS else (
             "plan_feed_new_cleanup_failed" if profile.endswith("cleanup")
             else "plan_feed_new_audit_failed")
+    if profile == "plan_review_journey_1510_audit":
+        from backend.scripts.probe_protected_plan_review_1510_audit import SAFE_ERRORS
+        code = str(error)
+        return code if code in SAFE_ERRORS else "plan_feed_1510_audit_failed"
     if profile == "setup_strategy_journey":
         from backend.scripts.probe_protected_setup_strategy_journey import FAILURES
         code = str(error)
@@ -4670,6 +4675,21 @@ def main() -> int:
                 report["outcome"] = (
                     "failed" if report[args.profile].get("result") == "FAIL" else "passed"
                 )
+                report["qa_status"] = "COMPLETED"
+            elif args.profile == "plan_review_journey_1510_audit":
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_PLAN_REVIEW_1510_AUDIT") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") != "0"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") != "0"):
+                    raise ValueError("plan_feed_1510_audit_not_authorized")
+                from backend.scripts.probe_protected_plan_review_1510_audit import (
+                    audit_fixture,
+                )
+
+                report["protected_profile_attempted"] = True
+                report["safety"]["read_only_profile"] = True
+                report[args.profile] = audit_fixture(args.run_label, args.release_sha)
+                report["outcome"] = "passed"
                 report["qa_status"] = "COMPLETED"
             elif args.profile == "setup_strategy_journey":
                 if args.manifest_id != "none" or args.manifest_bundle_path:

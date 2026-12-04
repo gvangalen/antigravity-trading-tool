@@ -74,6 +74,7 @@ name: FINN Production QA
           - plan_review_journey_fixture_cleanup
           - plan_review_journey_new_run_audit
           - plan_review_journey_new_run_cleanup
+          - plan_review_journey_1510_audit
           - setup_strategy_journey
           - pair_context_journey
           - pair_context_journey_fixture_audit
@@ -154,7 +155,7 @@ jobs:
         run: |
           set -uo pipefail
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$QA_PROFILE" =~ ^(auth_preflight|watchlist_browser_ui|watchlist_context_audit|manual_trade_source_audit|manual_trade_fixture_preflight|manual_trade_fixture_prepare|manual_trade_temporary_matrix|manual_trade_temporary_diagnose|manual_trade_temporary_cleanup|trade_review_preflight|manifest_key|manifest_version|targeted_regression|runtime_acceptance|action_contract_acceptance|full_release_acceptance|safety|latency|score2_stale_paper|score2_positive_paper|score2_outside_paper|score2_exact_eur_paper|score2_exact_usdt_paper|score2_weekly_smart_dca_paper|score2_finn_weekly_smart_dca_chain|trader_pair_score_continuity|trader_account_state_readback|aapl_paper_quote_coach|aapl_stale_quote_read|aapl_paper_bot_crud|aapl_bot_proposal_diagnose|aapl_closed_market_journey|smart_dca_journey|aapl_paper_quote_fixture_audit|aapl_paper_quote_fixture_cleanup|trader_source_time_parity|trader_paper_exit_reconciliation|trader_paper_exit_review_chain|trader_paper_exit_fixture_audit|trader_paper_exit_review_fixture_audit|trader_paper_exit_review_fixture_cleanup|trader_pair_fixture_cleanup|setup_strategy_journey_fixture_audit|setup_strategy_journey_fixture_cleanup|trader_strategy_schema_audit|closed_paper_trade_review|closed_paper_trade_review_chat|auto_paper_trade_history|portfolio_paper_fx|portfolio_paper_fx_schema|typed_entry_paper|coach_feed_triggers|coach_feed_journey|plan_review_journey|plan_review_journey_fixture_audit|plan_review_journey_fixture_cleanup|plan_review_journey_new_run_audit|plan_review_journey_new_run_cleanup|setup_strategy_journey|pair_context_journey|pair_context_journey_fixture_audit|pair_context_journey_fixture_cleanup|confirmed_lesson_pair_journey|confirmed_lesson_pair_fixture_audit|confirmed_lesson_pair_fixture_cleanup)$ ]]
+          [[ "$QA_PROFILE" =~ ^(auth_preflight|watchlist_browser_ui|watchlist_context_audit|manual_trade_source_audit|manual_trade_fixture_preflight|manual_trade_fixture_prepare|manual_trade_temporary_matrix|manual_trade_temporary_diagnose|manual_trade_temporary_cleanup|trade_review_preflight|manifest_key|manifest_version|targeted_regression|runtime_acceptance|action_contract_acceptance|full_release_acceptance|safety|latency|score2_stale_paper|score2_positive_paper|score2_outside_paper|score2_exact_eur_paper|score2_exact_usdt_paper|score2_weekly_smart_dca_paper|score2_finn_weekly_smart_dca_chain|trader_pair_score_continuity|trader_account_state_readback|aapl_paper_quote_coach|aapl_stale_quote_read|aapl_paper_bot_crud|aapl_bot_proposal_diagnose|aapl_closed_market_journey|smart_dca_journey|aapl_paper_quote_fixture_audit|aapl_paper_quote_fixture_cleanup|trader_source_time_parity|trader_paper_exit_reconciliation|trader_paper_exit_review_chain|trader_paper_exit_fixture_audit|trader_paper_exit_review_fixture_audit|trader_paper_exit_review_fixture_cleanup|trader_pair_fixture_cleanup|setup_strategy_journey_fixture_audit|setup_strategy_journey_fixture_cleanup|trader_strategy_schema_audit|closed_paper_trade_review|closed_paper_trade_review_chat|auto_paper_trade_history|portfolio_paper_fx|portfolio_paper_fx_schema|typed_entry_paper|coach_feed_triggers|coach_feed_journey|plan_review_journey|plan_review_journey_fixture_audit|plan_review_journey_fixture_cleanup|plan_review_journey_new_run_audit|plan_review_journey_new_run_cleanup|plan_review_journey_1510_audit|setup_strategy_journey|pair_context_journey|pair_context_journey_fixture_audit|pair_context_journey_fixture_cleanup|confirmed_lesson_pair_journey|confirmed_lesson_pair_fixture_audit|confirmed_lesson_pair_fixture_cleanup)$ ]]
           [[ "$MANIFEST_ID" =~ ^[a-z0-9][a-z0-9._-]{0,80}$ ]]
           [[ "$RUN_LABEL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$ ]]
           [ "${#MANIFEST_BUNDLE}" -le 65535 ]
@@ -342,6 +343,10 @@ jobs:
           fi
           if [ "$QA_PROFILE" = "plan_review_journey_new_run_cleanup" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "true" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^qa-plan-review-20261204-[0-9a-f]{8}$ ]]; }; then
             echo "The new plan-review cleanup requires exact fixture-only flags and the bound source label." >&2
+            exit 1
+          fi
+          if [ "$QA_PROFILE" = "plan_review_journey_1510_audit" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "false" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [ "$RUN_LABEL" != "qa-plan-review-1510-20261204" ]; }; then
+            echo "The 1510 plan-review audit requires read-only flags and its bound source label." >&2
             exit 1
           fi
           if [ "$QA_PROFILE" = "setup_strategy_journey" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "true" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "true" ]; }; then
@@ -674,6 +679,9 @@ jobs:
           fi
           if [ "$qa_profile" = "plan_review_journey_new_run_cleanup" ] && [ "$allow_fixture_actions" = "true" ] && [ "$allow_safe_fixture_execution" = "false" ]; then
             export FINN_QA_ALLOW_PLAN_REVIEW_NEW_CLEANUP=1
+          fi
+          if [ "$qa_profile" = "plan_review_journey_1510_audit" ] && [ "$allow_fixture_actions" = "false" ] && [ "$allow_safe_fixture_execution" = "false" ]; then
+            export FINN_QA_ALLOW_PLAN_REVIEW_1510_AUDIT=1
           fi
           if [ "$qa_profile" = "setup_strategy_journey" ] && [ "$allow_fixture_actions" = "true" ] && [ "$allow_safe_fixture_execution" = "true" ]; then
             export FINN_QA_ALLOW_SETUP_STRATEGY_JOURNEY=1
