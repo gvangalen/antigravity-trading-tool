@@ -1,15 +1,13 @@
 import asyncio
 import logging
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import Dict, Any, List, Optional
 from types import SimpleNamespace
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from backend.infrastructure.database import async_session_factory
-from backend.infrastructure.models import MarketData
 from backend.domain.technical_indicator_catalog import (
     get_active_technical_indicator_definitions,
     get_technical_indicator_definition,
@@ -17,12 +15,13 @@ from backend.domain.technical_indicator_catalog import (
 from backend.infrastructure.repositories.technical_data_repository import TechnicalDataRepository
 from backend.schemas.market_provider_schema import AssetRecord
 from backend.services.asset_catalog_service import AssetCatalogService
+from backend.services.market_data_provider_registry import MarketDataProviderRegistry
 from backend.services.technical_indicator_provider_registry import TechnicalIndicatorProviderRegistry
 from backend.services.providers.twelve_data_technical_indicator_adapter import TechnicalSourceRateLimited
 from backend.utils.technical_interpreter import calculate_rsi, fetch_technical_value
 from backend.utils.technical_interpreter import normalize_technical_value_for_rules
 from backend.utils.scoring_engine import score_indicator
-from backend.utils.scoring_utils import normalize_indicator_name, score_source_is_fresh
+from backend.utils.scoring_utils import normalize_indicator_name
 from backend.utils.db import get_db_connection
 from backend.services.onboarding_service import mark_step_completed
 from backend.utils.indicator_score_validation import require_indicator_score
@@ -34,6 +33,8 @@ class TechnicalDataService:
         self.session = session
         self.repository = TechnicalDataRepository(session)
         self.provider_registry = TechnicalIndicatorProviderRegistry()
+        self.market_provider_registry = MarketDataProviderRegistry()
+        self._live_crypto_rsi: dict[str, dict[str, Any]] = {}
 
     def _resolve_indicator_config(self, indicator_name: str, db_config: Optional[Any]) -> Optional[Any]:
         catalog_def = get_technical_indicator_definition(indicator_name)
@@ -324,9 +325,7 @@ class TechnicalDataService:
         asset_meta = await AssetCatalogService(self.session).get_asset(symbol)
         asset = AssetRecord(**asset_meta)
         if name == "rsi" and asset.asset_class == "crypto":
-            local_reading = await self._rsi_from_dated_market_history(asset.symbol)
-            if local_reading is not None:
-                return local_reading
+            return await self._rsi_from_live_market_candles(asset)
         provider = self.provider_registry.resolve_for_asset(asset, name)
         if provider is not None:
             read = getattr(provider, "fetch_indicator_reading", None)
@@ -351,34 +350,54 @@ class TechnicalDataService:
             symbol=symbol,
         )
 
-    async def _rsi_from_dated_market_history(self, symbol: str) -> dict[str, Any] | None:
-        """Use completed source candles already shared by the market score path."""
-        today = datetime.now(timezone.utc).date()
-        cutoff = datetime.combine(today - timedelta(days=60), time.min)
-        rows = (await self.session.execute(
-            select(MarketData.source_observed_at, MarketData.price).where(
-                MarketData.symbol == symbol.upper(),
-                MarketData.market_id.is_(None),
-                MarketData.source_observed_at >= cutoff,
-                MarketData.source_observed_at < datetime.combine(today, time.min),
-                MarketData.price.is_not(None),
-            ).order_by(MarketData.source_observed_at)
-        )).all()
-        by_day: dict[object, tuple[datetime, float]] = {}
-        for observed_at, raw_price in rows:
-            if observed_at is None:
+    async def _rsi_from_live_market_candles(self, asset: AssetRecord) -> dict[str, Any]:
+        """Match the chart's 1D venue series, including its current open candle.
+
+        The stored base-asset history contains snapshots as well as daily closes.
+        Selecting one row per day there cannot reproduce a venue RSI.
+        """
+        provider = self.market_provider_registry.resolve_for_asset(asset)
+        expected_symbol = str(asset.provider_symbol or f"{asset.symbol}{asset.quote_currency or 'USDT'}").upper()
+        cache_key = f"{provider.provider_name}:{expected_symbol}"
+        if cache_key in self._live_crypto_rsi:
+            return self._live_crypto_rsi[cache_key]
+
+        candles = await provider.fetch_candles(asset, "1d", limit=400)
+        latest_trade = getattr(provider, "fetch_latest_trade", None)
+        if not callable(latest_trade):
+            raise ValueError(f"Geen verifieerbaar handelsmoment voor RSI ({asset.symbol}).")
+        trade = await latest_trade(asset)
+        checked_at = datetime.now(timezone.utc)
+        today = checked_at.date()
+        trade_at = trade.get("observed_at") if isinstance(trade, dict) else None
+        trade_price = trade.get("price") if isinstance(trade, dict) else None
+        if (not isinstance(trade, dict) or trade.get("provider_symbol") != expected_symbol
+                or not isinstance(trade_at, datetime) or trade_at.tzinfo is None
+                or not isinstance(trade_price, (int, float)) or not isfinite(trade_price)
+                or trade_price <= 0 or trade_at.date() != today
+                or not timedelta(0) <= checked_at - trade_at <= timedelta(minutes=15)):
+            raise ValueError(f"Geen recente geverifieerde trade voor RSI ({asset.symbol}).")
+        by_day: dict[object, float] = {}
+        for candle in candles:
+            if (candle.timeframe != "1d" or candle.provider != provider.provider_name
+                    or candle.provider_symbol != expected_symbol
+                    or candle.period_start.date() > today):
                 continue
-            price = float(raw_price)
-            if isfinite(price) and price > 0:
-                by_day[observed_at.date()] = (observed_at, price)
-        closes = [item[1] for _, item in sorted(by_day.items())]
-        value = calculate_rsi(closes, period=14)
+            close = float(candle.close)
+            if isfinite(close) and close > 0:
+                by_day[candle.period_start.date()] = close
+        if today not in by_day:
+            raise ValueError(f"Geen actuele dagkaars voor RSI ({asset.symbol}).")
+        # A kline contains no last-update timestamp. Its open-day close is
+        # replaced with the venue's timestamped last trade, the same price
+        # that a chart uses for its current open daily candle.
+        by_day[today] = float(trade_price)
+        value = calculate_rsi([by_day[day] for day in sorted(by_day)], period=14)
         if value is None:
-            return None
-        observed_at = max(item[0] for item in by_day.values())
-        if not score_source_is_fresh("technical", "rsi", observed_at, symbol=symbol):
-            return None
-        return {"value": float(value), "observed_at": observed_at}
+            raise ValueError(f"Onvoldoende dagkaarsen voor RSI ({asset.symbol}).")
+        reading = {"value": float(value), "observed_at": trade_at}
+        self._live_crypto_rsi[cache_key] = reading
+        return reading
 
     async def _add_technical_indicator(
         self,

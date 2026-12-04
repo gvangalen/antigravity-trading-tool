@@ -4,6 +4,28 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## Feedactie en gecontroleerde crypto-RSI (4 december 2026)
+
+Phase: `CANDIDATE_CI_PENDING`. [PR #1520](https://github.com/gvangalen/antigravity-trading-tool/pull/1520)
+combineert de feedklikfix met de RSI-broncorrectie. Een ongelezen feedkaart
+wordt bij het openen van de bestemming of een bewerkbaar FINN-gesprek als
+gelezen gemarkeerd; de knop noemt de werkelijke bestemming. De legacy
+crypto-RSI gebruikt Binance-dagkaarsen en de laatste geverifieerde trade
+van hetzelfde paar als prijs en bronmoment van de open kaars. Ontbrekende,
+onjuiste of meer dan 15 minuten oude handelsdata worden niet als nieuwe
+RSI-score opgeslagen. Dit legacy pad is base-symbolgebonden en bewijst geen
+afzonderlijke BTC/EUR-RSI.
+
+Gemeten vóór release: 47 gerichte backendtests, de volledige lokale backendtest
+**6.126 passed, 8 skipped**, en 127 frontend-commandtests geslaagd; frontend
+typecheck, i18n-lint en build groen. Een lokale read-only
+aanroep van de echte Binance-provider leverde voor BTC/USDT een berekende
+RSI met getimestampte trade van minder dan een minuut oud. Onafhankelijke
+read-only Security-herreview vond na bronmoment- en netwerkklokcorrectie
+geen blocker. Onafhankelijke read-only QA-codeherreview vond na een extra
+stale-kaartnavigatiefix geen blocker. PR-CI, main-CI, Auto Deploy, publieke
+SHA-pariteit en onafhankelijke live QA zijn op dit moment nog niet voltooid.
+
 ## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
 
 Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. [PR #1501](https://github.com/gvangalen/antigravity-trading-tool/pull/1501)

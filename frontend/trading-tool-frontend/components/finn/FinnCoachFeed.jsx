@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useTranslation } from "@/app/providers/I18nProvider";
 import { fetchAuth } from "@/lib/api/auth";
 import { coachFeedHistoryCursor, readCoachFeedWithRetry } from "@/lib/finnCoachFeedRead.mjs";
-import { coachFeedDetailsHref } from "@/lib/finnCoachFeedLinks.mjs";
+import { coachFeedDetailsHref, coachFeedDestinationLabel, openFeedDestinationAfterRead } from "@/lib/finnCoachFeedLinks.mjs";
 import { visibleCoachFeedItems } from "@/lib/finnCoachFeedVisible.mjs";
 import { canDiscussFeedItem, canUpdateFeedStatus } from "@/lib/finnCoachFeedActions.mjs";
 import { coachFeedPresentation, coachFeedTime } from "@/lib/finnCoachFeedPresentation.mjs";
@@ -166,19 +166,22 @@ export default function FinnCoachFeed({ onDiscuss }) {
       if (history) setItems((current) => current.map((item) => item.id === id
         ? { ...item, status: action === "read" ? "read" : action } : item));
       else await refresh();
+      return true;
     } catch (error) {
       if (error?.status === 404) {
         // A score refresh or expired proposal can close an item between the
         // list request and the click. Reload the owner's active feed instead
         // of leaving an obsolete action and a generic error on screen.
         await refresh();
-        return;
+        return false;
       }
       setError(true);
+      return false;
     }
   };
 
   const discuss = (item) => {
+    if (item.status === "unread") void setStatus(item.id, "read");
     onDiscuss?.(item.id, coachFeedDiscussionQuestion(item, locale), item);
   };
 
@@ -215,8 +218,7 @@ export default function FinnCoachFeed({ onDiscuss }) {
           const showMenu = showMarkRead || (canDiscuss && !directDiscuss);
           const Icon = item.subject_type === "bot" || item.event_type === "bot_decision" ? Bot
             : isReport || item.subject_type === "report" ? FileText : Bell;
-          const detailsLabel = item.event_type === "data_blocked" && item.subject_type === "bot" && item.evidence?.missing_indicators
-            ? copy.reviewManualBuy : isReport ? copy.viewReport : item.event_type === "bot_decision" ? copy.viewBotDetails : copy.details;
+          const detailsLabel = coachFeedDestinationLabel(item, copy);
           return (
             <article key={item.id} className={`grid gap-x-3 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4 ${history ? "grid-cols-[36px_minmax(0,1fr)] gap-y-2 py-4" : "grid-cols-[26px_minmax(0,1fr)_auto] gap-y-1 py-3"}`}>
               <Icon size={history ? 27 : 23} strokeWidth={1.8} className="mt-1 text-slate-900 dark:text-slate-100 sm:mt-0" aria-hidden="true" />
@@ -239,11 +241,19 @@ export default function FinnCoachFeed({ onDiscuss }) {
                 ) : (
                   <a href={coachFeedDetailsHref(item)} aria-label={`${detailsLabel}: ${title} (${moment.label})`}
                     onClick={(event) => {
-                      if (!isReport || item.status !== "unread") return;
+                      if (item.status !== "unread") return;
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                        void setStatus(item.id, "read");
+                        return;
+                      }
                       event.preventDefault();
-                      void setStatus(item.id, "read").finally(() => {
-                        window.location.assign(coachFeedDetailsHref(item));
-                      });
+                      void openFeedDestinationAfterRead(
+                        () => setStatus(item.id, "read"),
+                        () => window.location.assign(coachFeedDetailsHref(item)),
+                      );
+                    }}
+                    onAuxClick={(event) => {
+                      if (event.button === 1 && item.status === "unread") void setStatus(item.id, "read");
                     }}
                     className={`inline-flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-blue-600 hover:underline ${history ? "" : "size-9 justify-center sm:size-auto"}`}>
                     <span className={history ? "" : "hidden sm:inline"}>{detailsLabel}</span><ArrowRight size={16} aria-hidden="true" />

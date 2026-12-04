@@ -54,6 +54,16 @@ test("fresh strategy card exposes direct Bespreek and separate mark-read action"
   assert.match(source, /fetchAuth\(`\/api\/assistant\/feed\/\$\{encodeURIComponent\(id\)\}\/\$\{action\}`/);
 });
 
+test("opening any unread feed destination or chat marks the update read", () => {
+  const source = readFileSync(new URL("../components/finn/FinnCoachFeed.jsx", import.meta.url), "utf8");
+  assert.match(source, /const discuss = \(item\) => \{\s*if \(item\.status === "unread"\) void setStatus\(item\.id, "read"\);/);
+  assert.match(source, /if \(item\.status !== "unread"\) return;[\s\S]*?event\.metaKey \|\| event\.ctrlKey/);
+  assert.match(source, /onAuxClick=\{\(event\) => \{\s*if \(event\.button === 1 && item\.status === "unread"\)/);
+  assert.doesNotMatch(source, /if \(!isReport \|\| item\.status !== "unread"\) return/);
+  assert.match(source, /openFeedDestinationAfterRead\(\s*\(\) => setStatus\(item\.id, "read"\)/);
+  assert.doesNotMatch(source, /setStatus\(item\.id, "read"\)\.finally/);
+});
+
 test("report discussion asks for the saved numeric score separately from current Analyse", () => {
   const question = coachFeedDiscussionQuestion({
     event_type: "daily_report_ready", symbol: "SOL",
