@@ -78,3 +78,14 @@ def test_pair_context_fixture_requires_explicit_flag_after_runner_reconnect():
     assert "export FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY=0" in source
     assert "export FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY=1" in source
     assert 'export FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY=$(printf \'%q\' "$FINN_QA_ALLOW_PAIR_CONTEXT_RECOVERY")' in run_script
+
+
+def test_plan_review_new_run_audit_remains_read_only_after_reconnect():
+    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    choices = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["qa_profile"]
+    assert "plan_review_journey_new_run_audit" in choices["options"]
+    source = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "export FINN_QA_ALLOW_PLAN_REVIEW_NEW_AUDIT=0" in source
+    assert 'if [ "$qa_profile" = "plan_review_journey_new_run_audit" ] && [ "$allow_fixture_actions" = "false" ] && [ "$allow_safe_fixture_execution" = "false" ]' in source
+    run_script = source.split('cat > "$state_dir/run.sh" <<RUNNER', 1)[1].split('\n          RUNNER', 1)[0]
+    assert 'export FINN_QA_ALLOW_PLAN_REVIEW_NEW_AUDIT=$(printf \'%q\' "$FINN_QA_ALLOW_PLAN_REVIEW_NEW_AUDIT")' in run_script
