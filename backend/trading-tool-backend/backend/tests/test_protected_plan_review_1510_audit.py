@@ -302,6 +302,7 @@ def test_second_run_with_wrong_selected_card_does_not_borrow_first_trace(monkeyp
     assert result["direct_runs"][1]["plan_calls"] is None
     assert result["direct_runs"][1]["answer_checks"] is None
     assert result["direct_runs"][1]["terminal_cause"] is None
+    assert result["direct_runs"][1]["terminal_detail"] is None
     assert result["direct_runs"][1]["read_scopes"] is None
     assert sum(sql.startswith("SELECT action,passed,reason_codes_json")
                for sql in conn.cur.statements) == 1
@@ -344,3 +345,39 @@ def test_read_scope_projection_is_bounded_and_unknowns_are_redacted():
     assert audit._read_scope_summary([{"result": {"results": [
         {"scope": {"private": True}, "status": ["private"]}
     ]}}])["categories"] == [{"scope": "other", "status": "other", "count": 1}]
+
+
+def test_terminal_code_projection_proves_only_responses_read_path():
+    code = "turn_contract_mismatch"
+    response = {
+        "mode": "UNAVAILABLE", "response_source": "v2_runtime",
+        "verifier_status": "failed", "uncertainty": [code],
+        "reasoning_provenance": {"reasoning_source": "responses_tool_loop",
+                                 "provider_response_id": "private"},
+        "content": "private answer",
+    }
+    assert audit._terminal_code_detail(response, code) == {
+        "run_error_code": code, "uncertainty_code": code,
+        "uncertainty_matches_run_code": True,
+        "complete_responses_read_proven": True,
+        "terminalize_unavailable_proven": False,
+    }
+    placeholder = {"mode": "UNAVAILABLE", "response_source": "v2_runtime",
+                   "verifier_status": "not_run", "uncertainty": ["unavailable"],
+                   "reasoning_provenance": {}}
+    assert audit._terminal_code_detail(placeholder, "private_failure") == {
+        "run_error_code": "other", "uncertainty_code": "other",
+        "uncertainty_matches_run_code": False,
+        "complete_responses_read_proven": False,
+        "terminalize_unavailable_proven": False,
+    }
+    assert "private" not in str(audit._terminal_code_detail(response, "private_failure"))
+
+
+def test_terminal_code_projection_malformed_provenance_fails_closed():
+    response = {"mode": "UNAVAILABLE", "response_source": "v2_runtime",
+                "verifier_status": ["failed"], "uncertainty": ["source_unavailable"],
+                "reasoning_provenance": {"reasoning_source": ["responses_tool_loop"]}}
+    result = audit._terminal_code_detail(response, "source_unavailable")
+    assert result["complete_responses_read_proven"] is False
+    assert result["run_error_code"] == "source_unavailable"
