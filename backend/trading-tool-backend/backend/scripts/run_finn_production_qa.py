@@ -87,6 +87,8 @@ ALLOWED_PROFILES = {
     "coach_feed_triggers",
     "coach_feed_journey",
     "plan_review_journey",
+    "plan_review_journey_fixture_audit",
+    "plan_review_journey_fixture_cleanup",
     "setup_strategy_journey",
     "pair_context_journey",
     "pair_context_journey_fixture_audit",
@@ -442,6 +444,11 @@ def profile_error_category(profile: str, error: Exception) -> str:
         from backend.scripts.probe_protected_plan_review_journey import FAILURES
         code = str(error)
         return code if code in FAILURES else "plan_feed_runtime_failed"
+    if profile in {"plan_review_journey_fixture_audit",
+                   "plan_review_journey_fixture_cleanup"}:
+        from backend.scripts.probe_protected_plan_review_recovery import SAFE_ERRORS
+        code = str(error)
+        return code if code in SAFE_ERRORS else "plan_feed_recovery_failed"
     if profile == "setup_strategy_journey":
         from backend.scripts.probe_protected_setup_strategy_journey import FAILURES
         code = str(error)
@@ -4600,6 +4607,28 @@ def main() -> int:
                 report[args.profile] = run_plan_feed(fixture_namespace or "", args.release_sha)
                 report["safety"]["live_trading_calls"] = report[args.profile]["live_calls"]
                 report["outcome"] = "passed" if report[args.profile]["result"] == "PASS" else "failed"
+                report["qa_status"] = "COMPLETED"
+            elif args.profile in {"plan_review_journey_fixture_audit",
+                                       "plan_review_journey_fixture_cleanup"}:
+                cleanup = args.profile == "plan_review_journey_fixture_cleanup"
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_PLAN_REVIEW_RECOVERY") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"
+                        or (os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") == "1") != cleanup):
+                    raise ValueError("plan_feed_not_authorized")
+                from backend.scripts.probe_protected_plan_review_recovery import (
+                    audit_fixture, cleanup_fixture,
+                )
+
+                report["protected_profile_attempted"] = True
+                report["safety"]["read_only_profile"] = not cleanup
+                report[args.profile] = (
+                    cleanup_fixture(args.run_label, args.release_sha) if cleanup
+                    else audit_fixture(args.run_label, args.release_sha)
+                )
+                report["outcome"] = (
+                    "failed" if report[args.profile].get("result") == "FAIL" else "passed"
+                )
                 report["qa_status"] = "COMPLETED"
             elif args.profile == "setup_strategy_journey":
                 if args.manifest_id != "none" or args.manifest_bundle_path:
