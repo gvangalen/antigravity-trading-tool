@@ -40,3 +40,11 @@ export function coachFeedDestinationLabel(item = {}, copy = {}) {
   if (item.subject_type === "asset") return copy.openAnalysis;
   return copy.openPage;
 }
+
+export async function openFeedDestinationAfterRead(markRead, navigate) {
+  if (await markRead()) {
+    navigate();
+    return true;
+  }
+  return false;
+}

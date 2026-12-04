@@ -60,6 +60,8 @@ test("opening any unread feed destination or chat marks the update read", () => 
   assert.match(source, /if \(item\.status !== "unread"\) return;[\s\S]*?event\.metaKey \|\| event\.ctrlKey/);
   assert.match(source, /onAuxClick=\{\(event\) => \{\s*if \(event\.button === 1 && item\.status === "unread"\)/);
   assert.doesNotMatch(source, /if \(!isReport \|\| item\.status !== "unread"\) return/);
+  assert.match(source, /openFeedDestinationAfterRead\(\s*\(\) => setStatus\(item\.id, "read"\)/);
+  assert.doesNotMatch(source, /setStatus\(item\.id, "read"\)\.finally/);
 });
 
 test("report discussion asks for the saved numeric score separately from current Analyse", () => {

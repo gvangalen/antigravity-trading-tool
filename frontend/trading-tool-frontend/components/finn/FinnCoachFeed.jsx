@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useTranslation } from "@/app/providers/I18nProvider";
 import { fetchAuth } from "@/lib/api/auth";
 import { coachFeedHistoryCursor, readCoachFeedWithRetry } from "@/lib/finnCoachFeedRead.mjs";
-import { coachFeedDetailsHref, coachFeedDestinationLabel } from "@/lib/finnCoachFeedLinks.mjs";
+import { coachFeedDetailsHref, coachFeedDestinationLabel, openFeedDestinationAfterRead } from "@/lib/finnCoachFeedLinks.mjs";
 import { visibleCoachFeedItems } from "@/lib/finnCoachFeedVisible.mjs";
 import { canDiscussFeedItem, canUpdateFeedStatus } from "@/lib/finnCoachFeedActions.mjs";
 import { coachFeedPresentation, coachFeedTime } from "@/lib/finnCoachFeedPresentation.mjs";
@@ -166,15 +166,17 @@ export default function FinnCoachFeed({ onDiscuss }) {
       if (history) setItems((current) => current.map((item) => item.id === id
         ? { ...item, status: action === "read" ? "read" : action } : item));
       else await refresh();
+      return true;
     } catch (error) {
       if (error?.status === 404) {
         // A score refresh or expired proposal can close an item between the
         // list request and the click. Reload the owner's active feed instead
         // of leaving an obsolete action and a generic error on screen.
         await refresh();
-        return;
+        return false;
       }
       setError(true);
+      return false;
     }
   };
 
@@ -245,9 +247,10 @@ export default function FinnCoachFeed({ onDiscuss }) {
                         return;
                       }
                       event.preventDefault();
-                      void setStatus(item.id, "read").finally(() => {
-                        window.location.assign(coachFeedDetailsHref(item));
-                      });
+                      void openFeedDestinationAfterRead(
+                        () => setStatus(item.id, "read"),
+                        () => window.location.assign(coachFeedDetailsHref(item)),
+                      );
                     }}
                     onAuxClick={(event) => {
                       if (event.button === 1 && item.status === "unread") void setStatus(item.id, "read");

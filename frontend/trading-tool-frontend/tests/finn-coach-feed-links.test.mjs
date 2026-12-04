@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { coachFeedDetailsHref, coachFeedDestinationLabel } from "../lib/finnCoachFeedLinks.mjs";
+import { coachFeedDetailsHref, coachFeedDestinationLabel, openFeedDestinationAfterRead } from "../lib/finnCoachFeedLinks.mjs";
+
+test("an obsolete unread feed card cannot navigate after its read endpoint returns 404", async () => {
+  const opened = [];
+  assert.equal(await openFeedDestinationAfterRead(async () => false, () => opened.push("opened")), false);
+  assert.deepEqual(opened, []);
+  assert.equal(await openFeedDestinationAfterRead(async () => true, () => opened.push("opened")), true);
+  assert.deepEqual(opened, ["opened"]);
+});
 
 test("weekly coaching links to its saved reflection week", () => {
   assert.equal(coachFeedDetailsHref({subject_type: "reflection",
