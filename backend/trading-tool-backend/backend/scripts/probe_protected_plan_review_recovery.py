@@ -35,6 +35,15 @@ READ_TOOLS = frozenset({
     "get_market_snapshot", "get_current_score", "get_decision_history",
     "get_saved_setup", "get_saved_setup_inventory",
 })
+DIAGNOSTIC_READ_TOOLS = READ_TOOLS | frozenset({
+    "read_active_setup", "read_linked_strategy", "read_linked_strategies",
+    "read_linked_bot", "read_bot_status", "read_profile", "read_portfolio",
+    "read_confirmed_lessons", "read_market_snapshot", "read_asset_scores",
+    "read_user_preferences", "read_active_asset", "read_indicator_configuration",
+    "read_setup_market_matches", "read_forward_returns", "read_macro_snapshot",
+    "read_technical_snapshot", "read_watchlist", "read_latest_report",
+    "read_review_history", "read_saved_setup_inventory",
+})
 TOOL_STATUSES = frozenset({"requested", "executing", "completed", "failed"})
 CARD_STATUSES = frozenset({"unread", "read", "handled", "resolved"})
 READ_SCOPES = frozenset({
@@ -142,6 +151,30 @@ def _tool_call_bound(call: tuple, run_ids: set[str], child: int,
     return True
 
 
+def _match_state(selector: object, key: str, expected: object) -> str:
+    if not isinstance(selector, dict) or key not in selector:
+        return "missing"
+    return "match" if str(selector[key]) == str(expected) else "mismatch"
+
+
+def _tool_diagnostic(call: tuple, run_ids: set[str], child: int,
+                     setup_id: int | None, market_id: int | None) -> dict:
+    run_id, name, status, selector, success = call
+    return {
+        "name": name if name in DIAGNOSTIC_READ_TOOLS else "other_or_action",
+        "allowed_by_cleanup": name in READ_TOOLS,
+        "run_bound": run_id in run_ids,
+        "status": status if status in TOOL_STATUSES else "other",
+        "success": "true" if success is True else "false" if success is False else "unknown",
+        "selector": {key: _match_state(selector, key, expected) for key, expected in (
+            ("asset", "BTC"), ("symbol", "BTC"), ("quote_currency", "USDT"),
+            ("pair", "BTC/USDT"), ("trading_pair", "BTC/USDT"),
+            ("setup_id", setup_id), ("_selected_feed_setup_id", setup_id),
+            ("market_id", market_id), ("user_id", child),
+        )},
+    }
+
+
 def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
     with conn.cursor() as cur:
         cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s", (bound,))
@@ -199,24 +232,43 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         feeds = cur.fetchall()
         cards = {}
         card_ok = len(feeds) == 1 and setup_ok
+        card_mismatches = set()
+        if len(feeds) != 1:
+            card_mismatches.add("card_count")
         for row in feeds:
             item_id, event_key, event_type, subject_type, subject_id, symbol, status, evidence = row
             matching = next((quote for quote in ("USDT", "EUR")
                              if setup_ok and str(btc[quote][0]) == str(subject_id)), None)
-            if not matching or matching in {value[0] for value in cards.values()}:
+            if not matching:
+                card_mismatches.add("subject_setup")
+            duplicate_pair = matching in {value[0] for value in cards.values()}
+            if duplicate_pair:
+                card_mismatches.add("duplicate_pair")
+            if not matching or duplicate_pair:
                 card_ok = False
                 continue
             cards[str(item_id)] = (matching, btc[matching][0])
+            checks = {
+                "event_key": event_key == f"plan-review:{btc[matching][0]}",
+                "event_type": event_type == "plan_review",
+                "subject_type": subject_type == "setup",
+                "symbol": symbol == "BTC",
+                "status": status in CARD_STATUSES,
+                "evidence_type": isinstance(evidence, dict),
+                "evidence_setup": isinstance(evidence, dict)
+                    and evidence.get("setup_id") == btc[matching][0],
+                "evidence_market": isinstance(evidence, dict)
+                    and evidence.get("market_id") == btc[matching][3],
+                "evidence_pair": isinstance(evidence, dict)
+                    and evidence.get("trading_pair") == f"BTC/{matching}",
+            }
+            card_mismatches.update(key for key, passed in checks.items() if not passed)
             card_ok = card_ok and (
-                event_key == f"plan-review:{btc[matching][0]}"
-                and event_type == "plan_review" and subject_type == "setup"
-                and symbol == "BTC" and status in CARD_STATUSES
-                and isinstance(evidence, dict)
-                and evidence.get("setup_id") == btc[matching][0]
-                and evidence.get("market_id") == btc[matching][3]
-                and evidence.get("trading_pair") == f"BTC/{matching}"
+                all(checks.values())
             )
         card_ok = card_ok and {quote for quote, _ in cards.values()} == {"USDT"}
+        if {quote for quote, _ in cards.values()} != {"USDT"}:
+            card_mismatches.add("selected_pair")
         cur.execute("""SELECT id,status,error_code,response_json,client_context_json
                        FROM finn_v2_runs WHERE user_id=%s ORDER BY created_at,id""", (child,))
         runs = cur.fetchall()
@@ -227,6 +279,13 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         run_ids = {row[0] for row in runs}
         expected_setup = btc["USDT"][0] if setup_ok else None
         expected_market = btc["USDT"][3] if setup_ok else None
+        diagnostic_calls = sorted(calls, key=lambda call: (
+            call[1] in READ_TOOLS,
+            _tool_call_bound(call, run_ids, child, expected_setup, expected_market),
+        ))
+        tool_diagnostics = [_tool_diagnostic(call, run_ids, child,
+                                            expected_setup, expected_market)
+                            for call in diagnostic_calls[:12]]
         tool_call_binding_ok = all(_tool_call_bound(
             call, run_ids, child, expected_setup, expected_market) for call in calls)
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
@@ -259,6 +318,10 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                 "bot": bots[0][0] if bot_ok else None,
                 "marker_bound": marker_ok, "setup_shape_ok": setup_ok,
                 "card_shape_ok": card_ok, "owner_scope_ok": run_scope_ok,
+                "card_mismatch_fields": sorted(card_mismatches),
+                "tool_call_count": min(len(calls), 13),
+                "tool_diagnostics_truncated": len(calls) > 12,
+                "tool_diagnostics": tool_diagnostics,
                 "terminal_turns": all(row[1] in TERMINAL_STATUSES for row in runs),
                 "run_count": min(len(runs), 4), "turns": turns,
                 "unexpected_tool_call_present": unexpected_tool_call,
