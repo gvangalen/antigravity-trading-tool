@@ -48,10 +48,12 @@ def test_recovery_authorization_is_exact_and_execution_free(monkeypatch):
 
 
 class _Cursor:
-    def __init__(self, *, bad_card=False, bad_marker=False, extra_card=False):
+    def __init__(self, *, bad_card=False, bad_marker=False, extra_card=False,
+                 unexpected_tool=False):
         self.bad_card = bad_card
         self.bad_marker = bad_marker
         self.extra_card = extra_card
+        self.unexpected_tool = unexpected_tool
         self.rows = []
         self.rowcount = 0
         self.statements = []
@@ -105,6 +107,8 @@ class _Cursor:
             self.rows = [("run-u", "get_active_plan_and_strategy", "completed",
                           {"setup_id": 2, "_selected_feed_setup_id": 2,
                            "asset": "BTC", "quote_currency": "USDT"}, True)]
+            if self.unexpected_tool:
+                self.rows.append(("run-u", "confirm_order", "failed", {}, False))
         elif sql.startswith("SELECT run_id,state_json FROM finn_v2_runtime_contracts"):
             self.rows = [("run-u", {"responses_exchange": {"tool_trace": [{
                 "name": "get_active_plan_and_strategy", "result": {"results": [
@@ -174,7 +178,8 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
                for sql, _ in cursor.statements)
 
 
-@pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card"])
+@pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card",
+                                     "unexpected_tool"])
 def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
     _authorize(monkeypatch)
     cursor = _Cursor(**{variant: True})
@@ -183,6 +188,9 @@ def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
     result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
     assert result["fixture_state"] == "RETAINED_UNVERIFIED"
     assert result["safe_to_cleanup"] is False
+    if variant == "unexpected_tool":
+        assert result["unexpected_tool_call_present"] is True
+        assert "confirm_order" not in str(result)
     if variant == "bad_marker":
         assert not any("FROM finn_v2_runs" in sql for sql, _ in cursor.statements)
 

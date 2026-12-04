@@ -198,6 +198,7 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
         cur.execute("""SELECT run_id,tool_name,status,selector_json,success
                        FROM finn_v2_tool_calls WHERE user_id=%s""", (child,))
         calls = cur.fetchall()
+        unexpected_tool_call = any(call[1] not in READ_TOOLS for call in calls)
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
                        WHERE user_id=%s""", (child,))
         contracts = {run_id: state for run_id, state in cur.fetchall()}
@@ -217,7 +218,8 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                         and float(portfolios[0][1] or 0) == 0
                         and float(portfolios[0][2] or 0) == 0)
         safe = (marker_ok and setup_ok and strategy_ok and bot_ok and card_ok
-                and run_scope_ok and not any(financial.values()) and portfolio_ok)
+                and run_scope_ok and not unexpected_tool_call
+                and not any(financial.values()) and portfolio_ok)
         return {"fixture_state": "QUARANTINED_INACTIVE" if safe else "RETAINED_UNVERIFIED",
                 "safe_to_cleanup": safe, "child": child,
                 "bot": bots[0][0] if bot_ok else None,
@@ -225,6 +227,7 @@ def _target(conn, namespace: str, bound: int, *, lock: bool) -> dict:
                 "card_shape_ok": card_ok, "owner_scope_ok": run_scope_ok,
                 "terminal_turns": all(row[1] in TERMINAL_STATUSES for row in runs),
                 "run_count": min(len(runs), 4), "turns": turns,
+                "unexpected_tool_call_present": unexpected_tool_call,
                 "financial_rows_present": any(financial.values()),
                 "inactive_portfolio_empty": portfolio_ok}
 
