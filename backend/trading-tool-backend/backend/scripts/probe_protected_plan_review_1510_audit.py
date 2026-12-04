@@ -114,17 +114,22 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
         turns = target.get("turns") or []
         selected = [row for row in target.get("feed_diagnostics") or []
                     if row.get("selected_by_run") is True]
-        selected_bound = (len(selected) == 1 and selected[0].get("event_type") == "plan_review"
-                          and selected[0].get("subject_relation") == "usdt"
-                          and selected[0].get("event_key_matches_subject_plan") is True
-                          and selected[0].get("evidence_pair") == "btc_usdt"
-                          and selected[0].get("evidence_setup_matches_subject") is True
-                          and len(turns) == 1
-                          and turns[0].get("selected_card_bound") is True
-                          and target.get("owner_scope_ok") is True
-                          and target.get("setup_shape_ok") is True
-                          and target.get("bot") is not None)
-        plan_calls = {"call_count": 0, "truncated": False, "calls": [], "all_exact": False}
+        card = selected[0] if len(selected) == 1 else {}
+        binding_checks = {
+            "one_selected_card": len(selected) == 1,
+            "event_type_plan_review": card.get("event_type") == "plan_review",
+            "subject_usdt": card.get("subject_relation") == "usdt",
+            "event_key_exact": card.get("event_key_matches_subject_plan") is True,
+            "evidence_pair_usdt": card.get("evidence_pair") == "btc_usdt",
+            "evidence_setup_exact": card.get("evidence_setup_matches_subject") is True,
+            "one_turn_selected": len(turns) == 1
+                and turns[0].get("selected_card_bound") is True,
+            "owner_run_scope": target.get("owner_scope_ok") is True,
+            "setup_shape": target.get("setup_shape_ok") is True,
+            "inactive_bot_present": target.get("bot") is not None,
+        }
+        selected_bound = all(binding_checks.values())
+        plan_calls = None
         if (selected_bound and len(setups) == 1 and len(runs) == 1
                 and setups[0][1] == plan.NAMES["USDT"]):
             state = runs[0][4] if isinstance(runs[0][4], dict) else {}
@@ -148,6 +153,7 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
             "marker_bound": marker_bound,
             "setup_shape_ok": target.get("setup_shape_ok") is True,
             "selected_plan_card_bound": selected_bound,
+            "selected_plan_card_checks": binding_checks,
             "financial_rows_present": target.get("financial_rows_present"),
             "inactive_portfolio_empty": target.get("inactive_portfolio_empty"),
             "run_count": target.get("run_count", 0),
@@ -155,9 +161,10 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
                          "error_code": turn.get("error_code", "unknown")},
             "answer_checks": {key: checks.get(key) is True for key in (
                 "current_status_first", "setup", "pair", "practical_check",
-                "other_pair_absent", "no_fabricated_buy")},
+                "other_pair_absent", "no_fabricated_buy")} if selected_bound else None,
             "proposal_rows_present": proposal_rows != 0 if selected_bound else None,
             "plan_calls": plan_calls,
+            "trace_withheld": plan_calls is None,
         }
     finally:
         conn.rollback()

@@ -167,7 +167,9 @@ def test_audit_projects_no_raw_answer_or_ids_and_never_enables_cleanup(monkeypat
     result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
     assert result["fixture_state"] == "QUARANTINED_INACTIVE"
     assert result["safe_to_cleanup"] is False
+    assert all(result["selected_plan_card_checks"].values())
     assert result["plan_calls"]["all_exact"] is True
+    assert result["trace_withheld"] is False
     assert result["answer_checks"]["current_status_first"] is False
     assert result["answer_checks"]["setup"] is False
     assert result["proposal_rows_present"] is False
@@ -196,7 +198,33 @@ def test_wrong_card_event_key_does_not_project_plan_trace(monkeypatch):
     })
     result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
     assert result["selected_plan_card_bound"] is False
-    assert result["plan_calls"]["call_count"] == 0
+    assert result["selected_plan_card_checks"]["event_key_exact"] is False
+    assert result["selected_plan_card_checks"]["owner_run_scope"] is True
+    assert result["plan_calls"] is None
+    assert result["trace_withheld"] is True
+    assert result["answer_checks"] is None
     assert result["terminal"]["status"] == "unknown"
     assert result["proposal_rows_present"] is None
     assert result["fixture_state"] == "RETAINED_UNVERIFIED"
+
+
+def test_ambiguous_selected_cards_only_export_fixed_booleans(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn()
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "child": 44, "marker_bound": True, "setup_shape_ok": True,
+        "bot": 55, "owner_scope_ok": True, "financial_rows_present": False,
+        "inactive_portfolio_empty": True, "run_count": 1,
+        "turns": [{"selected_card_bound": True}],
+        "feed_diagnostics": [{"selected_by_run": True,
+                              "event_type": "private-one"},
+                             {"selected_by_run": True,
+                              "event_type": "private-two"}],
+    })
+    result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    assert result["selected_plan_card_checks"]["one_selected_card"] is False
+    assert result["selected_plan_card_bound"] is False
+    assert result["plan_calls"] is None
+    assert result["answer_checks"] is None
+    assert "private-one" not in str(result) and "private-two" not in str(result)
