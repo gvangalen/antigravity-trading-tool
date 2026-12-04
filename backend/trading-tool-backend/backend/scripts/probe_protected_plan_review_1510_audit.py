@@ -27,6 +27,21 @@ VERIFIER_ACTIONS = frozenset({
     "downgrade_to_clarification", "downgrade_to_unavailable", "reject",
 })
 READ_STATUSES = recovery.READ_STATUSES | {"executing"}
+TERMINAL_REASON_CODES = frozenset({
+    "responses_evidence_not_verified", "no_evidence_available",
+    "personal_fit_not_established", "current_market_claim_unverified",
+    "saved_action_claim_unverified", "trading_outcome_claim_unverified",
+    "user_condition_bypass_blocked", "saved_entity_type_unverified",
+    "turn_contract_mismatch", "price_relation_conflicts_with_source",
+    "profile_presence_conflicts_with_source", "latest_quote_conflicts_with_source",
+    "source_moment_conflicts_with_source", "source_unavailable",
+    "insufficient_evidence", "responses_tool_execution_failed",
+    "responses_provider_timeout",
+})
+RESPONSES_READ_SOURCES = frozenset({
+    "responses_tool_loop", "owner_scoped_account_projection",
+    "responses_typed_capability_facts",
+})
 
 
 def _authorized(run_label: str, current_sha: str) -> int:
@@ -212,6 +227,38 @@ def _terminal_cause(conn, child: int, run_id: str, error_code: object,
             "verifier_rows_truncated": len(verifier_rows) > 3}
 
 
+def _terminal_code_detail(response: object, error_code: object) -> dict:
+    value = response if isinstance(response, dict) else {}
+    code = error_code if isinstance(error_code, str) else None
+    uncertainty = value.get("uncertainty")
+    uncertainty_code = (uncertainty[0] if isinstance(uncertainty, list)
+                        and len(uncertainty) == 1
+                        and isinstance(uncertainty[0], str) else None)
+    provenance = value.get("reasoning_provenance")
+    source = (provenance.get("reasoning_source")
+              if isinstance(provenance, dict) else None)
+    verifier_status = value.get("verifier_status")
+    exact_uncertainty = bool(code and uncertainty == [code])
+    responses_read_proven = bool(
+        value.get("mode") == "UNAVAILABLE"
+        and value.get("response_source") == "v2_runtime"
+        and isinstance(verifier_status, str)
+        and verifier_status in {"failed", "not_run"}
+        and exact_uncertainty
+        and isinstance(source, str) and source in RESPONSES_READ_SOURCES
+    )
+    return {
+        "run_error_code": code if code in TERMINAL_REASON_CODES else
+            "other" if code else "none",
+        "uncertainty_code": uncertainty_code if uncertainty_code in TERMINAL_REASON_CODES
+            else "other" if uncertainty_code else "missing_or_multiple",
+        "uncertainty_matches_run_code": exact_uncertainty,
+        "complete_responses_read_proven": responses_read_proven,
+        # The placeholder response shape is shared, so it cannot prove this path.
+        "terminalize_unavailable_proven": False,
+    }
+
+
 def audit_fixture(run_label: str, current_sha: str) -> dict:
     bound = _authorized(run_label, current_sha)
     conn = fixture._connection()
@@ -281,10 +328,12 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
                 answer_kind = (exchange.get("answer_kind")
                                if isinstance(exchange, dict) else None)
                 cause = _terminal_cause(conn, child, run[0], run[2], run[1])
+                terminal_detail = _terminal_code_detail(run[3], run[2])
                 read_scopes = _read_scope_summary(trace)
             else:
                 answer_kind = None
                 cause = None
+                terminal_detail = None
                 read_scopes = None
             response = run[3] if direct_bound and isinstance(run[3], dict) else {}
             content = response.get("content") if isinstance(response.get("content"), str) else ""
@@ -304,6 +353,7 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
                                 and answer_kind in ANSWER_KINDS else
                                 "other" if answer_kind else "missing") if direct_bound else None,
                 "terminal_cause": cause,
+                "terminal_detail": terminal_detail,
                 "read_scopes": read_scopes,
                 "trace_withheld": plan_calls is None,
             })
