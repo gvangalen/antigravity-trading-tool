@@ -13,7 +13,9 @@ import re
 
 from openai import AsyncOpenAI
 
-from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+from backend.services.finn_v2_responses_front_door import (
+    FinnResponsesFrontDoor, _complete_selected_plan_status,
+)
 from backend.services.finn_v2_responses_loop import FinnResponsesLoop
 
 
@@ -40,7 +42,7 @@ async def run() -> dict[str, bool]:
         return {"status": "completed", "tool": call.name, "results": [
             {"scope": "read_active_setup", "status": "completed", "data": {
                 "setup_id": 17, "name": "Rustig BTC Plan", "symbol": "BTC",
-                "trading_pair": "BTC/USDT", "status": "matches",
+                "pair": "BTC/USDT", "status": "matches",
                 "benchmark_score_min": 40, "benchmark_score_max": 60}},
             {"scope": "read_linked_strategy", "status": "completed", "data": {
                 "name": "Wacht op bevestiging", "setup_id": 17}},
@@ -74,6 +76,7 @@ async def run() -> dict[str, bool]:
             locale="nl", model_led_coach=True, read_only_turn=True,
             required_read_tool_name="get_active_plan_and_strategy",
         )
+        result = _complete_selected_plan_status(result, feed, "nl")
         answer = result.text.casefold()
         return {
             "provider_answer_completed": result.answer_kind == "free_text" and bool(answer.strip()),
@@ -82,6 +85,9 @@ async def run() -> dict[str, bool]:
                                       for row in result.tool_trace),
             "exact_pair": "btc/usdt" in answer and "btc/eur" not in answer,
             "saved_plan": "rustig btc plan" in answer,
+            "plan_status_first": answer.startswith(
+                "je setup rustig btc plan voor btc/usdt voldoet nu aan de gemeten scorevoorwaarde."
+            ),
             "practical_step": bool(re.search(r"\b(?:controleer|bekijk|wacht|check)\b", answer)),
             "no_invented_fill": not re.search(r"(?:heeft|is)\s+(?:al\s+)?gekocht|koop\s+nu", answer),
             "no_generic_score_disclaimer": "geen koopsein" not in answer

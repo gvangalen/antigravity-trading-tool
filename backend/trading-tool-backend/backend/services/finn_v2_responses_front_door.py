@@ -1298,6 +1298,158 @@ def _complete_selected_strategy_advice(
                    model_owned_repair=False)
 
 
+def _complete_selected_plan_status(
+    result: FinnResponsesResult, facts: list[dict[str, Any]] | None, locale: str,
+) -> FinnResponsesResult:
+    """Lead a selected plan discussion with its reread, owner-bound setup status."""
+    if result.answer_kind != "free_text" or not result.text:
+        return result
+    target = _selected_plan_review_target(facts)
+    if target is None:
+        return result
+    setup_id, asset, quote = target
+    pair = f"{asset}/{quote}"
+    rows = [item["facts"] for item in facts or []
+            if isinstance(item, dict) and isinstance(item.get("facts"), dict)]
+    selected = next((row for row in rows if row.get("event_type") == "plan_review"
+                     and row.get("selection_origin") == "current_run"
+                     and row.get("historical_notification") is True), None)
+    current = next((row for row in rows if selected and row.get("feed_item_id") == selected.get("feed_item_id")
+                    and isinstance(row.get("current_setup"), dict)), None)
+    setup = (current or {}).get("current_setup") or {}
+    name = " ".join(str(setup.get("name") or "").split())[:100]
+    if not name:
+        return result
+    # A historical card alone is insufficient. The answer must be supported by
+    # a completed read of precisely the selected owner's saved setup.
+    plan_calls = [call for call in result.tool_trace
+                  if isinstance(call, dict)
+                  and call.get("name") == "get_active_plan_and_strategy"]
+    verified = bool(plan_calls)
+    for call in plan_calls:
+        setup_reads = [item for item in (call.get("result") or {}).get("results") or []
+                       if isinstance(item, dict) and item.get("scope") == "read_active_setup"]
+        if len(setup_reads) != 1:
+            verified = False
+            break
+        read = setup_reads[0]
+        data = read.get("data")
+        if (read.get("status") != "completed" or not isinstance(data, dict)
+                or str(data.get("setup_id")) != str(setup_id)
+                or str(data.get("pair") or "").upper() != pair
+                or str(data.get("name") or "") != name):
+            verified = False
+            break
+    if not verified:
+        return result
+    status = str(setup.get("status") or "")
+    language = str(locale or "nl").split("-")[0].lower()
+    status_text = {
+        "matches": {
+            "nl": "voldoet nu aan de gemeten scorevoorwaarde",
+            "en": "currently meets the measured score condition",
+            "de": "erfüllt derzeit die gemessene Score-Bedingung",
+        },
+        "outside_conditions": {
+            "nl": "voldoet nu niet aan de opgeslagen scorevoorwaarde",
+            "en": "currently falls outside the saved score condition",
+            "de": "liegt derzeit außerhalb der gespeicherten Score-Bedingung",
+        },
+        "insufficient_data": {
+            "nl": "kan ik met de beschikbare scores nog niet volledig beoordelen",
+            "en": "cannot yet be fully assessed from the available scores",
+            "de": "kann ich mit den verfügbaren Scores noch nicht vollständig beurteilen",
+        },
+        "not_assessed": {
+            "nl": "kan ik op dit moment niet volledig beoordelen",
+            "en": "cannot be fully assessed right now",
+            "de": "kann ich derzeit nicht vollständig beurteilen",
+        },
+        "unconfigured": {
+            "nl": "heeft nog geen vastgelegde scorevoorwaarde",
+            "en": "has no saved score condition yet",
+            "de": "hat noch keine gespeicherte Score-Bedingung",
+        },
+    }.get(status, {}).get(language)
+    if not status_text:
+        return result
+    opening = {
+        "nl": f"Je setup {name} voor {pair} {status_text}.",
+        "en": f"Your setup {name} for {pair} {status_text}.",
+        "de": f"Dein Setup {name} für {pair} {status_text}.",
+    }.get(language, f"Je setup {name} voor {pair} {status_text}.")
+    # Do not append the unverified model prose to a corrected opening: it may
+    # assert the opposite plan status later in the paragraph. Use only a
+    # bounded, practical continuation from the same verified owner reads.
+    position = ""
+    position_reads: list[tuple[int, float]] = []
+    for call in plan_calls:
+        portfolio_reads = [item for item in (call.get("result") or {}).get("results") or []
+                           if isinstance(item, dict) and item.get("scope") == "read_portfolio"]
+        if (len(portfolio_reads) != 1 or portfolio_reads[0].get("status") != "completed"
+                or not isinstance(portfolio_reads[0].get("data"), dict)):
+            break
+        bots = portfolio_reads[0]["data"].get("bots")
+        if not isinstance(bots, list):
+            break
+        linked = [bot for bot in bots if isinstance(bot, dict)
+                  and str(bot.get("setup_id")) == str(setup_id)
+                  and str(bot.get("symbol") or "").upper() == asset
+                  and bot.get("is_live") is False
+                  and bot.get("portfolio_initialized") is True]
+        if len(linked) != 1:
+            break
+        bot_id = linked[0].get("bot_id")
+        quantity = linked[0].get("position_qty")
+        if (type(bot_id) is not int or bot_id <= 0
+                or type(quantity) not in {int, float} or not math.isfinite(quantity)
+                or quantity < 0):
+            break
+        position_reads.append((bot_id, float(quantity)))
+    if len(position_reads) == len(plan_calls) and len(set(position_reads)) == 1:
+        quantity = position_reads[0][1]
+        position = {
+            "nl": (f"Volgens je gekoppelde Paper-bot staat er {quantity:g} {asset} open. "
+                   if quantity else f"Volgens je gekoppelde Paper-bot staat er geen {asset}-positie open. "),
+            "en": (f"Your linked Paper bot has {quantity:g} {asset} open. "
+                   if quantity else f"Your linked Paper bot has no open {asset} position. "),
+            "de": (f"Dein verknüpfter Paper-Bot hält {quantity:g} {asset}. "
+                   if quantity else f"Dein verknüpfter Paper-Bot hält derzeit keine {asset}-Position. "),
+        }.get(language, "")
+    next_check = {
+        "matches": {
+            "nl": "Controleer nu welke overige voorwaarden in je opgeslagen plan gelden voordat je een volgende stap kiest.",
+            "en": "Check the remaining conditions in your saved plan before choosing a next step.",
+            "de": "Prüfe jetzt die übrigen Bedingungen in deinem gespeicherten Plan, bevor du den nächsten Schritt wählst.",
+        },
+        "outside_conditions": {
+            "nl": "Controleer bij de volgende planbeoordeling welke scorevoorwaarde nog buiten je band valt.",
+            "en": "At the next plan review, check which score condition remains outside your range.",
+            "de": "Prüfe bei der nächsten Planbewertung, welche Score-Bedingung noch außerhalb deines Bereichs liegt.",
+        },
+        "insufficient_data": {
+            "nl": "Controleer welke scorebron ontbreekt en beoordeel de setup opnieuw zodra die is bijgewerkt.",
+            "en": "Check which score source is missing and review the setup again when it is updated.",
+            "de": "Prüfe, welche Score-Quelle fehlt, und bewerte das Setup nach der Aktualisierung erneut.",
+        },
+        "not_assessed": {
+            "nl": "Controleer de scorestatus en de opgeslagen voorwaarden bij de volgende planbeoordeling.",
+            "en": "Check the score status and saved conditions at the next plan review.",
+            "de": "Prüfe den Score-Status und die gespeicherten Bedingungen bei der nächsten Planbewertung.",
+        },
+        "unconfigured": {
+            "nl": "Bepaal eerst welke scoreband je voor deze setup wilt gebruiken; ik kan je daarbij helpen.",
+            "en": "First choose the score range you want for this setup; I can help you with that.",
+            "de": "Lege zuerst fest, welchen Score-Bereich du für dieses Setup möchtest; dabei kann ich dir helfen.",
+        },
+    }[status].get(language)
+    if not next_check:
+        return result
+    return replace(result, text=f"{opening} {position}{next_check}",
+                   model_led_coach=False, response_id_reusable=False,
+                   model_owned_repair=False)
+
+
 def _selected_paper_next_step(facts: list[dict[str, Any]] | None, locale: str) -> tuple[str, bool] | None:
     """Answer the selected setup from its owner-read current state only."""
     rows = [item.get("facts") for item in (facts or [])
@@ -8020,6 +8172,7 @@ class FinnResponsesFrontDoor:
         result = _complete_report_current_score_answer(result, feed_evidence, locale)
         if is_read_only_turn and workspace_hints.get("feed_draft_edited") is not True:
             result = _complete_selected_strategy_advice(result, feed_evidence, locale)
+            result = _complete_selected_plan_status(result, feed_evidence, locale)
         if is_read_only_turn and result.answer_kind == "free_text":
             for trace_item in reversed(result.tool_trace):
                 if trace_item.get("name") != "get_personal_asset_outlook":
