@@ -347,6 +347,7 @@ class FinnResponsesResult:
     model_owned_repair: bool = False
     account_source_projection: bool = False
     verification_message: str | None = None
+    selected_plan_review_attestation: dict[str, Any] | None = None
 
 
 class FinnResponsesLoop:
