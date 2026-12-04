@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## Feedactie en gecontroleerde crypto-RSI (4 december 2026)
 
-Phase: `CANDIDATE_CI_PENDING`. [PR #1520](https://github.com/gvangalen/antigravity-trading-tool/pull/1520)
+Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. [PR #1520](https://github.com/gvangalen/antigravity-trading-tool/pull/1520)
 combineert de feedklikfix met de RSI-broncorrectie. Een ongelezen feedkaart
 wordt bij het openen van de bestemming of een bewerkbaar FINN-gesprek als
 gelezen gemarkeerd; de knop noemt de werkelijke bestemming. De legacy
@@ -23,8 +23,15 @@ aanroep van de echte Binance-provider leverde voor BTC/USDT een berekende
 RSI met getimestampte trade van minder dan een minuut oud. Onafhankelijke
 read-only Security-herreview vond na bronmoment- en netwerkklokcorrectie
 geen blocker. Onafhankelijke read-only QA-codeherreview vond na een extra
-stale-kaartnavigatiefix geen blocker. PR-CI, main-CI, Auto Deploy, publieke
-SHA-pariteit en onafhankelijke live QA zijn op dit moment nog niet voltooid.
+stale-kaartnavigatiefix geen blocker. De definitieve
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47400583176)
+en [main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47402194905)
+hadden elk vijf groene jobs. [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47403768645)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna HTTP 200 en exact
+`4491da00cabbe6dd24bf3a477655f16776211ff4`. Deze documentwijziging
+maakt zelf een nieuwe SHA; Build verifieert de finale publieke pariteit na
+die deploy voordat onafhankelijke live QA start. Het QA-verdict ontbreekt nog.
 
 ## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
 
