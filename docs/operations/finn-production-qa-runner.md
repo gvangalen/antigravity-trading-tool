@@ -167,6 +167,23 @@ profile tests the server feed and chat
 journey; browser rendering and a naturally scheduled report remain separate
 QA checks.
 
+`plan_review_journey` is a separate, one-shot QA-only selected-feed profile.
+It requires `manifest_id=none`, `allow_fixture_actions=true`, and
+`allow_safe_fixture_execution=false`. It uses a permanently inactive,
+uncredentialed child under the bound QA owner, with one inactive manual ETH
+fixture bot and two saved BTC setups on exact USDT and EUR market IDs. It
+publishes one synthetic plan-review card per setup, then discusses USDT, EUR,
+and the USDT card again through the real FINN run path. It checks pair/name
+isolation, an honest current-score limitation, a concrete check, and zero
+proposals, orders, executions, decisions, or exchange calls. The synthetic
+notifications do not prove the natural score-job trigger, browser display,
+or public HTTP polling/SSE. The child is deleted only after owner, namespace,
+release, terminal-run and no-action guards pass; otherwise it is quarantined
+inactive. No production run is allowed until Security reviews the fixture
+writes and cleanup, the QA-only code passes CI, and the final public SHA is
+verified. This profile must not be substituted for `coach_feed_triggers`,
+which includes a virtual Paper purchase.
+
 `setup_strategy_journey` is a separate protected FINN 3.0 profile with
 `manifest_id=none`, `allow_fixture_actions=true`, and
 `allow_safe_fixture_execution=true`. It uses one inactive, uncredentialed child
