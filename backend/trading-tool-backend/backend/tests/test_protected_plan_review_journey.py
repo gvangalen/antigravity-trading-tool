@@ -121,6 +121,26 @@ def test_typed_setup_trace_requires_one_exact_owner_read_and_rejects_conflicts()
         {**exchange, "tool_trace": [exact, {"name": "create_order"}]}, 21, "USDT",
     ) is False
     assert probe._typed_setup_trace_bound(
+        {**exchange, "tool_trace": [exact, {"name": "get_unknown_read",
+                                             "result": {"results": []}}]}, 21, "USDT",
+    ) is False
+    assert probe._typed_setup_trace_bound(
+        {**exchange, "tool_trace": [exact, {"name": "get_saved_setup",
+                                             "result": {"results": [{
+                                                 "scope": "read_active_setup", "status": "completed",
+                                                 "data": {"setup_id": 22, "pair": "BTC/EUR",
+                                                          "name": probe.NAMES["EUR"]},
+                                             }]}}]}, 21, "USDT",
+    ) is False
+    assert probe._typed_setup_trace_bound(
+        {**exchange, "tool_trace": [exact, {"name": "get_market_snapshot",
+                                             "result": {"results": "not-a-list"}}]}, 21, "USDT",
+    ) is False
+    assert probe._typed_setup_trace_bound(
+        {**exchange, "tool_trace": [exact, {"name": "get_market_snapshot",
+                                             "result": {"status": "unavailable"}}]}, 21, "USDT",
+    ) is True
+    assert probe._typed_setup_trace_bound(
         {**exchange, "answer_kind": "free_text"}, 21, "USDT",
     ) is False
 

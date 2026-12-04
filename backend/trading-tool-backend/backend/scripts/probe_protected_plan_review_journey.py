@@ -26,6 +26,17 @@ FAILURES = frozenset({
 })
 MARKER = "finn_plan_review_qa_v1"
 NAMES = {"USDT": "QA BTC USDT plan", "EUR": "QA BTC EUR plan"}
+PLAN_READ_TOOLS = frozenset({
+    "get_active_asset_context", "get_active_plan_and_strategy",
+    "get_closed_trade_review", "get_current_asset_scores",
+    "get_current_technical_snapshot", "get_decision_history",
+    "get_forward_returns", "get_indicator_snapshot", "get_linked_strategies",
+    "get_market_snapshot", "get_my_profile_and_risk_style",
+    "get_personal_asset_outlook", "get_personal_coaching_context",
+    "get_portfolio_and_exposure", "get_profile_portfolio_and_bots",
+    "get_saved_bots", "get_saved_setup", "get_saved_setup_inventory",
+    "get_setup_market_matches",
+})
 
 
 def _authorized(namespace: str, release_sha: str) -> int:
@@ -238,13 +249,15 @@ def _typed_setup_trace_bound(exchange: dict, setup_id: int, quote: str) -> bool:
         return False
     verified = False
     for call in trace:
-        if (not isinstance(call, dict) or not str(call.get("name") or "").startswith("get_")
+        if (not isinstance(call, dict) or call.get("name") not in PLAN_READ_TOOLS
                 or call.get("operation_id") is not None):
             return False
-        if call.get("name") != "get_active_plan_and_strategy":
-            continue
         result = call.get("result")
         rows = result.get("results") if isinstance(result, dict) else None
+        if not isinstance(result, dict):
+            return False
+        if rows is None and result.get("status") in {"unavailable", "error"}:
+            continue
         if not isinstance(rows, list):
             return False
         setup_reads = [row for row in rows if isinstance(row, dict)
@@ -259,7 +272,8 @@ def _typed_setup_trace_bound(exchange: dict, setup_id: int, quote: str) -> bool:
                 or str(data.get("pair") or "").upper() != f"BTC/{quote}"
                 or data.get("name") != NAMES[quote]):
             return False
-        verified = True
+        if call.get("name") == "get_active_plan_and_strategy":
+            verified = True
     return verified
 
 
