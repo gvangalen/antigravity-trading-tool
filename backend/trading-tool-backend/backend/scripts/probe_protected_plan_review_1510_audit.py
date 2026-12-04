@@ -82,6 +82,44 @@ def _plan_call_checks(trace: object, setup_id: int, name: str) -> dict:
             "calls": checks, "all_exact": exact}
 
 
+def _direct_selected_run(conn, child: int, setup: tuple | None,
+                         run: tuple | None) -> dict:
+    context = run[5] if run and isinstance(run[5], dict) else {}
+    item_id = context.get("feed_item_id")
+    cards = []
+    if isinstance(item_id, str) and item_id and setup is not None:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT id,event_key,event_type,subject_type,subject_id,
+                                  symbol,status,evidence
+                           FROM finn_coach_feed_items
+                           WHERE user_id=%s AND id=%s""", (child, item_id))
+            cards = cur.fetchall()
+    card = cards[0] if len(cards) == 1 else None
+    evidence = card[7] if card and isinstance(card[7], dict) else {}
+    setup_id, setup_name, market_id = setup if setup else (None, None, None)
+    checks = {
+        "owner_run_present": run is not None,
+        "terminal_run": run is not None and run[1] in recovery.TERMINAL_STATUSES,
+        "run_surface_feed": context.get("surface") == "qa_coach_feed",
+        "selected_item_present": isinstance(item_id, str) and bool(item_id),
+        "one_owner_card": len(cards) == 1,
+        "event_key_exact": bool(card) and card[1] == f"plan-review:{setup_id}",
+        "event_type_plan_review": bool(card) and card[2] == "plan_review",
+        "subject_setup_exact": bool(card) and card[3] == "setup"
+            and str(card[4]) == str(setup_id),
+        "card_symbol_btc": bool(card) and card[5] == "BTC",
+        "card_status_allowed": bool(card) and card[6] in recovery.CARD_STATUSES,
+        "evidence_setup_exact": bool(card) and setup_id is not None
+            and str(evidence.get("setup_id")) == str(setup_id),
+        "evidence_pair_usdt": evidence.get("trading_pair") == "BTC/USDT",
+        "evidence_market_exact": market_id is not None
+            and str(evidence.get("market_id")) == str(market_id),
+        "setup_name_exact": setup_name == plan.NAMES["USDT"],
+        "run_trace_present": bool(run and run[6]),
+    }
+    return {"checks": checks, "bound": all(checks.values())}
+
+
 def audit_fixture(run_label: str, current_sha: str) -> dict:
     bound = _authorized(run_label, current_sha)
     conn = fixture._connection()
@@ -99,15 +137,16 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
             return {"fixture_state": "RETAINED_UNVERIFIED", "candidate_count": 1,
                     "marker_bound": False, "safe_to_cleanup": False}
         with conn.cursor() as cur:
-            cur.execute("""SELECT s.id,s.name FROM setups s
+            cur.execute("""SELECT s.id,s.name,s.market_id FROM setups s
                            JOIN trading_markets m ON m.id=s.market_id
                            WHERE s.user_id=%s AND s.symbol='BTC'
                              AND m.quote_currency='USDT'""", (child,))
             setups = cur.fetchall()
-            cur.execute("""SELECT r.id,r.status,r.error_code,r.response_json,c.state_json
+            cur.execute("""SELECT r.id,r.status,r.error_code,r.response_json,c.state_json,
+                                  r.client_context_json,r.trace_id
                            FROM finn_v2_runs r LEFT JOIN finn_v2_runtime_contracts c
                              ON c.run_id=r.id AND c.user_id=r.user_id
-                           WHERE r.user_id=%s""", (child,))
+                           WHERE r.user_id=%s ORDER BY r.created_at,r.id LIMIT 4""", (child,))
             runs = cur.fetchall()
             cur.execute("SELECT COUNT(*) FROM finn_v2_proposals WHERE user_id=%s", (child,))
             proposal_rows = cur.fetchone()[0]
@@ -129,15 +168,40 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
             "inactive_bot_present": target.get("bot") is not None,
         }
         selected_bound = all(binding_checks.values())
-        plan_calls = None
-        if (selected_bound and len(setups) == 1 and len(runs) == 1
-                and setups[0][1] == plan.NAMES["USDT"]):
-            state = runs[0][4] if isinstance(runs[0][4], dict) else {}
-            exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
-            trace = exchange.get("tool_trace") if isinstance(exchange, dict) else None
-            plan_calls = _plan_call_checks(trace, setups[0][0], setups[0][1])
-        turn = turns[0] if selected_bound else {}
-        checks = turn.get("answer_checks") if isinstance(turn.get("answer_checks"), dict) else {}
+        run_set_consistent = (len(runs) <= 3
+                              and target.get("run_count") == len(runs))
+        direct_runs = []
+        for run in runs[:3]:
+            direct = _direct_selected_run(
+                conn, child, setups[0] if len(setups) == 1 else None, run)
+            direct_bound = (run_set_consistent and direct["bound"]
+                            and target.get("marker_bound") is True
+                            and target.get("setup_shape_ok") is True
+                            and target.get("bot") is not None
+                            and target.get("financial_rows_present") is False
+                            and target.get("inactive_portfolio_empty") is True)
+            plan_calls = None
+            if direct_bound:
+                state = run[4] if isinstance(run[4], dict) else {}
+                exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
+                trace = exchange.get("tool_trace") if isinstance(exchange, dict) else None
+                plan_calls = _plan_call_checks(trace, setups[0][0], setups[0][1])
+            response = run[3] if direct_bound and isinstance(run[3], dict) else {}
+            content = response.get("content") if isinstance(response.get("content"), str) else ""
+            answer_checks = plan._answer_checks(content, "USDT") if content else None
+            direct_runs.append({
+                "direct_selected_plan_bound": direct_bound,
+                "direct_selected_plan_checks": direct["checks"],
+                "terminal": {"status": run[1] if direct_bound else "unknown",
+                             "error_code": (run[2] if run[2] in
+                                 plan.coach_probe.SAFE_TURN_ERROR_CODES else
+                                 "other" if run[2] else "none") if direct_bound else "unknown"},
+                "answer_checks": {key: answer_checks.get(key) is True for key in (
+                    "current_status_first", "setup", "pair", "practical_check",
+                    "other_pair_absent", "no_fabricated_buy")} if answer_checks else None,
+                "plan_calls": plan_calls,
+                "trace_withheld": plan_calls is None,
+            })
         return {
             "fixture_state": "QUARANTINED_INACTIVE" if target.get("marker_bound") is True
                 and target.get("setup_shape_ok") is True
@@ -154,17 +218,16 @@ def audit_fixture(run_label: str, current_sha: str) -> dict:
             "setup_shape_ok": target.get("setup_shape_ok") is True,
             "selected_plan_card_bound": selected_bound,
             "selected_plan_card_checks": binding_checks,
+            "direct_runs": direct_runs,
+            "feed_row_count": min(target.get("feed_row_count", 0), 7),
+            "feed_rows_truncated": target.get("feed_row_count", 0) > 6,
             "financial_rows_present": target.get("financial_rows_present"),
             "inactive_portfolio_empty": target.get("inactive_portfolio_empty"),
-            "run_count": target.get("run_count", 0),
-            "terminal": {"status": turn.get("status", "unknown"),
-                         "error_code": turn.get("error_code", "unknown")},
-            "answer_checks": {key: checks.get(key) is True for key in (
-                "current_status_first", "setup", "pair", "practical_check",
-                "other_pair_absent", "no_fabricated_buy")} if selected_bound else None,
-            "proposal_rows_present": proposal_rows != 0 if selected_bound else None,
-            "plan_calls": plan_calls,
-            "trace_withheld": plan_calls is None,
+            "run_count": min(target.get("run_count", 0), 4),
+            "run_rows_truncated": target.get("run_count", 0) > 3,
+            "run_set_consistent": run_set_consistent,
+            "proposal_rows_present": proposal_rows != 0 if any(
+                row["direct_selected_plan_bound"] for row in direct_runs) else None,
         }
     finally:
         conn.rollback()

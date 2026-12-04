@@ -35,9 +35,13 @@ def test_exact_label_and_read_only_flags(monkeypatch):
 
 
 class Cursor:
-    def __init__(self, *, owner_ok=True, candidates=None):
+    def __init__(self, *, owner_ok=True, candidates=None, bad_card=False,
+                 multiple_owner_runs=False, second_wrong_card=False):
         self.owner_ok = owner_ok
         self.candidates = [NAMESPACE] if candidates is None else candidates
+        self.bad_card = bad_card
+        self.multiple_owner_runs = multiple_owner_runs
+        self.second_wrong_card = second_wrong_card
         self.statements = []
         self.rows = []
 
@@ -59,8 +63,8 @@ class Cursor:
             self.rows = [(0,)]
         elif sql.startswith("SELECT ai_preferences->>'qa_namespace'"):
             self.rows = [(value,) for value in self.candidates]
-        elif sql.startswith("SELECT s.id,s.name FROM setups"):
-            self.rows = [(11, plan.NAMES["USDT"])]
+        elif sql.startswith("SELECT s.id,s.name,s.market_id FROM setups"):
+            self.rows = [(11, plan.NAMES["USDT"], 22)]
         elif sql.startswith("SELECT r.id,r.status,r.error_code"):
             self.rows = [(33, "completed", None,
                           {"content": "private answer"},
@@ -71,7 +75,21 @@ class Cursor:
                                                "data": {"setup_id": 11,
                                                         "pair": "BTC/USDT",
                                                         "name": plan.NAMES["USDT"]}}]}}
-                          ]}})]
+                          ]}},
+                          {"surface": "qa_coach_feed", "feed_item_id": "101"},
+                          "trace-private")]
+            if self.multiple_owner_runs:
+                second = list(self.rows[0])
+                second[0] = 34
+                if self.second_wrong_card:
+                    second[5] = {"surface": "qa_coach_feed", "feed_item_id": "missing"}
+                self.rows.append(tuple(second))
+        elif sql.startswith("SELECT id,event_key,event_type,subject_type"):
+            self.rows = [] if params[1] != "101" else [("101", "wrong:11" if self.bad_card else "plan-review:11",
+                          "plan_review", "setup", 11,
+                          "BTC", "handled", {"setup_id": 11,
+                                             "trading_pair": "BTC/USDT",
+                                             "market_id": 22})]
         elif sql.startswith("SELECT COUNT(*) FROM finn_v2_proposals"):
             self.rows = [(0,)]
         else:
@@ -168,10 +186,10 @@ def test_audit_projects_no_raw_answer_or_ids_and_never_enables_cleanup(monkeypat
     assert result["fixture_state"] == "QUARANTINED_INACTIVE"
     assert result["safe_to_cleanup"] is False
     assert all(result["selected_plan_card_checks"].values())
-    assert result["plan_calls"]["all_exact"] is True
-    assert result["trace_withheld"] is False
-    assert result["answer_checks"]["current_status_first"] is False
-    assert result["answer_checks"]["setup"] is False
+    assert result["direct_runs"][0]["plan_calls"]["all_exact"] is True
+    assert result["direct_runs"][0]["trace_withheld"] is False
+    assert result["direct_runs"][0]["answer_checks"]["current_status_first"] is False
+    assert result["direct_runs"][0]["answer_checks"]["setup"] is False
     assert result["proposal_rows_present"] is False
     assert "private answer" not in str(result)
     assert "44" not in str(result) and "55" not in str(result)
@@ -180,7 +198,7 @@ def test_audit_projects_no_raw_answer_or_ids_and_never_enables_cleanup(monkeypat
                for sql in conn.cur.statements)
 
 
-def test_wrong_card_event_key_does_not_project_plan_trace(monkeypatch):
+def test_legacy_card_map_mismatch_does_not_hide_exact_direct_trace(monkeypatch):
     _flags(monkeypatch)
     conn = Conn()
     monkeypatch.setattr(fixture, "_connection", lambda: conn)
@@ -200,23 +218,45 @@ def test_wrong_card_event_key_does_not_project_plan_trace(monkeypatch):
     assert result["selected_plan_card_bound"] is False
     assert result["selected_plan_card_checks"]["event_key_exact"] is False
     assert result["selected_plan_card_checks"]["owner_run_scope"] is True
-    assert result["plan_calls"] is None
-    assert result["trace_withheld"] is True
-    assert result["answer_checks"] is None
-    assert result["terminal"]["status"] == "unknown"
-    assert result["proposal_rows_present"] is None
+    assert result["direct_runs"][0]["direct_selected_plan_bound"] is True
+    assert result["direct_runs"][0]["plan_calls"]["all_exact"] is True
+    assert result["direct_runs"][0]["trace_withheld"] is False
+    assert result["direct_runs"][0]["terminal"]["status"] == "completed"
+    assert result["proposal_rows_present"] is False
     assert result["fixture_state"] == "RETAINED_UNVERIFIED"
 
 
-def test_ambiguous_selected_cards_only_export_fixed_booleans(monkeypatch):
+def test_wrong_direct_card_event_key_withholds_trace(monkeypatch):
     _flags(monkeypatch)
-    conn = Conn()
+    conn = Conn(bad_card=True)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "child": 44, "marker_bound": True, "setup_shape_ok": True,
+        "bot": 55, "owner_scope_ok": False, "financial_rows_present": False,
+        "inactive_portfolio_empty": True, "run_count": 1,
+        "turns": [{"selected_card_bound": False}],
+        "feed_diagnostics": [{"selected_by_run": True,
+                              "event_type": "plan_review", "subject_relation": "usdt",
+                              "event_key_matches_subject_plan": False,
+                              "evidence_pair": "btc_usdt",
+                              "evidence_setup_matches_subject": True}],
+    })
+    result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    assert result["direct_runs"][0]["direct_selected_plan_checks"]["event_key_exact"] is False
+    assert result["direct_runs"][0]["direct_selected_plan_bound"] is False
+    assert result["direct_runs"][0]["plan_calls"] is None
+    assert result["direct_runs"][0]["answer_checks"] is None
+
+
+def test_multiple_owner_runs_are_independently_bounded(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn(multiple_owner_runs=True)
     monkeypatch.setattr(fixture, "_connection", lambda: conn)
     monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
         "child": 44, "marker_bound": True, "setup_shape_ok": True,
         "bot": 55, "owner_scope_ok": True, "financial_rows_present": False,
-        "inactive_portfolio_empty": True, "run_count": 1,
-        "turns": [{"selected_card_bound": True}],
+        "inactive_portfolio_empty": True, "run_count": 2,
+        "turns": [{"selected_card_bound": True}, {"selected_card_bound": False}],
         "feed_diagnostics": [{"selected_by_run": True,
                               "event_type": "private-one"},
                              {"selected_by_run": True,
@@ -225,6 +265,27 @@ def test_ambiguous_selected_cards_only_export_fixed_booleans(monkeypatch):
     result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
     assert result["selected_plan_card_checks"]["one_selected_card"] is False
     assert result["selected_plan_card_bound"] is False
-    assert result["plan_calls"] is None
-    assert result["answer_checks"] is None
+    assert result["run_count"] == 2
+    assert len(result["direct_runs"]) == 2
+    assert all(row["direct_selected_plan_bound"] for row in result["direct_runs"])
+    assert all(row["plan_calls"]["all_exact"] for row in result["direct_runs"])
     assert "private-one" not in str(result) and "private-two" not in str(result)
+
+
+def test_second_run_with_wrong_selected_card_does_not_borrow_first_trace(monkeypatch):
+    _flags(monkeypatch)
+    conn = Conn(multiple_owner_runs=True, second_wrong_card=True)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    monkeypatch.setattr(recovery, "_target", lambda *_args, **_kwargs: {
+        "child": 44, "marker_bound": True, "setup_shape_ok": True,
+        "bot": 55, "owner_scope_ok": False, "financial_rows_present": False,
+        "inactive_portfolio_empty": True, "run_count": 2,
+        "turns": [], "feed_diagnostics": [],
+    })
+    result = audit.audit_fixture(audit.RUN_LABEL, CURRENT_SHA)
+    assert result["direct_runs"][0]["direct_selected_plan_bound"] is True
+    assert result["direct_runs"][0]["plan_calls"]["all_exact"] is True
+    assert result["direct_runs"][1]["direct_selected_plan_bound"] is False
+    assert result["direct_runs"][1]["plan_calls"] is None
+    assert result["direct_runs"][1]["answer_checks"] is None
+    assert result["safe_to_cleanup"] is False
