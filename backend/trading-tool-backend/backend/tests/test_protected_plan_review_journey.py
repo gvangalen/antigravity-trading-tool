@@ -56,6 +56,26 @@ def test_pair_and_answer_checks_are_strict():
     assert not all(probe._answer_checks(good + " Dit is geen koopsein.", "USDT").values())
 
 
+@pytest.mark.parametrize("opening", [
+    "Voor BTC/USDT kan ik je plan nu niet beoordelen.",
+    "Je BTC/USDT-plan wacht op een volledige score.",
+])
+def test_exact_pair_plan_status_alternatives_are_accepted(opening):
+    assert probe._answer_checks(opening, "USDT")["current_status_first"] is True
+
+
+@pytest.mark.parametrize("opening", [
+    "Ik wil je BTC/USDT-plan niet beoordelen.",
+    "Voor BTC/USDT kan ik de bot nu niet beoordelen; het plan komt later.",
+    "Je BTC/USDT-plan wacht op een order.",
+    "Je BTC/EUR-plan wacht op een volledige score.",
+    "Ik kan je plan niet beoordelen. BTC/USDT volgt later.",
+    "BTC/USDT-plan staat hierboven.\nIk kan het plan niet beoordelen.",
+])
+def test_generic_or_wrong_pair_openings_are_not_accepted(opening):
+    assert probe._answer_checks(opening, "USDT")["current_status_first"] is False
+
+
 def test_discussion_failure_does_not_export_private_text(monkeypatch):
     async def rejected(_child, _item, *, symbol, question, diagnostic, content_check):
         diagnostic["private"] = "secret"

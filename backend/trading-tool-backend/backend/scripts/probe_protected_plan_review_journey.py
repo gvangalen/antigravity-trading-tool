@@ -194,6 +194,14 @@ def _answer_checks(content: str, quote: str) -> dict[str, bool]:
     text = content.casefold()
     other = "eur" if quote == "USDT" else "usdt"
     opening = text.split("\n", 1)[0][:220]
+    pair_opening = f"btc/{quote.lower()}" in opening and "plan" in opening
+    alternative_status = pair_opening and bool(
+        re.search(r"\b(?:kan ik\b[^.\n]{0,80}\bplan|"
+                  r"plan\b[^.\n]{0,80}\bkan ik)\b[^.\n]{0,60}\bniet (?:te )?"
+                  r"(?:beoordelen|toetsen|vaststellen)\b", opening)
+        or re.search(r"\bplan\b[^.\n]{0,100}\bwacht(?:en)?\b"
+                     r"[^.\n]{0,80}\b(?:volledige|actuele|bruikbare) score\b", opening)
+    )
     asserted_buy = re.search(
         r"\b(?:een|de)\s+(?:paper[ -])?(?:aankoop|order)\s+"
         r"(?:is\s+)?(?:uitgevoerd|geplaatst)\b|\bik\s+heb\s+gekocht\b",
@@ -204,7 +212,7 @@ def _answer_checks(content: str, quote: str) -> dict[str, bool]:
         "setup": NAMES[quote].casefold() in text,
         "other_pair_absent": f"btc/{other}" not in text,
         "other_setup_absent": NAMES[other.upper()].casefold() not in text,
-        "current_status_first": any(word in opening for word in
+        "current_status_first": alternative_status or any(word in opening for word in
                               ("onvoldoende", "ontbreekt", "niet verifieerbaar", "niet betrouwbaar")),
         "practical_check": any(word in text for word in
                                ("controleer", "check", "bekijk", "verifieer")),
