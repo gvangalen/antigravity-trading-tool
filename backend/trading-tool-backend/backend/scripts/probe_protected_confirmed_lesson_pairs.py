@@ -360,8 +360,32 @@ async def _turn(child: int, pair: str) -> dict:
         return {"status": envelope.status, "text": response.content if response else "",
                 "proposal": bool(response and (response.proposal_id or response.confirmation_required)),
                 "execute_allowed": bool(envelope.policy and envelope.policy.execute_allowed),
+                "personal_tool_seen": personal is not None,
                 "personal_scope": ((personal or {}).get("result") or {}).get("personal_asset_scope"),
                 "lesson_rows": lessons, "run_id": run_id}
+
+
+def _turn_diagnostic(turn: dict, pair: str) -> dict:
+    """Project only fixed categories; never return a lesson, answer, or identifier."""
+    rows = turn.get("lesson_rows") or []
+    lessons = ((rows[0].get("data") or {}).get("lessons") or []) if len(rows) == 1 else []
+    scope = turn.get("personal_scope") or {}
+    status = turn.get("status")
+    read_status = rows[0].get("status") if len(rows) == 1 else None
+    text = turn.get("text") or ""
+    return {
+        "terminal_status": status if status in {"completed", "clarification_required", "unavailable", "failed"} else "other",
+        "personal_tool_seen": bool(turn.get("personal_tool_seen")),
+        "exact_pair_scope": (scope.get("asset") == "BTC" and scope.get("pair") == pair
+                             and scope.get("market_scope") == "exact"),
+        "lesson_read_status": read_status if read_status in {"completed", "unavailable", "failed"} else "missing_or_other",
+        "lesson_read_count": "one" if len(rows) == 1 else ("none" if not rows else "many"),
+        "lesson_count": "one" if len(lessons) == 1 else ("none" if not lessons else "many"),
+        "lesson_in_answer": LESSON in text,
+        "eur_absence_in_answer": "geen tradeles die ik aan BTC/EUR kan koppelen" in text,
+        "proposal_present": bool(turn.get("proposal")),
+        "execute_allowed": bool(turn.get("execute_allowed")),
+    }
 
 
 def run(namespace: str, release_sha: str) -> dict:
@@ -375,6 +399,7 @@ def run(namespace: str, release_sha: str) -> dict:
     failure = None
     failure_stage = None
     checks = {}
+    diagnostics = {}
     live_calls = []
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
@@ -387,7 +412,9 @@ def run(namespace: str, release_sha: str) -> dict:
                 raise RuntimeError("lesson_pair_seed_failed")
             with _child_rollout(child):
                 usdt = loop.run_until_complete(_turn(child, "BTC/USDT"))
+                diagnostics["BTC/USDT"] = _turn_diagnostic(usdt, "BTC/USDT")
                 eur = loop.run_until_complete(_turn(child, "BTC/EUR"))
+                diagnostics["BTC/EUR"] = _turn_diagnostic(eur, "BTC/EUR")
             def source_ok(turn: dict, pair: str) -> bool:
                 rows = turn["lesson_rows"]
                 data = rows[0].get("data") if len(rows) == 1 else {}
@@ -440,6 +467,7 @@ def run(namespace: str, release_sha: str) -> dict:
                 fixture_state = "cleanup_failed"
                 passed = False
     return {"result": "PASS" if passed else "FAIL", "checks": checks,
+            "turn_diagnostics": diagnostics,
             "reason": failure, "failure_stage": failure_stage, "fixture_state": fixture_state,
             "recovery_namespace": namespace if fixture_state != "cleaned" else None,
             "live_calls": len(live_calls), "fixture_executions": 0, "fixture_confirmations": 0}
