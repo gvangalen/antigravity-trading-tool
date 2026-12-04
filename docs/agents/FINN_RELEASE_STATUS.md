@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
 
-Phase: `BUILD_CANDIDATE_CI_AND_PROVIDER_PENDING`. [PR #1501](https://github.com/gvangalen/antigravity-trading-tool/pull/1501)
+Phase: `BUILD_VALIDATED_DEPLOY_PENDING`. [PR #1501](https://github.com/gvangalen/antigravity-trading-tool/pull/1501)
 bevat de gecombineerde, nog niet gedeployde kandidaat. Bij **Bespreek** op een
 geselecteerde planmelding leest FINN de exact gekoppelde setup en de huidige
 planstatus; profiel, portefeuille en bevestigde tradelessen zijn aanvullende
@@ -24,9 +24,17 @@ Security-codebeoordelingen vonden na de ID- en broncontroles geen blocker.
 De eerste echte Responses-providerproef op deze head vond dat het antwoord
 het exacte paar BTC/USDT wegliet, terwijl plan en praktische stap wel werden
 genoemd. De kandidaat eist daarom nu expliciet het opgeslagen handelspaar in
-de openingszin; de providerproef en CI worden op de definitieve head herhaald.
-Er is
-nog geen live QA-verdict voor deze planfeedroute. De providerproef gebruikt
+de openingszin. Op de daaropvolgende producthead
+`f6dfe56a6c723513142310aa15bdf5088664be59` waren de volledige lokale
+backendtest opnieuw **6.023 passed, 8 skipped** en de gerichte feedtests
+**98 passed**. [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47296323153)
+en de [handmatig gestarte CI met echte provider](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47296346559)
+hadden elk vijf groene jobs. De providerantwoordcheck rapporteerde op deze
+head acht geslaagde voorwaarden: voltooid antwoord, geselecteerde planread,
+exact paar, opgeslagen plan, concrete stap, geen verzonnen aankoop, geen
+algemene scorewaarschuwing en geen backendbronlijst. Deze statuswijziging
+maakt een volgende uitsluitend documentgebonden PR-head; daarop wordt CI
+opnieuw gecontroleerd. Er is nog geen live QA-verdict voor deze planfeedroute. De providerproef gebruikt
 synthetische, niet persoonlijke feiten en toetst alleen antwoordkwaliteit,
 niet de volledige feed- of browserroute. De eerdere bot-herkomstscope
 hieronder heeft een afzonderlijke QA-status en wordt hiermee niet afgetekend.
