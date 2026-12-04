@@ -52,7 +52,7 @@ class _Cursor:
                  unexpected_tool=False, wrong_pair=False, missing_selector=False,
                  wrong_setup=False, failed_tool=False, null_success=False,
                  orphan_tool=False, extra_malformed_plan=False,
-                 ancillary_wrong_pair=False):
+                 ancillary_wrong_pair=False, unexpected_read_tool=False):
         self.bad_card = bad_card
         self.bad_marker = bad_marker
         self.extra_card = extra_card
@@ -65,6 +65,7 @@ class _Cursor:
         self.orphan_tool = orphan_tool
         self.extra_malformed_plan = extra_malformed_plan
         self.ancillary_wrong_pair = ancillary_wrong_pair
+        self.unexpected_read_tool = unexpected_read_tool
         self.rows = []
         self.rowcount = 0
         self.statements = []
@@ -132,6 +133,10 @@ class _Cursor:
                                   {"asset": "BTC", "quote_currency": "EUR"}, True))
             if self.unexpected_tool:
                 self.rows.append(("run-u", "confirm_order", "failed", {}, False))
+            if self.unexpected_read_tool:
+                self.rows.append(("run-u", "read_active_setup", "completed",
+                                  {"asset": "BTC", "quote_currency": "USDT",
+                                   "setup_id": 2}, True))
         elif sql.startswith("SELECT run_id,state_json FROM finn_v2_runtime_contracts"):
             self.rows = [("run-u", {"responses_exchange": {"tool_trace": [{
                 "name": "get_active_plan_and_strategy", "result": {"results": [
@@ -190,6 +195,9 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
     assert result["tool_call_binding_ok"] is True
     assert result["plan_read_verified"] is True
     assert result["turns"][0]["status"] == "failed"
+    assert result["card_mismatch_fields"] == []
+    assert result["tool_call_count"] == 1
+    assert result["tool_diagnostics"][0]["name"] == "get_active_plan_and_strategy"
     assert result["turns"][0]["read_scopes"] == [
         {"scope": "read_active_setup", "status": "completed"},
         {"scope": "read_profile", "status": "unavailable"},
@@ -201,6 +209,30 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
     assert cursor.statements[0][0] == "SET TRANSACTION READ ONLY"
     assert all(not sql.startswith(("INSERT", "UPDATE", "DELETE"))
                for sql, _ in cursor.statements)
+
+
+def test_audit_diagnoses_mismatches_without_selector_values(monkeypatch):
+    _authorize(monkeypatch)
+    cursor = _Cursor(bad_card=True, wrong_pair=True, extra_malformed_plan=True,
+                     unexpected_read_tool=True)
+    conn = _Connection(cursor)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
+    assert result["fixture_state"] == "RETAINED_UNVERIFIED"
+    assert result["safe_to_cleanup"] is False
+    assert result["card_mismatch_fields"] == ["evidence_pair"]
+    assert result["unexpected_tool_call_present"] is True
+    assert result["tool_call_count"] == 3
+    assert result["tool_diagnostics_truncated"] is False
+    assert [item["name"] for item in result["tool_diagnostics"]] == [
+        "read_active_setup", "get_active_plan_and_strategy",
+        "get_active_plan_and_strategy"]
+    assert result["tool_diagnostics"][0]["allowed_by_cleanup"] is False
+    assert result["tool_diagnostics"][1]["selector"]["quote_currency"] == "mismatch"
+    assert result["tool_diagnostics"][2]["selector"]["_selected_feed_setup_id"] == "missing"
+    assert "run-u" not in str(result) and "card-u" not in str(result)
+    assert "BTC/EUR" not in str(result) and TEST_NAMESPACE not in str(result)
+    assert conn.rolled_back and not conn.committed
 
 
 @pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card",
@@ -218,6 +250,7 @@ def test_audit_fails_closed_on_card_or_marker_conflict(monkeypatch, variant):
     assert result["safe_to_cleanup"] is False
     if variant == "unexpected_tool":
         assert result["unexpected_tool_call_present"] is True
+        assert result["tool_diagnostics"][0]["name"] == "other_or_action"
         assert "confirm_order" not in str(result)
     if variant in {"wrong_pair", "missing_selector", "wrong_setup", "failed_tool", "null_success",
                    "orphan_tool", "extra_malformed_plan"}:
