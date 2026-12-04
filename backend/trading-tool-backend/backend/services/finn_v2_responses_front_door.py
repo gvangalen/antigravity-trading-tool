@@ -1418,9 +1418,9 @@ def _complete_selected_plan_status(
         }.get(language, "")
     next_check = {
         "matches": {
-            "nl": "Controleer nu de overige voorwaarden in je strategie en de laatste botbeslissing voor deze setup.",
-            "en": "Check the remaining strategy conditions and the latest bot decision for this setup.",
-            "de": "Prüfe jetzt die übrigen Strategiebedingungen und die letzte Bot-Entscheidung für dieses Setup.",
+            "nl": "Controleer nu welke overige voorwaarden in je opgeslagen plan gelden voordat je een volgende stap kiest.",
+            "en": "Check the remaining conditions in your saved plan before choosing a next step.",
+            "de": "Prüfe jetzt die übrigen Bedingungen in deinem gespeicherten Plan, bevor du den nächsten Schritt wählst.",
         },
         "outside_conditions": {
             "nl": "Controleer bij de volgende planbeoordeling welke scorevoorwaarde nog buiten je band valt.",

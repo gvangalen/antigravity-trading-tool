@@ -1033,6 +1033,7 @@ def test_selected_plan_review_binds_model_read_to_card_setup_id():
     assert response.response.text.startswith(
         "Je setup Rustig BTC Plan voor BTC/USDT voldoet nu aan de gemeten scorevoorwaarde."
     )
+    assert "botbeslissing" not in response.response.text
     assert len(calls) == 1
     assert calls[0].inputs == {"setup_id": 17, "_selected_feed_setup_id": 17,
                                "asset": "BTC", "quote_currency": "USDT"}
