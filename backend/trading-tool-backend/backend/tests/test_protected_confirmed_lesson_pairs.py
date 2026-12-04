@@ -123,6 +123,15 @@ def test_synthetic_review_supplies_required_base_currency():
     assert "'BTC','BTC','paper'" in review_insert
 
 
+def test_seeded_setup_satisfies_production_legacy_dca_fields():
+    seed = inspect.getsource(probe._seed)
+    setup_insert = seed.split("INSERT INTO setups", 1)[1].split("RETURNING id", 1)[0]
+    for column in ("market_id", "dca_frequency", "min_benchmark_score",
+                   "max_benchmark_score", "last_validated"):
+        assert column in setup_insert
+    assert "'dca','daily',0,100,NOW(),NOW()" in setup_insert
+
+
 def test_seed_failure_reports_only_fixed_stage_and_rolls_back(monkeypatch):
     from backend.scripts import probe_protected_score2_stale_paper as fixture
     from backend.utils import auth_utils
