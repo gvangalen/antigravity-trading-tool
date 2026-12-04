@@ -395,6 +395,37 @@ def test_binance_snapshot_uses_provider_close_time_not_receipt_time(monkeypatch)
     assert snapshot.observed_at.timestamp() == 1790985600
 
 
+def test_binance_latest_trade_returns_venue_time_and_exact_pair(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"price": "123.45", "time": 1790985600000}]
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def get(self, url, *, params):
+            assert url.endswith("/trades")
+            assert params == {"symbol": "BTCUSDT", "limit": 1}
+            return Response()
+
+    monkeypatch.setattr("backend.services.providers.binance_market_data_adapter.httpx.AsyncClient", Client)
+    asset = AssetRecord(symbol="BTC", display_name="Bitcoin", asset_class="crypto", provider="binance",
+                        provider_symbol="BTCUSDT")
+    trade = asyncio.run(BinanceMarketDataAdapter().fetch_latest_trade(asset))
+    assert trade == {"provider_symbol": "BTCUSDT", "price": 123.45,
+                     "observed_at": datetime.fromtimestamp(1790985600, timezone.utc)}
+
+
 def test_twelve_data_rate_limit_is_a_typed_safe_provider_failure(monkeypatch):
     class _Response:
         def raise_for_status(self):

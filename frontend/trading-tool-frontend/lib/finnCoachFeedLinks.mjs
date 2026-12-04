@@ -25,3 +25,18 @@ export function coachFeedDetailsHref(item = {}) {
   return item.evidence?.market_id && /^[A-Z]{2,12}$/.test(quote || "")
     ? `${base}&variant=v3&tab=market&quote=${encodeURIComponent(quote)}` : base;
 }
+
+export function coachFeedDestinationLabel(item = {}, copy = {}) {
+  if (item.event_type === "trade_review_ready") return copy.openTradeReview;
+  if (item.event_type === "data_blocked" && item.subject_type === "bot" &&
+      Object.values(item.evidence?.missing_indicators || {}).some((names) => Array.isArray(names) && names.length)) {
+    return copy.reviewManualBuy;
+  }
+  if (item.subject_type === "report") return copy.viewReport;
+  if (item.subject_type === "reflection") return copy.openReflection;
+  if (item.subject_type === "setup") return copy.openSetup;
+  if (item.subject_type === "bot") return copy.openBot;
+  if (item.subject_type === "portfolio") return copy.openPortfolio;
+  if (item.subject_type === "asset") return copy.openAnalysis;
+  return copy.openPage;
+}

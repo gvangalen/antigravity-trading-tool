@@ -53,8 +53,14 @@ def _binance_rsi_candles(*, current_close=40.0, include_today=True):
 
 
 def test_crypto_rsi_uses_live_open_binance_candle_and_long_history():
-    candles = _binance_rsi_candles(current_close=40.0)
-    provider = SimpleNamespace(provider_name="binance", fetch_candles=AsyncMock(return_value=candles))
+    candles = _binance_rsi_candles(current_close=60.0)
+    trade_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+    provider = SimpleNamespace(
+        provider_name="binance", fetch_candles=AsyncMock(return_value=candles),
+        fetch_latest_trade=AsyncMock(return_value={
+            "provider_symbol": "BTCUSDT", "price": 40.0, "observed_at": trade_at,
+        }),
+    )
     session = SimpleNamespace(execute=AsyncMock(side_effect=AssertionError("no stored snapshots")))
     service = TechnicalDataService(session)
     service.market_provider_registry = SimpleNamespace(resolve_for_asset=lambda _: provider)
@@ -63,22 +69,70 @@ def test_crypto_rsi_uses_live_open_binance_candle_and_long_history():
 
     reading = asyncio.run(service._rsi_from_live_market_candles(asset))
 
-    assert reading["value"] == calculate_rsi([candle.close for candle in candles])
+    assert reading["value"] == calculate_rsi([candle.close for candle in candles[:-1]] + [40.0])
     assert reading["value"] < calculate_rsi([candle.close for candle in candles[:-1]])
-    assert reading["observed_at"].date() == datetime.now(timezone.utc).date()
+    assert reading["observed_at"] == trade_at
     provider.fetch_candles.assert_awaited_once_with(asset, "1d", limit=400)
+    provider.fetch_latest_trade.assert_awaited_once_with(asset)
     session.execute.assert_not_awaited()
 
 
+def test_crypto_rsi_accepts_trade_that_arrives_during_network_fetch():
+    async def delayed_trade(_asset):
+        trade_at = datetime.now(timezone.utc)
+        await asyncio.sleep(0.02)
+        return {"provider_symbol": "BTCUSDT", "price": 40.0, "observed_at": trade_at}
+
+    provider = SimpleNamespace(
+        provider_name="binance",
+        fetch_candles=AsyncMock(return_value=_binance_rsi_candles()),
+        fetch_latest_trade=delayed_trade,
+    )
+    service = TechnicalDataService(AsyncMock())
+    service.market_provider_registry = SimpleNamespace(resolve_for_asset=lambda _: provider)
+    asset = AssetRecord(symbol="BTC", display_name="Bitcoin", asset_class="crypto",
+                        primary_provider="binance", provider_symbol="BTCUSDT", quote_currency="USDT")
+
+    reading = asyncio.run(service._rsi_from_live_market_candles(asset))
+    assert reading["observed_at"] <= datetime.now(timezone.utc)
+
+
 def test_crypto_rsi_rejects_missing_live_day_instead_of_reusing_old_score():
-    provider = SimpleNamespace(provider_name="binance", fetch_candles=AsyncMock(
-        return_value=_binance_rsi_candles(include_today=False)))
+    provider = SimpleNamespace(
+        provider_name="binance",
+        fetch_candles=AsyncMock(return_value=_binance_rsi_candles(include_today=False)),
+        fetch_latest_trade=AsyncMock(return_value={
+            "provider_symbol": "BTCUSDT", "price": 40.0,
+            "observed_at": datetime.now(timezone.utc),
+        }),
+    )
     service = TechnicalDataService(AsyncMock())
     service.market_provider_registry = SimpleNamespace(resolve_for_asset=lambda _: provider)
     asset = AssetRecord(symbol="BTC", display_name="Bitcoin", asset_class="crypto",
                         primary_provider="binance", provider_symbol="BTCUSDT", quote_currency="USDT")
 
     with pytest.raises(ValueError, match="Geen actuele dagkaars"):
+        asyncio.run(service._rsi_from_live_market_candles(asset))
+
+
+@pytest.mark.parametrize("trade", [
+    {"provider_symbol": "BTCEUR", "price": 40.0, "observed_at": datetime.now(timezone.utc)},
+    {"provider_symbol": "BTCUSDT", "price": 40.0,
+     "observed_at": datetime.now(timezone.utc) - timedelta(minutes=16)},
+    {"provider_symbol": "BTCUSDT", "price": 40.0, "observed_at": None},
+])
+def test_crypto_rsi_requires_recent_trade_from_exact_pair(trade):
+    provider = SimpleNamespace(
+        provider_name="binance",
+        fetch_candles=AsyncMock(return_value=_binance_rsi_candles()),
+        fetch_latest_trade=AsyncMock(return_value=trade),
+    )
+    service = TechnicalDataService(AsyncMock())
+    service.market_provider_registry = SimpleNamespace(resolve_for_asset=lambda _: provider)
+    asset = AssetRecord(symbol="BTC", display_name="Bitcoin", asset_class="crypto",
+                        primary_provider="binance", provider_symbol="BTCUSDT", quote_currency="USDT")
+
+    with pytest.raises(ValueError, match="Geen recente geverifieerde trade"):
         asyncio.run(service._rsi_from_live_market_candles(asset))
 
 

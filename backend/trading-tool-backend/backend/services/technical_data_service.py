@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import Dict, Any, List, Optional
 from types import SimpleNamespace
@@ -357,14 +357,27 @@ class TechnicalDataService:
         Selecting one row per day there cannot reproduce a venue RSI.
         """
         provider = self.market_provider_registry.resolve_for_asset(asset)
-        cache_key = f"{provider.provider_name}:{asset.provider_symbol or asset.symbol}"
+        expected_symbol = str(asset.provider_symbol or f"{asset.symbol}{asset.quote_currency or 'USDT'}").upper()
+        cache_key = f"{provider.provider_name}:{expected_symbol}"
         if cache_key in self._live_crypto_rsi:
             return self._live_crypto_rsi[cache_key]
 
         candles = await provider.fetch_candles(asset, "1d", limit=400)
-        expected_symbol = str(asset.provider_symbol or f"{asset.symbol}{asset.quote_currency or 'USDT'}").upper()
+        latest_trade = getattr(provider, "fetch_latest_trade", None)
+        if not callable(latest_trade):
+            raise ValueError(f"Geen verifieerbaar handelsmoment voor RSI ({asset.symbol}).")
+        trade = await latest_trade(asset)
+        checked_at = datetime.now(timezone.utc)
+        today = checked_at.date()
+        trade_at = trade.get("observed_at") if isinstance(trade, dict) else None
+        trade_price = trade.get("price") if isinstance(trade, dict) else None
+        if (not isinstance(trade, dict) or trade.get("provider_symbol") != expected_symbol
+                or not isinstance(trade_at, datetime) or trade_at.tzinfo is None
+                or not isinstance(trade_price, (int, float)) or not isfinite(trade_price)
+                or trade_price <= 0 or trade_at.date() != today
+                or not timedelta(0) <= checked_at - trade_at <= timedelta(minutes=15)):
+            raise ValueError(f"Geen recente geverifieerde trade voor RSI ({asset.symbol}).")
         by_day: dict[object, float] = {}
-        today = datetime.now(timezone.utc).date()
         for candle in candles:
             if (candle.timeframe != "1d" or candle.provider != provider.provider_name
                     or candle.provider_symbol != expected_symbol
@@ -373,10 +386,16 @@ class TechnicalDataService:
             close = float(candle.close)
             if isfinite(close) and close > 0:
                 by_day[candle.period_start.date()] = close
-        value = calculate_rsi([by_day[day] for day in sorted(by_day)], period=14)
-        if value is None or today not in by_day:
+        if today not in by_day:
             raise ValueError(f"Geen actuele dagkaars voor RSI ({asset.symbol}).")
-        reading = {"value": float(value), "observed_at": datetime.now(timezone.utc)}
+        # A kline contains no last-update timestamp. Its open-day close is
+        # replaced with the venue's timestamped last trade, the same price
+        # that a chart uses for its current open daily candle.
+        by_day[today] = float(trade_price)
+        value = calculate_rsi([by_day[day] for day in sorted(by_day)], period=14)
+        if value is None:
+            raise ValueError(f"Onvoldoende dagkaarsen voor RSI ({asset.symbol}).")
+        reading = {"value": float(value), "observed_at": trade_at}
         self._live_crypto_rsi[cache_key] = reading
         return reading
 

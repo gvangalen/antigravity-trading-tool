@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { coachFeedDetailsHref } from "../lib/finnCoachFeedLinks.mjs";
+import { coachFeedDetailsHref, coachFeedDestinationLabel } from "../lib/finnCoachFeedLinks.mjs";
 
 test("weekly coaching links to its saved reflection week", () => {
   assert.equal(coachFeedDetailsHref({subject_type: "reflection",
@@ -28,4 +28,20 @@ test("missing-indicator bot notice opens the manual trade review", () => {
     symbol: "ETH", event_type: "data_blocked",
     evidence: {missing_indicators: {macro: ["US10Y"]}}}),
   "/bot?symbol=ETH&bot_id=42&focus=trade");
+});
+
+test("feed actions name their destination instead of promising an extra detail view", () => {
+  const copy = { openSetup: "Open setup", openAnalysis: "Open analyse",
+    openPortfolio: "Open portefeuille", openReflection: "Open reflectie",
+    openTradeReview: "Open tradereview", openBot: "Open bot",
+    viewReport: "Bekijk rapport", openPage: "Open pagina",
+    reviewManualBuy: "Beoordeel handmatige koop" };
+  assert.equal(coachFeedDestinationLabel({ subject_type: "setup" }, copy), "Open setup");
+  assert.equal(coachFeedDestinationLabel({ subject_type: "asset" }, copy), "Open analyse");
+  assert.equal(coachFeedDestinationLabel({ subject_type: "portfolio" }, copy), "Open portefeuille");
+  assert.equal(coachFeedDestinationLabel({ subject_type: "reflection" }, copy), "Open reflectie");
+  assert.equal(coachFeedDestinationLabel({ event_type: "trade_review_ready" }, copy), "Open tradereview");
+  assert.equal(coachFeedDestinationLabel({ subject_type: "report" }, copy), "Bekijk rapport");
+  assert.equal(coachFeedDestinationLabel({ subject_type: "bot" }, copy), "Open bot");
+  assert.equal(coachFeedDestinationLabel({}, copy), "Open pagina");
 });

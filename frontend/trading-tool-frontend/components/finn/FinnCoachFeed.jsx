@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useTranslation } from "@/app/providers/I18nProvider";
 import { fetchAuth } from "@/lib/api/auth";
 import { coachFeedHistoryCursor, readCoachFeedWithRetry } from "@/lib/finnCoachFeedRead.mjs";
-import { coachFeedDetailsHref } from "@/lib/finnCoachFeedLinks.mjs";
+import { coachFeedDetailsHref, coachFeedDestinationLabel } from "@/lib/finnCoachFeedLinks.mjs";
 import { visibleCoachFeedItems } from "@/lib/finnCoachFeedVisible.mjs";
 import { canDiscussFeedItem, canUpdateFeedStatus } from "@/lib/finnCoachFeedActions.mjs";
 import { coachFeedPresentation, coachFeedTime } from "@/lib/finnCoachFeedPresentation.mjs";
@@ -216,8 +216,7 @@ export default function FinnCoachFeed({ onDiscuss }) {
           const showMenu = showMarkRead || (canDiscuss && !directDiscuss);
           const Icon = item.subject_type === "bot" || item.event_type === "bot_decision" ? Bot
             : isReport || item.subject_type === "report" ? FileText : Bell;
-          const detailsLabel = item.event_type === "data_blocked" && item.subject_type === "bot" && item.evidence?.missing_indicators
-            ? copy.reviewManualBuy : isReport ? copy.viewReport : item.event_type === "bot_decision" ? copy.viewBotDetails : copy.details;
+          const detailsLabel = coachFeedDestinationLabel(item, copy);
           return (
             <article key={item.id} className={`grid gap-x-3 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4 ${history ? "grid-cols-[36px_minmax(0,1fr)] gap-y-2 py-4" : "grid-cols-[26px_minmax(0,1fr)_auto] gap-y-1 py-3"}`}>
               <Icon size={history ? 27 : 23} strokeWidth={1.8} className="mt-1 text-slate-900 dark:text-slate-100 sm:mt-0" aria-hidden="true" />
