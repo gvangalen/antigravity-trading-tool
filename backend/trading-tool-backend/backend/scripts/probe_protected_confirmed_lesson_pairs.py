@@ -48,6 +48,14 @@ TRADE_TABLES = (
     "exchange_keys", "bot_orders", "bot_executions", "bot_decisions",
     "bot_trade_plans", "bot_ledger", "finn_v2_proposals", "finn_v2_executions",
 )
+# The historical QA-owner FK migration notes these owner-bound tables may
+# require explicit child-row cleanup before deleting a temporary user.
+SIDE_TABLES = (
+    "market_data_indicators", "macro_data", "technical_indicators",
+    "market_indicator_rules", "macro_indicator_rules",
+    "technical_indicator_rules", "system_logs", "daily_scores",
+    "daily_reports", "finn_coach_feed_items", "user_indicator_configs",
+)
 SEED_STAGES = frozenset({
     "owner", "market", "child", "watchlist", "setup", "strategy",
     "bot", "review", "lesson", "commit",
@@ -531,6 +539,25 @@ def _audit_lesson_read_reasons(child: int) -> list[str]:
         conn.close()
 
 
+def _audit_child_side_tables(child: int) -> list[str]:
+    """Return only fixed table categories with owner-bound rows; no row values."""
+    conn = fixture._connection()
+    try:
+        present = []
+        with conn.cursor() as cur:
+            for table in SIDE_TABLES:
+                cur.execute("SELECT to_regclass(%s)", (f"public.{table}",))
+                if cur.fetchone()[0] is None:
+                    continue
+                cur.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id=%s", (child,))
+                if int(cur.fetchone()[0]) > 0:
+                    present.append(table)
+        return present
+    finally:
+        conn.rollback()
+        conn.close()
+
+
 def audit_fixture(namespace: str, release_sha: str) -> dict:
     bound = _authorized(namespace, release_sha, action="audit")
     fixture_sha = _fixture_release_sha(namespace, release_sha, action="audit")
@@ -558,6 +585,7 @@ def audit_fixture(namespace: str, release_sha: str) -> dict:
     )}}
     if target["safe_to_cleanup"]:
         result["lesson_read_reasons"] = _audit_lesson_read_reasons(target["child"])
+        result["present_side_tables"] = _audit_child_side_tables(target["child"])
     return result
 
 

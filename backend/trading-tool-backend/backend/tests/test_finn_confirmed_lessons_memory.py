@@ -1,10 +1,13 @@
 """Durable, owner-bound confirmed reflections exposed to FINN."""
 
 import asyncio
+import os
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from backend.services.finn_v2_tool_adapters.review_tool_adapter import ReviewToolAdapter
 from backend.services.finn_v2_tool_registry_service import FinnV2ToolRegistryService
@@ -32,7 +35,7 @@ def test_confirmed_lessons_read_is_registered_and_bounded_to_owner_active_revisi
     assert "r.user_id=l.user_id" in sql
     assert "l.status='active'" in sql
     assert "l.evidence_revision=r.input_revision" in sql
-    assert ":asset IS NULL OR UPPER(r.symbol)=:asset" in sql
+    assert "CAST(:asset AS TEXT) IS NULL OR UPPER(r.symbol)=:asset" in sql
     assert "LIMIT 6" in sql
     assert params == {"user_id": 7, "asset": "BTC", "asset_prefix": "BTC/%"}
     assert payload["schema_name"] == "ConfirmedLessonsData"
@@ -59,3 +62,40 @@ def test_confirmed_lessons_allowlist_is_owner_scoped(monkeypatch):
     with pytest.raises(LookupError, match="trade_review_disabled"):
         asyncio.run(ReviewToolAdapter(session).confirmed_lessons(user_id=7))
     session.execute.assert_not_awaited()
+
+
+def test_confirmed_lessons_asset_parameter_on_real_postgres(monkeypatch):
+    url = os.getenv("FINN_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("isolated PostgreSQL URL not configured")
+    monkeypatch.setenv("FINN_TRADE_REVIEW_ROLLOUT", "all")
+
+    async def verify():
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                try:
+                    await connection.execute(text("""CREATE TEMP TABLE finn_trade_reviews (
+                        id INTEGER PRIMARY KEY,user_id INTEGER,symbol TEXT,bot_id INTEGER,
+                        execution_environment TEXT,exit_at TIMESTAMPTZ,input_revision INTEGER
+                    )"""))
+                    await connection.execute(text("""CREATE TEMP TABLE finn_trade_review_lessons (
+                        review_id INTEGER,user_id INTEGER,status TEXT,evidence_revision INTEGER,
+                        lesson_text TEXT,confirmed_at TIMESTAMPTZ
+                    )"""))
+                    await connection.execute(text("""INSERT INTO finn_trade_reviews
+                        VALUES (1,7,'BTC',1,'paper',NOW(),1)"""))
+                    await connection.execute(text("""INSERT INTO finn_trade_review_lessons
+                        VALUES (1,7,'active',1,'bounded lesson',NOW())"""))
+                    async with AsyncSession(bind=connection) as session:
+                        adapter = ReviewToolAdapter(session)
+                        assert (await adapter.confirmed_lessons(user_id=7, asset="BTC"))["data"].sample_count == 1
+                        assert (await adapter.confirmed_lessons(user_id=7, asset="AAPL"))["data"].sample_count == 0
+                        assert (await adapter.confirmed_lessons(user_id=7))["data"].sample_count == 1
+                finally:
+                    await transaction.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(verify())
