@@ -847,6 +847,12 @@ def test_selected_plan_review_requires_same_current_setup_and_exact_pair():
     current = {"facts": {"feed_item_id": "card-1", "current_setup": {
         "id": 17, "trading_pair": "BTC/USDT"}}}
     assert _selected_plan_review_target([selected, current]) == (17, "BTC", "USDT")
+    stock = {"facts": {**selected["facts"], "symbol": "AAPL",
+                       "historical_event_facts": {
+                           "setup_id": 17, "trading_pair": "AAPL/USD"}}}
+    stock_current = {"facts": {"feed_item_id": "card-1", "current_setup": {
+        "id": 17, "trading_pair": "AAPL/USD"}}}
+    assert _selected_plan_review_target([stock, stock_current]) == (17, "AAPL", "USD")
     assert _selected_plan_review_target([selected, {"facts": {
         "feed_item_id": "card-1", "current_setup": None}}]) is None
     assert _selected_plan_review_target([selected, {"facts": {
@@ -855,6 +861,37 @@ def test_selected_plan_review_requires_same_current_setup_and_exact_pair():
     assert _selected_plan_review_target([selected, {"facts": {
         "feed_item_id": "card-1", "current_setup": {
             "id": 17, "trading_pair": "BTC/EUR"}}}]) is None
+
+
+def test_stock_plan_review_keeps_verified_catalog_quote_without_market_id(monkeypatch):
+    item_id = "00000000-0000-0000-0000-000000000075"
+
+    async def detail(_self, *, user_id, item_id: str):
+        assert user_id == 7
+        return {"id": item_id, "event_type": "plan_review", "subject_type": "setup",
+                "subject_id": "17", "symbol": "AAPL", "status": "unread",
+                "evidence": {"setup_id": 17, "trading_pair": "AAPL/USD"}}
+
+    class MatchService:
+        def __init__(self, _session):
+            pass
+        async def for_asset(self, user_id, symbol, *, setups=None, market_id=None):
+            assert (user_id, symbol, market_id) == (7, "AAPL", None)
+            assert setups[0]["id"] == 17
+            return {"source_status": "available", "matches": [{
+                "setup_id": 17, "name": "AAPL Plan", "status": "matches"}]}
+
+    monkeypatch.setattr(module.FinnCoachFeedService, "detail", detail)
+    monkeypatch.setattr("backend.services.setup_market_match_service.SetupMarketMatchService", MatchService)
+    monkeypatch.setattr(
+        "backend.infrastructure.repositories.setup_repository.SetupRepository.get_setup_by_id",
+        AsyncMock(return_value={"id": 17, "name": "AAPL Plan", "symbol": "AAPL",
+                                "market_id": None, "quote_currency": "USD"}),
+    )
+    evidence = asyncio.run(FinnV2ReasoningContextService(SimpleNamespace())._current_feed_evidence(
+        SimpleNamespace(user_id=7, client_context_json={"feed_item_id": item_id})))
+    target = _selected_plan_review_target([{"facts": row.facts} for row in evidence])
+    assert target == (17, "AAPL", "USD")
 
 
 def test_deleted_selected_plan_review_never_falls_back_to_another_setup():
@@ -873,7 +910,7 @@ def test_deleted_selected_plan_review_never_falls_back_to_another_setup():
         feed_evidence=feed,
     ))
     assert result.response.answer_kind == "selected_plan_unavailable"
-    assert "niet meer beschikbaar" in result.response.text
+    assert "niet betrouwbaar controleren" in result.response.text
 
 
 def test_selected_plan_review_binds_model_read_to_card_setup_id():

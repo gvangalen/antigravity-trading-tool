@@ -1080,13 +1080,19 @@ def _selected_plan_review_target(facts: list[dict[str, Any]] | None) -> tuple[in
         return None
     setup_id = historical.get("setup_id")
     pair = str(historical.get("trading_pair") or "").upper()
+    pair_match = re.fullmatch(r"([A-Z0-9][A-Z0-9._-]{0,19})/([A-Z]{2,12})", pair)
+    asset = pair_match.group(1) if pair_match else ""
+    quote = pair_match.group(2) if pair_match else ""
+    catalog = DEFAULT_ASSET_CATALOG.get(asset) or {}
+    supported_quote = (quote in {"EUR", "USDT"}
+                       if catalog.get("asset_class") == "crypto" else
+                       quote == str(catalog.get("quote_currency") or "").upper())
     if (type(setup_id) is not int or setup_id <= 0
             or str(setup.get("id") or "") != str(setup_id)
-            or not re.fullmatch(r"([A-Z0-9][A-Z0-9._-]{0,19})/(EUR|USDT)", pair)
+            or not pair_match or not supported_quote
             or pair != str(setup.get("trading_pair") or "").upper()
             or pair.partition("/")[0] != str(selected.get("symbol") or "").upper()):
         return None
-    asset, quote = pair.split("/", 1)
     return setup_id, asset, quote
 
 
@@ -2677,9 +2683,9 @@ class FinnResponsesFrontDoor:
         if selected_plan_review and selected_plan_target is None:
             language = locale.lower().split("-")[0]
             answer = {
-                "en": "The plan from this update is no longer available. Open your saved plans to choose one to review.",
-                "de": "Der Plan aus dieser Meldung ist nicht mehr verfügbar. Wähle einen gespeicherten Plan aus, den wir prüfen können.",
-            }.get(language, "Het plan uit deze melding is niet meer beschikbaar. Kies bij Mijn plan een opgeslagen setup die we kunnen bekijken.")
+                "en": "I cannot reliably check the exact plan from this update now. Open your saved plans and choose the setup you want to review.",
+                "de": "Ich kann den genauen Plan aus dieser Meldung gerade nicht zuverlässig prüfen. Wähle bei deinen gespeicherten Plänen das Setup aus, das wir ansehen sollen.",
+            }.get(language, "Ik kan de exacte setup uit deze melding nu niet betrouwbaar controleren. Kies bij Mijn plan welke setup we bekijken.")
             return FinnResponsesFrontDoorResult(
                 FinnResponsesResult(text=answer,
                                     response_id=f"selected-plan-unavailable-{self.run_id}",
