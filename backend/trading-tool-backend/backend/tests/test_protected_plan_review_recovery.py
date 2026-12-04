@@ -52,7 +52,9 @@ class _Cursor:
                  unexpected_tool=False, wrong_pair=False, missing_selector=False,
                  wrong_setup=False, failed_tool=False, null_success=False,
                  orphan_tool=False, extra_malformed_plan=False,
-                 ancillary_wrong_pair=False, unexpected_read_tool=False):
+                 ancillary_wrong_pair=False, unexpected_read_tool=False,
+                 extra_unrelated_feed=False, extra_duplicate_feed=False,
+                 extra_read_calls=0):
         self.bad_card = bad_card
         self.bad_marker = bad_marker
         self.extra_card = extra_card
@@ -66,6 +68,9 @@ class _Cursor:
         self.extra_malformed_plan = extra_malformed_plan
         self.ancillary_wrong_pair = ancillary_wrong_pair
         self.unexpected_read_tool = unexpected_read_tool
+        self.extra_unrelated_feed = extra_unrelated_feed
+        self.extra_duplicate_feed = extra_duplicate_feed
+        self.extra_read_calls = extra_read_calls
         self.rows = []
         self.rowcount = 0
         self.statements = []
@@ -112,6 +117,13 @@ class _Cursor:
                 self.rows.append(("card-e", "plan-review:3", "plan_review", "setup",
                                   "3", "BTC", "unread", {"setup_id": 3,
                                   "market_id": 13, "trading_pair": "BTC/EUR"}))
+            if self.extra_unrelated_feed:
+                self.rows.append(("card-x", "analysis-ready:private", "analysis_ready",
+                                  "asset", "private", "BTC", "archived", {}))
+            if self.extra_duplicate_feed:
+                self.rows.append(("card-u-2", "plan-review:2", "plan_review", "setup",
+                                  "2", "BTC", "read", {"setup_id": 2,
+                                  "market_id": 12, "trading_pair": "BTC/USDT"}))
         elif sql.startswith("SELECT id,status,error_code,response_json"):
             self.rows = [("run-u", "failed", "orchestrator_failed", None,
                           {"surface": "qa_coach_feed", "feed_item_id": "card-u"})]
@@ -137,6 +149,8 @@ class _Cursor:
                 self.rows.append(("run-u", "read_active_setup", "completed",
                                   {"asset": "BTC", "quote_currency": "USDT",
                                    "setup_id": 2}, True))
+            self.rows.extend(("run-u", "read_profile", "completed", {}, True)
+                             for _ in range(self.extra_read_calls))
         elif sql.startswith("SELECT run_id,state_json FROM finn_v2_runtime_contracts"):
             self.rows = [("run-u", {"responses_exchange": {"tool_trace": [{
                 "name": "get_active_plan_and_strategy", "result": {"results": [
@@ -195,7 +209,11 @@ def test_audit_projects_only_fixed_categories_and_never_writes(monkeypatch):
     assert result["tool_call_binding_ok"] is True
     assert result["plan_read_verified"] is True
     assert result["turns"][0]["status"] == "failed"
+    assert result["turns"][0]["opening_diagnostic"]["status_line"] == "none"
     assert result["card_mismatch_fields"] == []
+    assert result["feed_row_count"] == 1
+    assert result["feed_diagnostics"][0]["selected_by_run"] is True
+    assert result["feed_diagnostics"][0]["subject_relation"] == "usdt"
     assert result["tool_call_count"] == 1
     assert result["tool_diagnostics"][0]["name"] == "get_active_plan_and_strategy"
     assert result["turns"][0]["read_scopes"] == [
@@ -233,6 +251,53 @@ def test_audit_diagnoses_mismatches_without_selector_values(monkeypatch):
     assert "run-u" not in str(result) and "card-u" not in str(result)
     assert "BTC/EUR" not in str(result) and TEST_NAMESPACE not in str(result)
     assert conn.rolled_back and not conn.committed
+
+
+def test_audit_classifies_every_extra_feed_without_exposing_values(monkeypatch):
+    _authorize(monkeypatch)
+    cursor = _Cursor(extra_card=True, extra_unrelated_feed=True,
+                     extra_duplicate_feed=True)
+    conn = _Connection(cursor)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
+    assert result["safe_to_cleanup"] is False
+    assert result["feed_row_count"] == 4
+    assert result["feed_diagnostics_truncated"] is False
+    assert [row["event_type"] for row in result["feed_diagnostics"]] == [
+        "plan_review", "plan_review", "analysis_ready", "plan_review"]
+    assert [row["subject_relation"] for row in result["feed_diagnostics"]] == [
+        "usdt", "eur", "other", "usdt"]
+    assert [row["selected_by_run"] for row in result["feed_diagnostics"]] == [
+        True, False, False, False]
+    assert "private" not in str(result) and "card-x" not in str(result)
+
+
+def test_audit_lists_all_observed_read_calls_up_to_bounded_limit(monkeypatch):
+    _authorize(monkeypatch)
+    cursor = _Cursor(extra_read_calls=13)
+    conn = _Connection(cursor)
+    monkeypatch.setattr(fixture, "_connection", lambda: conn)
+    result = recovery.audit_fixture(TEST_NAMESPACE, CURRENT_SHA)
+    assert result["safe_to_cleanup"] is False
+    assert result["tool_call_count"] == 14
+    assert result["tool_diagnostics_truncated"] is False
+    assert len(result["tool_diagnostics"]) == 14
+    assert all(item["name"] in {"read_profile", "get_active_plan_and_strategy"}
+               for item in result["tool_diagnostics"])
+
+
+@pytest.mark.parametrize("opening,old,alternative", [
+    ("Voor BTC/USDT kan ik je plan nu niet beoordelen.", False, True),
+    ("Je BTC/USDT-plan wacht op een volledige score.", False, True),
+    ("De huidige score is niet verifieerbaar.", True, False),
+    ("Ik heb naar BTC/USDT gekeken.", False, False),
+])
+def test_opening_diagnostic_does_not_change_acceptance(opening, old, alternative):
+    result = recovery._opening_diagnostic(opening)
+    assert result["old_lexicon_first_line"] is old
+    assert result["alternative_status_first_line"] is alternative
+    assert result["status_line"] == ("first" if old or alternative else "none")
+    assert plan._answer_checks(opening, "USDT")["current_status_first"] is old
 
 
 @pytest.mark.parametrize("variant", ["bad_card", "bad_marker", "extra_card",
