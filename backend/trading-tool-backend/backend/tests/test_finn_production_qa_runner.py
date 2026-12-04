@@ -144,6 +144,37 @@ def test_plan_review_new_run_audit_dispatch_is_read_only(tmp_path):
         assert not capture.exists()
 
 
+def test_plan_review_new_run_cleanup_dispatch_requires_fixture_only_flags(tmp_path):
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$QA_DISPATCH_CAPTURE"\n')
+    gh.chmod(0o700)
+    capture = tmp_path / "dispatch.args"
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}",
+               QA_DISPATCH_CAPTURE=str(capture))
+    arguments = ["bash", str(DISPATCH_SCRIPT_PATH), "a" * 40,
+                 "plan_review_journey_new_run_cleanup", "none",
+                 "qa-plan-review-20261204-aaaaaaaa"]
+    allowed = subprocess.run(arguments, env=dict(env,
+        FINN_QA_ALLOW_FIXTURE_ACTIONS="true", FINN_QA_ALLOW_FIXTURE_EXECUTION="false"),
+        capture_output=True, text=True, check=False)
+    assert allowed.returncode == 0
+    assert "qa_profile=plan_review_journey_new_run_cleanup" in capture.read_text()
+    for actions, execution, manifest, label in (
+        ("false", "false", "none", arguments[-1]),
+        ("true", "true", "none", arguments[-1]),
+        ("true", "false", "other", arguments[-1]),
+        ("true", "false", "none", "qa-plan-review-20261205-aaaaaaaa"),
+    ):
+        capture.unlink(missing_ok=True)
+        rejected = subprocess.run(
+            [*arguments[:-2], manifest, label],
+            env=dict(env, FINN_QA_ALLOW_FIXTURE_ACTIONS=actions,
+                     FINN_QA_ALLOW_FIXTURE_EXECUTION=execution),
+            capture_output=True, text=True, check=False)
+        assert rejected.returncode != 0
+        assert not capture.exists()
+
+
 def test_setup_strategy_journey_dispatch_requires_bound_fixture_flags(tmp_path):
     gh = tmp_path / "gh"
     gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$QA_DISPATCH_CAPTURE"\n')

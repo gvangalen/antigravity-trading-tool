@@ -262,7 +262,7 @@ def _feed_diagnostic(row: tuple, btc: dict, eth_setup: int | None,
 
 
 def _exact_feed_shape(feeds: list[tuple], btc: dict, eth_setup: int | None,
-                      selected_item_id: str) -> bool:
+                      selected_item_id: str, *, eth_status: str = "resolved") -> bool:
     if len(feeds) != 4 or set(btc) != {"USDT", "EUR"} or eth_setup is None:
         return False
     expected = {
@@ -271,7 +271,7 @@ def _exact_feed_shape(feeds: list[tuple], btc: dict, eth_setup: int | None,
             btc["USDT"][0], "strategy-next-step", "unread"),
         ("strategy_next_step", "EUR"): (
             btc["EUR"][0], "strategy-next-step", "unread"),
-        ("plan_match", "ETH"): (eth_setup, "plan-match", "resolved"),
+        ("plan_match", "ETH"): (eth_setup, "plan-match", eth_status),
     }
     found = set()
     item_ids = set()
@@ -318,10 +318,12 @@ def _aware(moment: object) -> bool:
 
 def _exact_tool_shape(calls: list[tuple], run: tuple | None, child: int,
                       setup_id: int | None, market_id: int | None,
-                      dispatches: list[tuple]) -> tuple[bool, bool, bool]:
-    if (run is None or len(run) != 7 or len(calls) != 27
+                      dispatches: list[tuple], *,
+                      read_results: Counter = EXACT_READ_RESULTS,
+                      read_selectors: dict = EXACT_READ_SELECTORS) -> tuple[bool, bool, bool]:
+    if (run is None or len(run) != 7 or len(calls) != sum(read_results.values())
             or Counter((call[1], call[2], call[4]) for call in calls)
-            != EXACT_READ_RESULTS):
+            != read_results):
         return False, False, False
     run_id, status, error_code, response, _context, trace_id, finished_at = run
     quiescent = (len(dispatches) <= 1 and all(
@@ -349,7 +351,7 @@ def _exact_tool_shape(calls: list[tuple], run: tuple | None, child: int,
                 or started > finished_at
                 or any(key in selector and str(selector[key]) != str(value)
                        for key, value in expected.items())
-                or any(key not in selector for key in EXACT_READ_SELECTORS[name])):
+                or any(key not in selector for key in read_selectors[name])):
             return False, False, quiescent
         if call_status == "executing":
             stale = stale and name == "read_review_history" and ended is None
@@ -359,7 +361,9 @@ def _exact_tool_shape(calls: list[tuple], run: tuple | None, child: int,
 
 
 def _target(conn, namespace: str, bound: int, *, lock: bool,
-            origin_sha: str = ORIGIN_SHA) -> dict:
+            origin_sha: str = ORIGIN_SHA, eth_feed_status: str = "resolved",
+            read_results: Counter = EXACT_READ_RESULTS,
+            read_selectors: dict = EXACT_READ_SELECTORS) -> dict:
     with conn.cursor() as cur:
         cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s", (bound,))
         owner = cur.fetchone()
@@ -457,8 +461,8 @@ def _target(conn, namespace: str, bound: int, *, lock: bool,
                        FROM finn_v2_runs WHERE user_id=%s ORDER BY created_at,id""", (child,))
         runs = cur.fetchall()
         selected_item_id = str((runs[0][4] or {}).get("feed_item_id") or "") if len(runs) == 1 else ""
-        exact_card_ok = setup_ok and _exact_feed_shape(feeds, btc, eth_setup,
-                                                        selected_item_id)
+        exact_card_ok = setup_ok and _exact_feed_shape(
+            feeds, btc, eth_setup, selected_item_id, eth_status=eth_feed_status)
         selected_card_ids = {str((row[4] or {}).get("feed_item_id") or "") for row in runs}
         feed_diagnostics = [_feed_diagnostic(row, btc if setup_ok else {},
                                              eth_setup, selected_card_ids)
@@ -486,7 +490,8 @@ def _target(conn, namespace: str, bound: int, *, lock: bool,
         dispatches = cur.fetchall()
         exact_tool_ok, stale_read_quiescent, dispatch_quiescent = _exact_tool_shape(
             calls, runs[0] if len(runs) == 1 else None, child,
-            expected_setup, expected_market, dispatches)
+            expected_setup, expected_market, dispatches,
+            read_results=read_results, read_selectors=read_selectors)
         cur.execute("""SELECT run_id,state_json FROM finn_v2_runtime_contracts
                        WHERE user_id=%s""", (child,))
         contracts = {run_id: state for run_id, state in cur.fetchall()}

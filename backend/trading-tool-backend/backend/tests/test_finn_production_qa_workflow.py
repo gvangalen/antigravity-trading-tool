@@ -89,3 +89,16 @@ def test_plan_review_new_run_audit_remains_read_only_after_reconnect():
     assert 'if [ "$qa_profile" = "plan_review_journey_new_run_audit" ] && [ "$allow_fixture_actions" = "false" ] && [ "$allow_safe_fixture_execution" = "false" ]' in source
     run_script = source.split('cat > "$state_dir/run.sh" <<RUNNER', 1)[1].split('\n          RUNNER', 1)[0]
     assert 'export FINN_QA_ALLOW_PLAN_REVIEW_NEW_AUDIT=$(printf \'%q\' "$FINN_QA_ALLOW_PLAN_REVIEW_NEW_AUDIT")' in run_script
+
+
+def test_plan_review_new_run_cleanup_has_separate_fixture_only_gate():
+    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    choices = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["qa_profile"]
+    assert "plan_review_journey_new_run_cleanup" in choices["options"]
+    source = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "export FINN_QA_ALLOW_PLAN_REVIEW_NEW_CLEANUP=0" in source
+    assert ('if [ "$qa_profile" = "plan_review_journey_new_run_cleanup" ] && '
+            '[ "$allow_fixture_actions" = "true" ] && '
+            '[ "$allow_safe_fixture_execution" = "false" ]') in source
+    run_script = source.split('cat > "$state_dir/run.sh" <<RUNNER', 1)[1].split('\n          RUNNER', 1)[0]
+    assert 'export FINN_QA_ALLOW_PLAN_REVIEW_NEW_CLEANUP=$(printf \'%q\' "$FINN_QA_ALLOW_PLAN_REVIEW_NEW_CLEANUP")' in run_script
