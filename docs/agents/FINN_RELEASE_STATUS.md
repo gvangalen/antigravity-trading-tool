@@ -4,6 +4,33 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: persoonlijk advies bij geselecteerde planmelding
+
+Phase: `BUILD_CANDIDATE_CI_AND_PROVIDER_PENDING`. [PR #1501](https://github.com/gvangalen/antigravity-trading-tool/pull/1501)
+bevat de gecombineerde, nog niet gedeployde kandidaat. Bij **Bespreek** op een
+geselecteerde planmelding leest FINN de exact gekoppelde setup en de huidige
+planstatus; profiel, portefeuille en bevestigde tradelessen zijn aanvullende
+eigenaargebonden bronnen. Het antwoord richt zich op de betekenis voor het
+plan en één concrete controle. De kaartbinding wordt vóór en ná de leesactie
+tegen het opgeslagen setup-ID en exacte handelspaar gecontroleerd, ook voor
+een catalogusgebonden aandeelspaar zoals AAPL/USD. Bij conflict geeft FINN
+geen persoonlijk planadvies. Deze wijziging doet geen order of botactie.
+
+Op producthead `d28b5d71a06a387bb117dfdf84ea2fbecef2a036` waren de
+gerichte backendtests **1.269 passed**, de volledige lokale backendtest
+**6.023 passed, 8 skipped**, de frontend commandtests **124 passed**, en
+frontend typecheck en build groen. Onafhankelijke read-only QA- en
+Security-codebeoordelingen vonden na de ID- en broncontroles geen blocker.
+De eerste echte Responses-providerproef op deze head vond dat het antwoord
+het exacte paar BTC/USDT wegliet, terwijl plan en praktische stap wel werden
+genoemd. De kandidaat eist daarom nu expliciet het opgeslagen handelspaar in
+de openingszin; de providerproef en CI worden op de definitieve head herhaald.
+Er is
+nog geen live QA-verdict voor deze planfeedroute. De providerproef gebruikt
+synthetische, niet persoonlijke feiten en toetst alleen antwoordkwaliteit,
+niet de volledige feed- of browserroute. De eerdere bot-herkomstscope
+hieronder heeft een afzonderlijke QA-status en wordt hiermee niet afgetekend.
+
 ## FINN 3.0: gecontroleerde botherkomst bij afgesloten trades (3 december 2026)
 
 Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. [Product-PR #1491](https://github.com/gvangalen/antigravity-trading-tool/pull/1491)

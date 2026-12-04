@@ -1144,6 +1144,8 @@ def _feed_evidence_instruction(facts: list[dict[str, Any]] | None) -> str:
         + (" When discussing this selected plan review, lead with the trader's "
            "practical plan status now: whether a scheduled check or bot action is "
            "actually due, completed, blocked, or unknown from owner-scoped reads. "
+           "Name the selected saved trading pair exactly in that opening, including "
+           "its quote currency; never shorten BTC/USDT or BTC/EUR to BTC. "
            "Then name at most two dated market or score facts that explain the "
            "alert. Connect one relevant saved profile preference or verified "
            "position to the decision when it changes the advice, and give one "

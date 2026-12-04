@@ -821,6 +821,8 @@ def test_plan_review_feed_discussion_starts_with_verified_plan_action():
             "historical_event_facts": {"plan_status": "matches", "benchmark_score": 17.7}},
     }])
     assert "practical plan status now" in instruction
+    assert "Name the selected saved trading pair exactly" in instruction
+    assert "never shorten BTC/USDT or BTC/EUR to BTC" in instruction
     assert "Read the linked bot or decision history before claiming it bought" in instruction
     assert "A score match and a sharp move are not an order" in instruction
     assert "give one concrete next check" in instruction
