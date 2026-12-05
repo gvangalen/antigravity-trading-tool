@@ -85,6 +85,9 @@ name: FINN Production QA
           - finn_learning_memory_journey
           - finn_learning_memory_fixture_audit
           - finn_learning_memory_fixture_cleanup
+          - finn_advice_paper_result_journey
+          - finn_advice_paper_result_fixture_audit
+          - finn_advice_paper_result_fixture_cleanup
       manifest_id:
         description: Approved, non-secret manifest identifier; use none for preflight and schema profiles
         required: true
@@ -158,7 +161,7 @@ jobs:
         run: |
           set -uo pipefail
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$QA_PROFILE" =~ ^(auth_preflight|watchlist_browser_ui|watchlist_context_audit|manual_trade_source_audit|manual_trade_fixture_preflight|manual_trade_fixture_prepare|manual_trade_temporary_matrix|manual_trade_temporary_diagnose|manual_trade_temporary_cleanup|trade_review_preflight|manifest_key|manifest_version|targeted_regression|runtime_acceptance|action_contract_acceptance|full_release_acceptance|safety|latency|score2_stale_paper|score2_positive_paper|score2_outside_paper|score2_exact_eur_paper|score2_exact_usdt_paper|score2_weekly_smart_dca_paper|score2_finn_weekly_smart_dca_chain|trader_pair_score_continuity|trader_account_state_readback|aapl_paper_quote_coach|aapl_stale_quote_read|aapl_paper_bot_crud|aapl_bot_proposal_diagnose|aapl_closed_market_journey|smart_dca_journey|aapl_paper_quote_fixture_audit|aapl_paper_quote_fixture_cleanup|trader_source_time_parity|trader_paper_exit_reconciliation|trader_paper_exit_review_chain|trader_paper_exit_fixture_audit|trader_paper_exit_review_fixture_audit|trader_paper_exit_review_fixture_cleanup|trader_pair_fixture_cleanup|setup_strategy_journey_fixture_audit|setup_strategy_journey_fixture_cleanup|trader_strategy_schema_audit|closed_paper_trade_review|closed_paper_trade_review_chat|auto_paper_trade_history|portfolio_paper_fx|portfolio_paper_fx_schema|typed_entry_paper|coach_feed_triggers|coach_feed_journey|plan_review_journey|plan_review_journey_fixture_audit|plan_review_journey_fixture_cleanup|plan_review_journey_new_run_audit|plan_review_journey_new_run_cleanup|plan_review_journey_1510_audit|setup_strategy_journey|pair_context_journey|pair_context_journey_fixture_audit|pair_context_journey_fixture_cleanup|confirmed_lesson_pair_journey|confirmed_lesson_pair_fixture_audit|confirmed_lesson_pair_fixture_cleanup|finn_learning_memory_journey|finn_learning_memory_fixture_audit|finn_learning_memory_fixture_cleanup)$ ]]
+          [[ "$QA_PROFILE" =~ ^(auth_preflight|watchlist_browser_ui|watchlist_context_audit|manual_trade_source_audit|manual_trade_fixture_preflight|manual_trade_fixture_prepare|manual_trade_temporary_matrix|manual_trade_temporary_diagnose|manual_trade_temporary_cleanup|trade_review_preflight|manifest_key|manifest_version|targeted_regression|runtime_acceptance|action_contract_acceptance|full_release_acceptance|safety|latency|score2_stale_paper|score2_positive_paper|score2_outside_paper|score2_exact_eur_paper|score2_exact_usdt_paper|score2_weekly_smart_dca_paper|score2_finn_weekly_smart_dca_chain|trader_pair_score_continuity|trader_account_state_readback|aapl_paper_quote_coach|aapl_stale_quote_read|aapl_paper_bot_crud|aapl_bot_proposal_diagnose|aapl_closed_market_journey|smart_dca_journey|aapl_paper_quote_fixture_audit|aapl_paper_quote_fixture_cleanup|trader_source_time_parity|trader_paper_exit_reconciliation|trader_paper_exit_review_chain|trader_paper_exit_fixture_audit|trader_paper_exit_review_fixture_audit|trader_paper_exit_review_fixture_cleanup|trader_pair_fixture_cleanup|setup_strategy_journey_fixture_audit|setup_strategy_journey_fixture_cleanup|trader_strategy_schema_audit|closed_paper_trade_review|closed_paper_trade_review_chat|auto_paper_trade_history|portfolio_paper_fx|portfolio_paper_fx_schema|typed_entry_paper|coach_feed_triggers|coach_feed_journey|plan_review_journey|plan_review_journey_fixture_audit|plan_review_journey_fixture_cleanup|plan_review_journey_new_run_audit|plan_review_journey_new_run_cleanup|plan_review_journey_1510_audit|setup_strategy_journey|pair_context_journey|pair_context_journey_fixture_audit|pair_context_journey_fixture_cleanup|confirmed_lesson_pair_journey|confirmed_lesson_pair_fixture_audit|confirmed_lesson_pair_fixture_cleanup|finn_learning_memory_journey|finn_learning_memory_fixture_audit|finn_learning_memory_fixture_cleanup|finn_advice_paper_result_journey|finn_advice_paper_result_fixture_audit|finn_advice_paper_result_fixture_cleanup)$ ]]
           [[ "$MANIFEST_ID" =~ ^[a-z0-9][a-z0-9._-]{0,80}$ ]]
           [[ "$RUN_LABEL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$ ]]
           [ "${#MANIFEST_BUNDLE}" -le 65535 ]
@@ -392,6 +395,18 @@ jobs:
             echo "Learning memory cleanup requires an exact prior namespace and fixture-only flags." >&2
             exit 1
           fi
+          if [ "$QA_PROFILE" = "finn_advice_paper_result_journey" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "true" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "true" ]; }; then
+            echo "Advice-Paper journey requires isolated fixture execution and no manifest." >&2
+            exit 1
+          fi
+          if [ "$QA_PROFILE" = "finn_advice_paper_result_fixture_audit" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "false" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}$ ]]; }; then
+            echo "Advice-Paper audit requires exact prior namespace and read-only flags." >&2
+            exit 1
+          fi
+          if [ "$QA_PROFILE" = "finn_advice_paper_result_fixture_cleanup" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "true" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}$ ]]; }; then
+            echo "Advice-Paper cleanup requires exact prior namespace and fixture-only flags." >&2
+            exit 1
+          fi
           git fetch origin main --quiet
           git merge-base --is-ancestor "$RELEASE_SHA" origin/main
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
@@ -603,6 +618,8 @@ jobs:
           export FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY=0
           export FINN_QA_ALLOW_LEARNING_MEMORY=0
           export FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY=0
+          export FINN_QA_ALLOW_ADVICE_PAPER_RESULT=0
+          export FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY=0
           export FINN_QA_ALLOW_MANUAL_TRADE_PREPARE=0
           if [ "$allow_fixture_actions" = "true" ]; then
             export FINN_QA_ALLOW_FIXTURE_ACTIONS=1
@@ -720,6 +737,12 @@ jobs:
           fi
           if [[ "$qa_profile" =~ ^(finn_learning_memory_fixture_audit|finn_learning_memory_fixture_cleanup)$ ]] && [ "$allow_safe_fixture_execution" = "false" ]; then
             export FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY=1
+          fi
+          if [ "$qa_profile" = "finn_advice_paper_result_journey" ] && [ "$allow_fixture_actions" = "true" ] && [ "$allow_safe_fixture_execution" = "true" ]; then
+            export FINN_QA_ALLOW_ADVICE_PAPER_RESULT=1
+          fi
+          if [[ "$qa_profile" =~ ^(finn_advice_paper_result_fixture_audit|finn_advice_paper_result_fixture_cleanup)$ ]] && [ "$allow_safe_fixture_execution" = "false" ]; then
+            export FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY=1
           fi
           if { [ "$qa_profile" = "manual_trade_fixture_prepare" ] && [ "$allow_fixture_actions" = "true" ] && [ "$allow_safe_fixture_execution" = "false" ]; } || { [ "$qa_profile" = "manual_trade_temporary_matrix" ] && [ "$allow_fixture_actions" = "true" ] && [ "$allow_safe_fixture_execution" = "true" ]; }; then
             export FINN_QA_ALLOW_MANUAL_TRADE_PREPARE=1

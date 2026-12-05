@@ -1,0 +1,257 @@
+"""Synthetic guards for the isolated advice-to-Paper QA fixture."""
+
+import asyncio
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from backend.scripts import probe_protected_finn_advice_paper_result as probe
+
+
+SHA = "a" * 40
+NAMESPACE = "qa-123456-1-aaaaaaaa-bbbbbbbb"
+
+
+@pytest.mark.parametrize("action,actions,execution,flag", [
+    ("run", True, True, "FINN_QA_ALLOW_ADVICE_PAPER_RESULT"),
+    ("audit", False, False, "FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY"),
+    ("cleanup", True, False, "FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY"),
+])
+def test_exact_financial_profile_flags(monkeypatch, action, actions, execution, flag):
+    monkeypatch.setenv("FINN_QA_USER_ID", "42")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "1" if actions else "0")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "1" if execution else "0")
+    monkeypatch.setenv(flag, "1")
+    assert probe._bound(NAMESPACE, SHA, action=action) == 42
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0" if execution else "1")
+    with pytest.raises(RuntimeError, match="advice_paper_not_authorized"):
+        probe._bound(NAMESPACE, SHA, action=action)
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "1" if execution else "0")
+    with pytest.raises(RuntimeError, match="advice_paper_not_authorized"):
+        probe._bound("not-exact", SHA, action=action)
+
+
+def test_quote_must_be_exact_dated_eur_and_within_trade_window():
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    base = {"quote_currency": "EUR", "price_eur": 90000,
+            "source_observed_at": now.isoformat()}
+    for age in (0, 29):
+        assert probe._fresh_eur_quote({**base, "source_observed_at": (
+            now - timedelta(minutes=age)).isoformat()}, now=now)
+    for changed in (
+        {**base, "quote_currency": "USDT"},
+        {**base, "source_observed_at": (now - timedelta(minutes=31)).isoformat()},
+        {**base, "source_observed_at": (now + timedelta(seconds=1)).isoformat()},
+        {**base, "source_observed_at": None},
+        {**base, "price_eur": float("inf")},
+        {**base, "price_eur": 0},
+    ):
+        assert not probe._fresh_eur_quote(changed, now=now)
+
+
+def test_cross_sha_recovery_reads_locked_origin(monkeypatch):
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, *_):
+            pass
+        def fetchall(self):
+            return [(probe._email(NAMESPACE), "user", False,
+                     {"qa_fixture": probe.MARKER, "qa_namespace": NAMESPACE,
+                      "qa_bound_owner": 42, "qa_release_sha": SHA})]
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    assert probe._origin(NAMESPACE, "c" * 40, 42) == SHA
+
+
+def test_spoofed_origin_or_owner_cannot_recover(monkeypatch):
+    stored = {"qa_fixture": probe.MARKER, "qa_namespace": NAMESPACE,
+              "qa_bound_owner": 42, "qa_release_sha": SHA}
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, *_):
+            pass
+        def fetchall(self):
+            return [(probe._email(NAMESPACE), "user", False, stored)]
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    for changed in ({"qa_release_sha": "c" * 40},
+                    {"qa_bound_owner": 7}, {"qa_namespace": "other"},
+                    {"qa_fixture": "other"}):
+        stored.update(changed)
+        with pytest.raises(RuntimeError, match="advice_paper_fixture_unsafe"):
+            probe._origin(NAMESPACE, "c" * 40, 42)
+        stored.clear()
+        stored.update({"qa_fixture": probe.MARKER, "qa_namespace": NAMESPACE,
+                       "qa_bound_owner": 42, "qa_release_sha": SHA})
+
+
+def test_unsafe_child_never_reaches_deletion(monkeypatch):
+    class Conn:
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    monkeypatch.setattr(probe, "_snapshot", lambda *a, **k: {
+        "exists": True, "safe": False, "child": 99})
+    with pytest.raises(RuntimeError, match="advice_paper_cleanup_failed"):
+        probe._cleanup(NAMESPACE, SHA, 42)
+
+
+def test_no_worker_or_shared_market_write_in_probe():
+    from pathlib import Path
+    source = Path(probe.__file__).read_text()
+    assert "run_trading_bot_execution(" not in source
+    assert "execute_manual_decision(" not in source
+    assert "INSERT INTO market_data" not in source
+    assert "UPDATE market_data" not in source
+    assert "_guard_live_exchange()" in source
+
+
+def test_unsafe_preview_never_calls_paper_order(monkeypatch):
+    from backend.infrastructure import database
+    from backend.services import bot_service
+
+    calls = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_):
+            pass
+
+    class Service:
+        def __init__(self, _session):
+            pass
+        async def get_paper_price_eur(self, *_):
+            return {"quote_currency": "EUR", "price_eur": 100000,
+                    "source_observed_at": datetime.now(timezone.utc).isoformat()}
+        async def preview_manual_order(self, payload, _owner):
+            calls.append(("preview", payload.side, payload.advice_decision_id))
+            return {"ok": True, "blocked": False, "price_currency": "EUR",
+                    "paper_preview_token": "signed-preview", "gross_eur": 11}
+        async def create_manual_order(self, *_):
+            calls.append(("execute",))
+            return {"status": "filled", "mode": "manual", "order_id": 1}
+
+    monkeypatch.setattr(database, "async_session_factory", Session)
+    monkeypatch.setattr(bot_service, "BotService", Service)
+    with pytest.raises(RuntimeError, match="advice_paper_preview_failed"):
+        asyncio.run(probe._paper_order(99, 7, side="buy", quantity=0.00005,
+                                       amount=5.0, advice_id="finn-advice-" + "a" * 32))
+    assert calls == [("preview", "buy", "finn-advice-" + "a" * 32)]
+
+
+def test_cleanup_rechecks_bot_inactive_before_any_delete(monkeypatch):
+    calls = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, query, *_):
+            calls.append(query)
+        def fetchone(self):
+            return (99, "user", False, {"qa_fixture": probe.MARKER,
+                    "qa_namespace": NAMESPACE, "qa_release_sha": SHA,
+                    "qa_bound_owner": 42})
+        def fetchall(self):
+            return [(7, False, True)]
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+        def commit(self):
+            raise AssertionError("Unsafe fixture must not commit")
+
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    monkeypatch.setattr(probe, "_snapshot", lambda *a, **k: {
+        "exists": True, "safe": True, "child": 99, "bot": 7})
+    with pytest.raises(RuntimeError, match="advice_paper_cleanup_failed"):
+        probe._cleanup(NAMESPACE, SHA, 42)
+    assert not any("DELETE FROM" in q for q in calls)
+
+
+def test_dispatch_separates_financial_run_and_read_only_recovery():
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[4]
+    workflow = (repo / ".github/workflows/finn-production-qa.yml").read_text()
+    shell = (repo / "ops/qa/run_finn_production_qa.sh").read_text()
+    runner = (repo / "backend/trading-tool-backend/backend/scripts/run_finn_production_qa.py").read_text()
+    for profile in ("finn_advice_paper_result_journey",
+                    "finn_advice_paper_result_fixture_audit",
+                    "finn_advice_paper_result_fixture_cleanup"):
+        assert profile in workflow and profile in shell and profile in runner
+    assert 'export FINN_QA_ALLOW_ADVICE_PAPER_RESULT=0' in workflow
+    assert 'export FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY=0' in workflow
+    assert 'export FINN_QA_ALLOW_ADVICE_PAPER_RESULT=1' in workflow
+    assert 'export FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY=1' in workflow
+    assert '"finn_advice_paper_result_journey"' in runner
+    assert '"finn_advice_paper_result_fixture_audit"' in runner
+    assert '"finn_advice_paper_result_fixture_cleanup"' in runner
+
+
+def test_trapped_live_attempt_quarantines_instead_of_cleanup(monkeypatch):
+    from backend.scripts import probe_protected_closed_paper_review as review_fixture
+    actions = []
+    qty = iter((0.00005, 0.0))
+
+    async def coach(_child):
+        return "run-1", "completed", {"verifier_status": "passed", "mode": "READ",
+                "advice_capture": {"market_id": 31}}
+
+    async def choice(*_):
+        return "finn-advice-" + "a" * 32
+
+    async def paper(*_args, **kwargs):
+        return {"order_id": 1 if kwargs["side"] == "buy" else 2}
+
+    async def position(*_):
+        return next(qty)
+
+    async def review(*_):
+        return True
+
+    monkeypatch.setattr(probe, "_source", lambda: 31)
+    monkeypatch.setattr(probe, "_seed", lambda *_: (99, 7))
+    monkeypatch.setattr(probe, "_worker_invisible", lambda *_: True)
+    monkeypatch.setattr(probe, "_coach", coach)
+    monkeypatch.setattr(probe, "_choice", choice)
+    monkeypatch.setattr(probe, "_paper_order", paper)
+    monkeypatch.setattr(probe, "_position", position)
+    monkeypatch.setattr(probe, "_review", review)
+    monkeypatch.setattr(probe, "_verify_buy", lambda *_: None)
+    monkeypatch.setattr(probe, "_deactivate", lambda *_: actions.append("deactivate"))
+    monkeypatch.setattr(probe, "_cleanup", lambda *_: actions.append("cleanup"))
+    monkeypatch.setattr(review_fixture, "_fixture_review_rollout", lambda *_: nullcontext())
+    result = asyncio.run(probe._case(NAMESPACE, SHA, 42, ["trapped"]))
+    assert result == {"result": "FAIL", "reason": "advice_paper_fixture_unsafe",
+                      "failure_stage": "review"}
+    assert actions == ["deactivate"]
