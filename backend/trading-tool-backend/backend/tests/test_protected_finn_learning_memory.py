@@ -1,6 +1,7 @@
 """Safety gates for the isolated FINN memory QA journey."""
 
 import pytest
+from datetime import date
 from types import SimpleNamespace
 
 from backend.scripts import probe_protected_finn_learning_memory as probe
@@ -299,6 +300,52 @@ def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
 def test_diagnostic_scope_is_one_failed_run_only():
     assert probe.DIAGNOSTIC_NAMESPACE_PREFIX == "qa-47539302704-1-d414c873-"
     assert probe.DIAGNOSTIC_ORIGIN.startswith("d414c873")
+
+
+def test_exact_score_recovery_requires_single_expected_child_row():
+    state = {"safe": False, "runs": 6, "context": probe.NOTE,
+             "items": [(probe.NOTE, "active")], "proposals": 1,
+             "candidates": 1, "failed_guards": ["side_tables"],
+             "nonempty_side_tables": ["daily_scores"], "child": 99}
+    rows = [(501, "BTC", date(2026, 12, 5), None, None)]
+    statements = []
+
+    class Cursor:
+        rowcount = 1
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, sql, params):
+            statements.append((sql, params))
+        def fetchall(self):
+            return rows
+
+    conn = SimpleNamespace(cursor=Cursor)
+    probe._remove_exact_legacy_score(conn, state)
+    assert statements[0][1] == (99,)
+    assert "FOR UPDATE OF d" in statements[0][0]
+    assert statements[1][1] == (501, 99)
+    assert statements[1][0].startswith("DELETE FROM daily_scores WHERE id=%s AND user_id=%s")
+
+    for changed in ({"safe": True}, {"runs": 5}, {"context": "other"},
+                    {"items": []}, {"proposals": 2}, {"candidates": 2},
+                    {"failed_guards": ["side_tables", "run_count"]},
+                    {"nonempty_side_tables": ["daily_scores", "system_logs"]}):
+        statements.clear()
+        with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+            probe._remove_exact_legacy_score(conn, {**state, **changed})
+        assert not statements
+    for bad_rows in (
+        [], rows * 2, [(501, "ETH", date(2026, 12, 5), None, None)],
+        [(501, "BTC", date(2026, 12, 4), None, None)],
+        [(501, "BTC", date(2026, 12, 5), 7, "ETH")],
+    ):
+        rows[:] = bad_rows
+        statements.clear()
+        with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+            probe._remove_exact_legacy_score(conn, state)
+        assert not any(sql.startswith("DELETE") for sql, _ in statements)
 
 
 def test_qaprofile_dispatch_contract_is_nonfinancial():
