@@ -2634,6 +2634,19 @@ class FinnResponsesFrontDoor:
             self.reads.named_personal_asset = (
                 next(iter(named_personal_assets)) if len(named_personal_assets) == 1 else None
             )
+            pair_mentions = (
+                _positive_instrument_pair_mentions(
+                    message, asset=self.reads.named_personal_asset,
+                ) if self.reads.named_personal_asset else ()
+            )
+            if pair_mentions:
+                excluded_pairs = set(_excluded_instrument_pair_mentions(
+                    message, asset=self.reads.named_personal_asset,
+                ))
+                pair_mentions = tuple(pair for pair in pair_mentions if pair not in excluded_pairs)
+            self.reads.named_personal_pair = (
+                pair_mentions[0] if len(pair_mentions) == 1 else None
+            )
         workspace_hints = dict(workspace_hints or {})
         smart_dca_resumed = False
         smart_dca_selected_name: str | None = None

@@ -67,23 +67,17 @@ def _confirmed_asset_lesson(
         if not isinstance(review, dict):
             continue
         symbol = str(review.get("symbol") or "").upper()
-        # A crypto base alone cannot identify the EUR or USDT market.
+        verified_pair = str(review.get("trading_pair") or "").upper()
+        # The opening trade's market is historical evidence. A bot's current
+        # setup is mutable and cannot reconstruct the pair of an older trade.
         catalog = DEFAULT_ASSET_CATALOG.get(asset) or {}
         stock_base = (catalog.get("asset_class") in {"stock", "etf"}
                       and pair == f"{asset}/{catalog.get('quote_currency')}")
-        if symbol != pair and not (symbol == asset and stock_base):
-            bot_id = review.get("bot_id")
-            linked_pairs = {
-                setup.get("pair") for setup in setups or []
-                if isinstance(setup, dict) and setup.get("symbol") == asset
-                and isinstance(setup.get("pair"), str)
-                and any(isinstance(bot, dict) and bot.get("bot_id") == bot_id
-                        for bot in setup.get("linked_bots") or [])
-            } if type(bot_id) is int else set()
-            # A base-only crypto review is usable only through one verified
-            # bot -> strategy -> setup market relation in this owner read.
-            if symbol != asset or linked_pairs != {pair}:
+        if verified_pair:
+            if verified_pair != pair:
                 continue
+        elif symbol != pair and not (symbol == asset and stock_base):
+            continue
         lesson = review.get("confirmed_lesson")
         if not isinstance(lesson, dict) or lesson.get("source") != "user_confirmed_reflection_not_trade_fact_or_original_plan":
             continue

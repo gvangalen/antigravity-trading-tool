@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `READY_FOR_INDEPENDENT_QA_AFTER_FINAL_SHA_PARITY`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_QA_PARTIAL_EXACT_PAIR_REPAIR_IN_BUILD`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
@@ -56,12 +56,44 @@ slaagde. GitHub main, publieke backend en frontend rapporteerden daarna HTTP
 documentgebonden SHA; Build verifieert de laatste main-CI, Auto Deploy en
 publieke SHA-pariteit vóór de onafhankelijke live QA.
 
-De beschermde geheugenproef is nog niet uitgevoerd. Zichtbare browserknoppen,
-brede persoonlijke contextselectie en de volledige advies→Paper-aankoop→
-gesloten trade→bevestigde les-keten worden niet door dat profiel bewezen en
-blijven afzonderlijke acceptatiescopes. De RSI-release hieronder heeft alleen
-een gescopeerd positief live verdict; haar stale- en Smart-DCA-grenzen blijven
-apart open.
+De onafhankelijke beschermde `finn_learning_memory_journey` op publieke SHA
+`d4b0cc4f3b96112a29b497d921cb274823e2c5ed` is **ACCEPTED voor de
+niet-financiële geheugenlevenscyclus**: voorkeur aanbieden, apart bevestigen,
+replay, lezen in een nieuw gesprek, bewerken en intrekken; geen trade of Live-
+aanroep, fixture opgeruimd. Workflow [47513851417](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47513851417),
+gesaniteerde JSON SHA-256 `d39796d093244a54debc0b4478a1dd9c3cc63c4c68149b69c6615db1ad681c0b`.
+De zichtbare browser-UI is **UNTESTED**: de bereikbare Codex-tab was een
+adminaccount in plaats van het bedoelde Paper-testaccount. De volledige
+advies→Paper-aankoop→gesloten trade→bevestigde les-keten is nog niet live
+getoetst; daarvoor staat een afzonderlijk beschermd QA-profiel in PR #1527.
+
+Tijdens de contextcontrole is een exact-paarfout gevonden: de algemene
+bevestigde-lesread filterde alleen op BTC als basisasset. Een les uit BTC/EUR
+kon daardoor in een vraag over BTC/USDT terechtkomen. De huidige Build-branch
+`codex/finn-exact-lesson-context-20261205` koppelt de les aan de historische
+opening-ledger, order en markt, en weigert een base-only crypto-les als
+paarbewijs. Ook een later gewijzigde bot/setup-koppeling kan het historische
+paar niet overschrijven. De gerichte tests en geïsoleerde PostgreSQL-proef
+zijn groen; de volledige backendherhaling had **6.196 passed, 8 skipped**,
+en de geïsoleerde PostgreSQL- plus gerichte contextproef had **52/52**.
+Onafhankelijke QA-, Security- en Architecture-codecontrole
+vonden geen blocker. De echte-providerselectie slaagde op deze Build-branch:
+development 20/20 met 14 geverifieerde providerantwoorden (SHA-256
+`c8eb784786ccd65da985ec2dddb4c8cc9fb823351873c7dfa97631ce9124321c`),
+regression 109/109 met 74 geverifieerde providerantwoorden (SHA-256
+`a8587bebc85203df706cf7d3000ffdad0ca869c3c4cf61785c462c240ee2ace8`);
+parse en validatie waren schoon. PR-CI, deploy en nieuwe live QA zijn voor
+deze reparatie nog gaande. Claim nog geen
+algemene exact-paarveiligheid voor alle reviewroutes of vergelijking van twee
+positief genoemde paren. De RSI-release hieronder heeft alleen een gescopeerd
+positief live verdict; haar stale- en Smart-DCA-grenzen blijven apart open.
+
+Het oudere beschermde profiel `confirmed_lesson_pair_journey` zaait een
+synthetische review zonder openingsorder. Het kan de nieuwe historische
+paarbinding dus niet positief bewijzen en is vóór enige fixtureactie
+fail-closed buiten gebruik gesteld. De bestaande exact-run audit- en
+cleanuproutes blijven beschikbaar. Het nieuwe Paper-resultaatprofiel in
+PR #1527 is de bedoelde positieve acceptatieproef.
 
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 

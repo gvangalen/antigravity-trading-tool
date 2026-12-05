@@ -844,6 +844,7 @@ class FinnV2ToolExecutionService:
         if tool_name == "read_confirmed_lessons":
             return await self.review_adapter.confirmed_lessons(
                 user_id=user_id, asset=selector.get("asset"),
+                pair=selector.get("pair"),
             )
         raise LookupError("tool_unknown")
 

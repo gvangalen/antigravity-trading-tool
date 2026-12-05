@@ -19,7 +19,6 @@ NAMESPACE = "qa-123456-1-aaaaaaaa-bbbbbbbb"
 
 
 @pytest.mark.parametrize("action,flag,actions", [
-    ("run", "FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR", "1"),
     ("audit", "FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY", "0"),
     ("cleanup", "FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY", "1"),
 ])
@@ -32,6 +31,15 @@ def test_authorization_is_exact_and_execution_free(monkeypatch, action, flag, ac
     monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "1")
     with pytest.raises(RuntimeError, match="lesson_pair_not_authorized"):
         probe._authorized(NAMESPACE, SHA, action=action)
+
+
+def test_legacy_pair_journey_retires_before_any_fixture_action(monkeypatch):
+    monkeypatch.setenv("FINN_QA_USER_ID", "99")
+    monkeypatch.setenv("FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+    with pytest.raises(RuntimeError, match="lesson_pair_journey_retired"):
+        probe._authorized(NAMESPACE, SHA, action="run")
 
 
 @pytest.mark.parametrize("namespace,sha", [
@@ -98,7 +106,7 @@ def test_workflow_gates_and_persists_all_lesson_pair_flags():
     assert "-[0-9a-f]{8}-[0-9a-f]{8}$" in cleanup_guard
 
 
-def test_fixture_shape_links_lesson_only_to_usdt_pair():
+def test_synthetic_fixture_without_historical_order_pair_cannot_prove_lesson_pair():
     inventory = {"scope": "read_saved_setup_inventory", "status": "completed",
                  "data": {"complete": True, "setups": [{"symbol": "BTC", "pair": "BTC/USDT",
                            "name": "QA setup", "linked_bots": [{"bot_id": 129}]}]}}
@@ -107,7 +115,9 @@ def test_fixture_shape_links_lesson_only_to_usdt_pair():
                         "confirmed_lesson": {"lesson_text": probe.LESSON,
                         "confirmed_at": "2026-12-03T12:00:00+00:00",
                         "source": "user_confirmed_reflection_not_trade_fact_or_original_plan"}}]}}
-    for pair, should_show in (("BTC/USDT", True), ("BTC/EUR", False)):
+    # This legacy fixture seeds a review without an opening order. Its bot's
+    # current setup cannot establish the pair of the historical reflection.
+    for pair in ("BTC/USDT", "BTC/EUR"):
         trace = ({"name": "get_personal_asset_outlook", "result": {
             "personal_asset_scope": {"asset": "BTC", "pair": pair, "market_scope": "exact"},
             "results": [inventory, lessons],
@@ -117,7 +127,7 @@ def test_fixture_shape_links_lesson_only_to_usdt_pair():
             message=f"Zijn er bevestigde tradelessen over {pair}?",
         )
         assert answer is not None
-        assert (probe.LESSON in answer) is should_show
+        assert probe.LESSON not in answer
 
 
 def test_synthetic_review_supplies_required_base_currency():
