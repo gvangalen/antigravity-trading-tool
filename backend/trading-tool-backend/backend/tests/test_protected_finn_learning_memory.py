@@ -224,6 +224,16 @@ def test_natural_preference_probe_has_no_financial_request():
     assert "Paper-trade" in probe.PAPER_COACH_QUESTION
 
 
+def test_negative_preference_requires_completed_verified_read():
+    turn = {"status": "completed", "verifier_status": "passed",
+            "memory_offer": None, "proposal_id": None}
+    assert probe._negative_read_passed(turn)
+    for changed in ({"status": "unavailable"}, {"status": "clarification_required"},
+                    {"verifier_status": "failed"}, {"verifier_status": None},
+                    {"memory_offer": probe.NOTE}, {"proposal_id": "unexpected"}):
+        assert not probe._negative_read_passed({**turn, **changed})
+
+
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]

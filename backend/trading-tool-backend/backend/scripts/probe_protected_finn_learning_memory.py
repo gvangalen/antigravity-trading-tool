@@ -295,6 +295,13 @@ def _paper_read_verified(trace: object) -> bool:
     ))
 
 
+def _negative_read_passed(turn: dict) -> bool:
+    return (turn.get("status") == "completed"
+            and turn.get("verifier_status") == "passed"
+            and not turn.get("memory_offer")
+            and not turn.get("proposal_id"))
+
+
 async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
     from backend.infrastructure.database import async_session_factory
     from backend.infrastructure.repositories.finn_v2_proposal_repository import FinnV2ProposalRepository
@@ -355,7 +362,7 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
         for negative in (NEGATIVE_OPINION, NEGATIVE_INSTRUCTION):
             rejected = await _turn(child, negative)
             current = _state(namespace, release_sha, bound)
-            if (rejected["memory_offer"] or rejected["proposal_id"]
+            if (not _negative_read_passed(rejected)
                     or current["context"] or current["items"] or current["proposals"]
                     or current["candidates"]):
                 raise RuntimeError("learning_memory_negative_offer")
