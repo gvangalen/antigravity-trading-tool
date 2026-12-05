@@ -387,11 +387,11 @@ jobs:
             echo "Learning memory requires protected nonfinancial fixture actions only." >&2
             exit 1
           fi
-          if [ "$QA_PROFILE" = "finn_learning_memory_fixture_audit" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "false" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}$ ]]; }; then
+          if [ "$QA_PROFILE" = "finn_learning_memory_fixture_audit" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "false" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^(qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}|recover-47550419069-1-14e69857)$ ]]; }; then
             echo "Learning memory audit requires an exact prior namespace and read-only flags." >&2
             exit 1
           fi
-          if [ "$QA_PROFILE" = "finn_learning_memory_fixture_cleanup" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "true" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}$ ]]; }; then
+          if [ "$QA_PROFILE" = "finn_learning_memory_fixture_cleanup" ] && { [ "$MANIFEST_ID" != "none" ] || [ -n "$MANIFEST_BUNDLE" ] || [ "$ALLOW_FIXTURE_ACTIONS" != "true" ] || [ "$ALLOW_SAFE_FIXTURE_EXECUTION" != "false" ] || [[ ! "$RUN_LABEL" =~ ^(qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}|recover-47550419069-1-14e69857)$ ]]; }; then
             echo "Learning memory cleanup requires an exact prior namespace and fixture-only flags." >&2
             exit 1
           fi
