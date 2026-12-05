@@ -461,7 +461,11 @@ def _personal_context_supplemental_reads(
         return ()
     reads = ["read_profile"]
     entities = set(explicit_entities)
-    if entities & {"portfolio", "bot"} or re.search(
+    trading_decision = bool(re.search(
+        r"\b(?:botbesluit\w*|botbeslissing\w*|paper[ -]?trade\w*|"
+        r"paper[ -]?bot\w*|tradebesluit\w*)\b", message, re.I,
+    ))
+    if entities & {"portfolio", "bot"} or trading_decision or re.search(
         r"\b(?:positie\w*|position\w*|risico\w*|risk|allocatie\w*)\b",
         message, re.I,
     ):
