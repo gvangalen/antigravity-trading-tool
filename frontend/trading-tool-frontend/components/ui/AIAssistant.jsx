@@ -2981,9 +2981,9 @@ function AIAssistantContent({
           {isSimpleFinnModal ? (
             <>
               <button type="button" onClick={() => { setShowSessionMenu(false); setShowMemoryPanel((value) => !value); }}
-                aria-label="Onthouden voorkeuren" aria-expanded={showMemoryPanel}
+                aria-label={at("draftCards.savedMemoryLabel")} aria-expanded={showMemoryPanel}
                 className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900">
-                Geheugen
+                {at("draftCards.memoryButton")}
               </button>
               <button type="button" onClick={() => setShowSessionMenu((current) => !current)}
                 aria-label={uiText.backendSessions} aria-expanded={showSessionMenu}
@@ -3017,23 +3017,23 @@ function AIAssistantContent({
       <div className="flex-1 overflow-y-auto no-scrollbar scroll-smooth" ref={scrollRef}>
 
         {showMemoryPanel && isSimpleFinnModal && (
-          <section aria-label="Onthouden voorkeuren" className="m-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-            <h3 className="text-sm font-bold">Wat FINN onthoudt</h3>
-            <p className="mb-3 text-xs text-slate-500">Je kunt een bevestigde voorkeur aanpassen of verwijderen.</p>
-            {memoryItems.length === 0 && <p className="text-sm text-slate-500">Nog geen voorkeuren opgeslagen via FINN.</p>}
+          <section aria-label={at("draftCards.savedMemoryLabel")} className="m-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <h3 className="text-sm font-bold">{at("draftCards.savedMemoryTitle")}</h3>
+            <p className="mb-3 text-xs text-slate-500">{at("draftCards.savedMemoryHelp")}</p>
+            {memoryItems.length === 0 && <p className="text-sm text-slate-500">{at("draftCards.savedMemoryEmpty")}</p>}
             {memoryItems.map((item) => (
               <div key={item.id} className="mb-3 flex flex-wrap items-center gap-2">
-                <input aria-label="Onthouden voorkeur aanpassen" value={memoryDrafts[item.id] ?? item.saved_text}
+                <input aria-label={at("draftCards.savedMemoryEdit")} value={memoryDrafts[item.id] ?? item.saved_text}
                   maxLength={1000} onChange={(event) => setMemoryDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
                   className="min-w-40 flex-1 rounded border border-slate-300 px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900" />
                 <button type="button" disabled={Boolean(memoryBusyId) || (memoryDrafts[item.id] ?? item.saved_text) === item.saved_text}
-                  onClick={() => void changeSavedMemory(item)} className="text-xs font-semibold text-blue-600 disabled:opacity-40">Opslaan</button>
+                  onClick={() => void changeSavedMemory(item)} className="text-xs font-semibold text-blue-600 disabled:opacity-40">{at("draftCards.savedMemorySave")}</button>
                 <button type="button" disabled={Boolean(memoryBusyId)} onClick={() => void changeSavedMemory(item, true)}
-                  className="text-xs font-semibold text-slate-600 disabled:opacity-40">Verwijderen</button>
+                  className="text-xs font-semibold text-slate-600 disabled:opacity-40">{at("draftCards.savedMemoryRemove")}</button>
               </div>
             ))}
             {memoryHasMore && <button type="button" onClick={() => void loadMoreMemory()}
-              className="text-xs font-semibold text-blue-600">Meer voorkeuren</button>}
+              className="text-xs font-semibold text-blue-600">{at("draftCards.savedMemoryMore")}</button>}
           </section>
         )}
 
@@ -3164,14 +3164,14 @@ function AIAssistantContent({
                         }
                       }}
                       className="ml-4 text-sm font-semibold text-slate-500 hover:underline disabled:opacity-60 dark:text-slate-300">
-                      Niet onthouden
+                      {at("draftCards.memoryDecline")}
                     </button>
                   </div>
                 )}
                 {m.role === "assistant" && m.isComplete !== false && m.adviceCapture?.market_id && m.state?.run_id && !m.adviceRecorded && !m.isError && (
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                    <span className="text-slate-600 dark:text-slate-300">Wat doe je met dit antwoord over {m.adviceCapture.trading_pair}?</span>
-                    {[["consider", "Ik neem dit mee"], ["depart", "Ik wijk hiervan af"], ["skip", "Ik gebruik dit niet"]].map(([choice, label]) => (
+                    <span className="text-slate-600 dark:text-slate-300">{at("draftCards.adviceChoiceQuestion", "", { pair: m.adviceCapture.trading_pair })}</span>
+                    {[["consider", at("draftCards.adviceConsider")], ["depart", at("draftCards.adviceDepart")], ["skip", at("draftCards.adviceSkip")]].map(([choice, label]) => (
                       <button key={choice} type="button" disabled={loading || executingAction}
                         onClick={async () => {
                           try {
@@ -3194,7 +3194,7 @@ function AIAssistantContent({
                 )}
                 {m.role === "assistant" && m.adviceRecorded && m.adviceDecisionId && (
                   <div className="mt-3 text-xs text-slate-500 dark:text-slate-300">
-                    Je keuze bij dit FINN-antwoord is vastgelegd. {" "}
+                    {at("draftCards.adviceChoiceSaved")} {" "}
                     <button type="button" className="font-semibold text-blue-700 hover:underline dark:text-blue-300"
                       onClick={async () => {
                         try {
@@ -3204,7 +3204,7 @@ function AIAssistantContent({
                         } catch {
                           showSnackbar("Deze keuze kon niet worden verwijderd.", "warning");
                         }
-                      }}>Verwijder koppeling</button>
+                      }}>{at("draftCards.adviceChoiceRemove")}</button>
                   </div>
                 )}
                 {m.role === "assistant" && m.isComplete !== false && Array.isArray(m.reviewLinks) && m.reviewLinks.length > 0 && (
