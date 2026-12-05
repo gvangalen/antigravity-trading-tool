@@ -158,9 +158,28 @@ def asks_read_only_impulse_plan_coaching(message: str) -> bool:
     )
 
 
+def asks_personal_recent_trade_learning(message: str) -> bool:
+    """A recent owner trade is a factual read, even when phrased with 'can'."""
+    text = str(message or "")
+    return bool(
+        re.search(r"\b(?:mijn|my|mein(?:e|en|er|es)?)\b", text, re.I)
+        and re.search(
+            r"\b(?:meest\s+recente|most\s+recent|laatste|recentste|recent|last|latest|letzte[nr]?)\s+"
+            r"(?:(?:paper|live)\s*[- ]?)?(?:trade|positie|position)\b",
+            text, re.I,
+        )
+        and re.search(r"\b(?:leren|learn|gelernt|lernen|review|reflect\w*)\b", text, re.I)
+    )
+
+
 def requests_execution_capability_question(message: str, context: dict[str, Any] | None = None) -> bool:
     """Route explicit feasibility questions through the executable contracts."""
     text = str(message or "")
+    if asks_personal_recent_trade_learning(text):
+        # A question about the user's last trade requires its owner-bound
+        # review. The generic "kan/can" wording is not an execution-capability
+        # question and must not bypass the Responses read route.
+        return False
     if (
         is_explicit_saved_plan_read(text)
         and re.search(r"\bsmart[\s-]?dca\b", text, re.I)

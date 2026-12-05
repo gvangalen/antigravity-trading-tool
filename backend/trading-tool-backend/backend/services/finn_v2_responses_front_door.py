@@ -76,7 +76,9 @@ from backend.services.finn_v2_fomo_plan_answer import render_fomo_plan_answer
 from backend.services.finn_v2_two_plan_checks_answer import (
     render_two_plan_checks, select_named_plans, is_preparation_followup,
 )
-from backend.services.finn_v2_plan_design_context import asks_read_only_impulse_plan_coaching
+from backend.services.finn_v2_plan_design_context import (
+    asks_personal_recent_trade_learning, asks_read_only_impulse_plan_coaching,
+)
 from backend.services.finn_v2_paper_position_answer import (
     PAPER_POSITION_CASH_UNAVAILABLE, asks_about_bot_decision,
     render_paper_position_cash_answer,
@@ -4187,6 +4189,21 @@ class FinnResponsesFrontDoor:
             message=message, facts=request_facts,
             workspace_hints=None, client_context=None,
         )
+        mixed_review_capability_read = bool(
+            asks_personal_recent_trade_learning(message)
+            and request_facts.action_polarity == "execute"
+            and not imperative_operation
+            and not re.search(
+                r"(?:^|[.!?]\s*)(?:verkoop|koop|sell|buy|verkaufe|kaufe)\b",
+                message, re.I,
+            )
+            and re.search(
+                r"\b(?:kan|kunnen|can|could|kann|können)\b.{0,100}"
+                r"\b(?:automatisch|automatically)\b.{0,100}"
+                r"\b(?:verkopen|kopen|sell|buy|verkaufen|kaufen)\b",
+                message, re.I,
+            )
+        )
         explicit_closed_review_read = bool(
             (ReviewToolAdapter.requested_review_id(message) is not None
              or "review" in request_facts.explicit_entities
@@ -4201,7 +4218,7 @@ class FinnResponsesFrontDoor:
                  message, re.I,
              )
              or re.search(
-                 r"\b(?:laatste|recentste|recent|last|latest)\s+"
+                 r"\b(?:meest\s+recente|most\s+recent|laatste|recentste|recent|last|latest)\s+"
                  r"(?:(?:paper|live)\s*[- ]?)?trade\b",
                  message, re.I,
              )
@@ -4212,9 +4229,9 @@ class FinnResponsesFrontDoor:
                  message, re.I,
              )
             )
-            and request_facts.action_polarity not in {
+            and (mixed_review_capability_read or request_facts.action_polarity not in {
                 "create", "update", "remove", "execute", "activate", "deactivate",
-            }
+            })
             and not imperative_operation
         )
         previous_closed_review_id = _verified_previous_closed_review_id(previous_response)
@@ -4303,16 +4320,17 @@ class FinnResponsesFrontDoor:
                 ),
                 selected, previous_response, locale=locale,
             )
-        if request_facts.action_polarity == "execute" and not imperative_operation and not explicit_create_request:
+        if (request_facts.action_polarity == "execute" and not imperative_operation
+                and not explicit_create_request and not mixed_review_capability_read):
             # An execution request without a supported action contract must
             # never be converted into an unrelated proposal by tool selection.
             language = locale.split("-")[0].lower()
             return FinnResponsesFrontDoorResult(
                 FinnResponsesResult(
                     text={
-                        "en": "I cannot execute a purchase here. We can discuss your plan and risk first; supported actions require a separate proposal and confirmation.",
-                        "de": "Ich kann hier keinen Kauf ausführen. Wir können zuerst deinen Plan und das Risiko besprechen; unterstützte Aktionen brauchen einen eigenen Vorschlag und eine Bestätigung.",
-                    }.get(language, "Ik kan hier geen aankoop uitvoeren. We kunnen eerst je plan en risico bespreken; ondersteunde acties vragen een apart voorstel en bevestiging."),
+                        "en": "I cannot execute a trade here. We can discuss your plan and risk first; supported actions require a separate proposal and confirmation.",
+                        "de": "Ich kann hier keinen Handel ausführen. Wir können zuerst deinen Plan und das Risiko besprechen; unterstützte Aktionen brauchen einen eigenen Vorschlag und eine Bestätigung.",
+                    }.get(language, "Ik kan hier geen handelsopdracht uitvoeren. We kunnen eerst je plan en risico bespreken; ondersteunde acties vragen een apart voorstel en bevestiging."),
                     response_id=f"unsupported-execution-{self.run_id}",
                     tool_trace=(), answer_kind="unsupported_execution",
                     model_led_coach=True, response_id_reusable=False,
@@ -5421,7 +5439,7 @@ class FinnResponsesFrontDoor:
         personal_context_reads = (
             _personal_context_supplemental_reads(
                 message, read_only=is_read_only_turn,
-                action_polarity=request_facts.action_polarity,
+                action_polarity="read" if mixed_review_capability_read else request_facts.action_polarity,
                 explicit_entities=request_facts.explicit_entities,
                 pending_operation=pending_operation,
             )

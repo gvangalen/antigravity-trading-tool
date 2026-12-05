@@ -1074,10 +1074,10 @@ class BotRepository:
             ) fill_ledger ON TRUE
             WHERE e.user_id=:user_id AND o.execution_environment='paper'
               AND e.status='filled'
-              AND (:asset IS NULL OR UPPER(SPLIT_PART(o.symbol, '/', 1))=:asset)
-              AND (:quote_currency IS NULL OR UPPER(tm.quote_currency)=:quote_currency)
-              AND (:bot_id IS NULL OR o.bot_id=:bot_id)
-              AND (:market_id IS NULL OR o.market_id=:market_id)
+              AND (CAST(:asset AS TEXT) IS NULL OR UPPER(SPLIT_PART(o.symbol, '/', 1))=CAST(:asset AS TEXT))
+              AND (CAST(:quote_currency AS TEXT) IS NULL OR UPPER(tm.quote_currency)=CAST(:quote_currency AS TEXT))
+              AND (CAST(:bot_id AS BIGINT) IS NULL OR o.bot_id=CAST(:bot_id AS BIGINT))
+              AND (CAST(:market_id AS BIGINT) IS NULL OR o.market_id=CAST(:market_id AS BIGINT))
             ORDER BY executed_at DESC, e.id DESC
             LIMIT :limit
         """), {"user_id": user_id, "asset": asset.upper() if asset else None,
