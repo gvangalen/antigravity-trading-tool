@@ -4,6 +4,48 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN contextgeheugen: nieuwe releasekandidaat (5 december 2026)
+
+Phase: `CANDIDATE_LOCAL_VALIDATED`. Branch:
+`codex/finn-context-memory-coverage-20261205`; productcodecommit `284f90091`.
+De vorige leerrelease is op publieke SHA `ae19548dfbc359b72f4675f56f0eef30635bd54c`
+door onafhankelijke QA **ACCEPTED voor de beschermde server-side advies →
+keuze → gesloten Paper-trade → AI-analyse → bevestigde les-keten**. Zie
+[QA-run 47533897193](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47533897193),
+gesaniteerd artifact SHA-256
+`1cfb7c1815f4c149642e68c551e3a72c4861afae931b6bc47c8a853fceab896e`.
+Dit bewijst geen causale werking van advies en geen zichtbare browserbewerking.
+
+Deze nieuwe kandidaat vergroot expliciete voorkeurherkenning in gewone chat
+zonder vrije instructietekst als blijvend profiel te behandelen. Alleen
+begrensde eerste-persoonszinnen over onder meer assetkeuze, kasbuffer,
+spreiding, ETF-doel of Paper-oefenen komen als bewerkbaar voorstel; opslag
+vereist de bestaande aparte bevestiging. Een gemengde voorkeur plus coachvraag
+behoudt het antwoord en biedt de notitie afzonderlijk aan. Relevante
+Paper-trade- en botbesluitvragen lezen tevens eigenaargebonden portefeuille,
+profiel en bevestigde lessen; een gesloten-tradevraag behoudt de review als
+verplichte primaire bron. De bestaande exacte handelsparen en actuele
+marktbronnen blijven gescheiden. Nieuwe formuleringen buiten de begrensde
+patronen krijgen nog geen automatisch onthoudvoorstel.
+
+Lokale finale code: backend **6.265 passed, 9 skipped**; gerichte
+contract-/coachtests **179/179**. Geïsoleerde workerprofielmatrix **1/1**,
+polling/SSE-pariteit, artifact SHA-256
+`8544cf02f4112eafe64883f8aafaf32c8dd8d27623ff6aab0169d10ced30d315`.
+Twee aanvullende lokale echte-workerbeurten: gewone voorkeur → afzonderlijk
+profielvoorstel; gemengde vraag → antwoord plus onthoudaanbod zonder
+actievoorstel, beide terminal `completed` met polling/SSE-pariteit.
+Echte-provider-selectorontwikkeling **20/20** (SHA-256
+`85c24cb9446d8c3fa5c51281c37516e892e2430ffbf9395b52690cf0912638e3`)
+en regressie **109/109** (SHA-256
+`5d355a89efc5f1360a74b429b082683d4e73c5c5badcd59173de42135836f260`),
+zonder provider-, schema-, timeout-, parse- of validatiefout. Frontend zonder
+bronwijziging: typecheck, i18n-lint, **46/46** i18n-tests, **128/128**
+commandtests en productiebuild groen; `audit:high` exit 0 met één bestaande
+matige Next.js-melding. Onafhankelijke QA-, Security- en Architecture-codecontrole
+vond na reparatie van hun opmerkingen geen blocker. PR-CI, merge, Auto Deploy,
+exacte publieke SHA en onafhankelijke live QA voor deze kandidaat volgen nog.
+
 ## Huidige leerketen en volgende acceptatie (5 december 2026)
 
 De productcode voor een bevestigde chatvoorkeur, relevante persoonlijke
@@ -42,8 +84,8 @@ vond geen blocker. [PR-CI 47530440247](https://github.com/gvangalen/antigravity-
 en [main-CI 47531273515](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47531273515)
 hadden elk vijf groene jobs. [Auto Deploy 47531885623](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47531885623)
 slaagde; GitHub main, backend health en frontend buildinfo gaven HTTP 200 en
-exact deze product-SHA. Dit is **live maar nog niet door onafhankelijke QA voor
-de AI-tradereview geaccepteerd**.
+exact deze product-SHA. De latere definitieve release-SHA en het onafhankelijke
+QA-verdict staan in de sectie hierboven.
 
 De afzonderlijke QA-only [PR #1535](https://github.com/gvangalen/antigravity-trading-tool/pull/1535)
 is na onafhankelijke Security-review en vijf groene PR-CI-jobs gemerged als
@@ -51,14 +93,15 @@ is na onafhankelijke Security-review en vijf groene PR-CI-jobs gemerged als
 beschermde Paper-reis uit met de echte provideranalyse, verplichte adviescitatie,
 bewerkte en via service bevestigde voorgestelde les, cacheherhaling en een
 negatieve BTC/USDT-lesread. De QA-only main-CI, Auto Deploy en definitieve
-publieke SHA worden vóór de ene officiële protected run gecontroleerd.
+publieke SHA zijn vóór de officiële protected run gecontroleerd; het verdict
+staat hierboven.
 De zichtbare browserbewerking blijft afzonderlijk ongetest. De keten veronderstelt
 geen automatisch afgeleide voorkeur uit iedere chat en bewijst niet dat FINN's
 advies de trade-uitkomst veroorzaakte.
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `LIVE_QA_PENDING_ADVICE_ANALYSIS`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_QA_ACCEPTED_SERVER_SCOPE` (zie verdict hierboven). [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen

@@ -9,7 +9,7 @@ import pytest
 from backend.domain.finn_v2_tools import ToolExecutionResult
 from backend.services.finn_v2_responses_front_door import (
     FinnResponsesFrontDoor, _personal_coaching_context_request,
-    _personal_context_preflight_request,
+    _personal_context_preflight_request, _personal_context_supplemental_reads,
 )
 from backend.services.finn_v2_request_preprocessor_service import FinnV2RequestPreprocessorService
 from backend.services.finn_v2_responses_loop import FinnResponsesResult
@@ -71,6 +71,73 @@ def test_central_personal_context_gate_preserves_specific_routes(message, expect
         message, read_only=True, action_polarity=facts.action_polarity,
         explicit_entities=facts.explicit_entities, pending_operation="create_setup",
     )
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("Wat vind je van mijn BTC-plan?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Welke stap past nu bij mijn BTC/USDT-plan en mijn portefeuille?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Mijn BTC-bot wacht; wat moet ik controleren?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Hoe zou je mijn risico voor AAPL beoordelen?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Wat kan ik uit mijn laatste Paper-trade leren?", ("read_profile", "read_portfolio", "read_confirmed_lessons")),
+    ("Kun je mijn Smart DCA voor BTC/USDT toetsen aan mijn doel?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Wat betekent het dagrapport voor mijn plan?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Welke setup zou bij mijn traderstijl passen?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Wat moet ik met dit botbesluit doen?", ("read_profile", "read_portfolio", "read_confirmed_lessons")),
+    ("Wat is RSI?", ()),
+    ("Maak een BTC-setup", ()),
+])
+def test_relevant_coach_questions_select_bounded_owner_context(message, expected):
+    facts = FinnV2RequestPreprocessorService().preprocess(message=message)
+    assert _personal_context_supplemental_reads(
+        message, read_only=True, action_polarity=facts.action_polarity,
+        explicit_entities=facts.explicit_entities, pending_operation=None,
+    ) == expected
+
+
+def test_paper_trade_coach_keeps_closed_review_as_primary_read():
+    class FakeResponses:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                SimpleNamespace(id="review", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_closed_trade_review", arguments="{}"),
+                ]),
+                SimpleNamespace(id="answer", status="completed",
+                                output_text="Ik bekijk je afgesloten Paper-trade.", output=[]),
+            ]
+
+        async def create(self, **kwargs):
+            self.requests.append(kwargs)
+            return self.responses.pop(0)
+
+    fake = FakeResponses()
+    calls = []
+
+    async def captured(_self, call):
+        calls.append(call)
+        return {"status": "completed", "results": []}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=fake), session=object(), user_id=7,
+        run_id="paper-trade-context", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+    with patch.object(FinnResponsesReadExecutor, "__call__", captured):
+        result = asyncio.run(front.run(
+            message="Wat kan ik uit mijn laatste Paper-trade leren?",
+            instructions="Answer from the reads.", conversation_context={},
+            verified_asset=None,
+        ))
+    assert fake.requests[0]["tool_choice"] == {
+        "type": "function", "name": "get_closed_trade_review",
+    }
+    assert [call.name for call in calls] == ["get_closed_trade_review"]
+    assert calls[0].primary_read_tools == ("read_review_history", "read_portfolio")
+    assert calls[0].read_tools == (
+        "read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons",
+    )
+    assert result.response.text == "Ik bekijk je afgesloten Paper-trade."
 
 
 def test_specific_portfolio_read_keeps_its_tool_and_adds_selected_personal_sources():

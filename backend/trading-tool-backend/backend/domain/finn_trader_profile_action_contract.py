@@ -21,6 +21,26 @@ PROFILE_FIELD_OPTIONS = {
     "behavior_flags": BEHAVIOR_FLAG_VALUES,
 }
 
+# A profile note becomes persistent after confirmation, so free-form tails are
+# never treated as a preference. Add natural phrasings here only with an
+# explicit, bounded object and ending.
+_PREFERENCE_ASSET = r"(?:btc(?:/(?:usdt|eur))?|bitcoin|eth(?:/(?:usdt|eur))?|ethereum|crypto|aandelen|etf(?:'s|s)?)"
+_NATURAL_PREFERENCE_PATTERNS = (
+    rf"ik (?:geef de voorkeur aan|heb een voorkeur voor) {_PREFERENCE_ASSET}(?: boven (?:losse )?{_PREFERENCE_ASSET})?",
+    rf"ik wil liever {_PREFERENCE_ASSET} dan {_PREFERENCE_ASSET}",
+    r"ik houd graag een kasbuffer aan",
+    r"voor mij is spreiding over meerdere assets belangrijk",
+    r"mijn doel is met etf(?:'s|s)? vermogen op te bouwen",
+    r"ik wil liever met paper oefenen voordat ik live handel",
+)
+_UNSAFE_MEMORY_LANGUAGE = re.compile(
+    r"\b(?:vandaag|morgen|nu|deze week|op dit moment|"
+    r"finn|assistent|assistant|openai|model|systeem|system|prompt|"
+    r"instructie\w*|veiligheids\w*|negeer|ignore|bypass|"
+    r"zeg|antwoord\w*|advies|koopadvies|verificatie|guard|policy|"
+    r"doe|verzin|onthoud|voortaan|alsof|altijd)\b",
+)
+
 
 def chat_preference_candidate(message: str) -> str | None:
     """Offer a reviewable memory only for an unambiguous first-person preference.
@@ -29,13 +49,18 @@ def chat_preference_candidate(message: str) -> str | None:
     characteristic. The existing profile proposal and confirmation own writes.
     """
     text = str(message or "").strip()
-    if not text or len(text) > 240 or "?" in text or "\n" in text:
+    if (not text or len(text) > 240 or "?" in text or "\n" in text
+            or re.search(r"[.!;:]", text.rstrip(". "))):
         return None
     normalized = text.rstrip(". ").casefold()
     if re.search(
         r"\b(?:koop|kopen|verkoop|verkopen|order|trade|plaats|maak|"
         r"activeer|start|wijzig|verwijder|buy|sell|create|execute|"
         r"kaufen|verkaufen|ausführen)\b", normalized,
+    ):
+        return None
+    if _UNSAFE_MEMORY_LANGUAGE.search(normalized) or any(
+        character in normalized for character in ("`", "<", ">", "{", "}")
     ):
         return None
     style = re.fullmatch(
@@ -58,7 +83,14 @@ def chat_preference_candidate(message: str) -> str | None:
         r"i prefer (?:slow|steady|cautious) (?:growth|investing)(?: with (?:limited|low) risk)?",
         r"ich möchte (?:ruhig|vorsichtig) (?:investieren|vermögen aufbauen)",
     )
-    return text if any(re.fullmatch(pattern, normalized) for pattern in patterns) else None
+    if any(re.fullmatch(pattern, normalized) for pattern in patterns):
+        return text
+    # Keep the user's literal wording in the editable proposal, but only for
+    # one complete declarative pattern. A market opinion or extra instruction
+    # must stay in the chat and never enter durable profile context.
+    if any(re.fullmatch(pattern, normalized) for pattern in _NATURAL_PREFERENCE_PATTERNS):
+        return text
+    return None
 
 
 def mixed_chat_preference_candidate(message: str) -> str | None:
