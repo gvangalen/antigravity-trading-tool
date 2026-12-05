@@ -50,7 +50,9 @@ def test_asset_outlook_keeps_its_exact_market_route():
 @pytest.mark.parametrize("message,expected", [
     ("Past mijn BTC-bot nog bij mijn profiel en mijn portefeuille?", True),
     ("Hoe zou jij mijn portefeuille verbeteren?", True),
-    ("Wat zegt mijn BTC plan?", False),
+    ("Wat zegt mijn BTC plan?", True),
+    ("Hoe staat mijn BTC-setup ervoor?", True),
+    ("Wat is de status van mijn Paper-bot?", True),
     ("Hoe kijk je naar mijn AAPL positie?", True),
     ("Wat staat in mijn weekrapport?", False),
     ("Wat vind je van BTC op dit moment?", False),

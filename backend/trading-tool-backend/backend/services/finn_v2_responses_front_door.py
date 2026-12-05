@@ -422,7 +422,14 @@ def _personal_context_preflight_request(
         r"hoe\s+kijk\s+je|what\s+should\s+i|wat\s+(?:kan|zou|moet)\s+ik)\b",
         message, re.I,
     ))
-    return personal_language and coaching_question
+    # A user asking about their own saved object or named market is already
+    # asking in the context of their account, even without an advice verb.
+    # The exact read selected downstream remains mandatory; this only adds
+    # owner-bound profile and plan context, never a market fact.
+    account_subject = bool(set(explicit_entities) & {
+        "portfolio", "plan", "setup", "strategy", "bot", "scores", "watchlist",
+    }) or bool(mentioned_catalog_symbols(message))
+    return personal_language and (coaching_question or account_subject)
 
 
 def _personal_context_supplemental_reads(
