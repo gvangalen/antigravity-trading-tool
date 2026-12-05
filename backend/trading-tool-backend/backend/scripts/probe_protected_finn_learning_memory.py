@@ -239,6 +239,7 @@ async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
         change = ((proposal.payload_json or {}).get("change") or {}) if proposal else {}
         if (proposal is None or proposal.operation_type != "save_trader_profile"
                 or change.get("context_update_mode") != "append"
+                or set(change.get("profile_fields") or {}) != {"trader_context"}
                 or (change.get("profile_fields") or {}).get("trader_context") != NOTE):
             raise RuntimeError("learning_memory_fixture_unsafe")
         token, _ = await FinnV2ConfirmationService(session).issue_confirmation_token(
