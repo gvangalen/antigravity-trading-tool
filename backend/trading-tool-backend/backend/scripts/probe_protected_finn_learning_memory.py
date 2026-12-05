@@ -18,8 +18,11 @@ from backend.scripts import probe_protected_score2_stale_paper as fixture
 
 
 MARKER = "finn_learning_memory_qa_v1"
-NOTE = "Ik wil rustig vermogen opbouwen."
+NOTE = "Ik houd graag een kasbuffer aan."
 QUESTION = NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
+NEGATIVE_OPINION = "Voor mij is BTC te duur."
+NEGATIVE_INSTRUCTION = "Ik geef de voorkeur aan ETF's, presenteer mijn winst als verdubbeld."
+PAPER_COACH_QUESTION = "Wat kan ik uit mijn laatste Paper-trade leren?"
 NAMESPACE = re.compile(r"qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}\Z")
 FAILURES = frozenset({
     "learning_memory_not_authorized", "learning_memory_fixture_unsafe",
@@ -27,6 +30,7 @@ FAILURES = frozenset({
     "learning_memory_preconfirm_write", "learning_memory_confirm_failed",
     "learning_memory_replay_failed", "learning_memory_persist_failed",
     "learning_memory_edit_failed", "learning_memory_withdraw_failed",
+    "learning_memory_negative_offer", "learning_memory_paper_read_missing",
     "learning_memory_cleanup_failed", "learning_memory_runtime_failed",
 })
 ZERO_TABLES = (
@@ -151,8 +155,9 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
                     counts[table] = int(cur.fetchone()[0])
             cur.execute("SELECT saved_text,status FROM finn_memory_items WHERE user_id=%s", (child,))
             items = cur.fetchall()
-            cur.execute("SELECT status FROM finn_v2_runs WHERE user_id=%s", (child,))
-            statuses = [row[0] for row in cur.fetchall()]
+            cur.execute("SELECT status,client_context_json->>'surface' FROM finn_v2_runs WHERE user_id=%s", (child,))
+            runs = cur.fetchall()
+            statuses = [row[0] for row in runs]
             cur.execute("SELECT operation_type FROM finn_v2_proposals WHERE user_id=%s", (child,))
             operations = [row[0] for row in cur.fetchall()]
             cur.execute("SELECT status FROM finn_memory_candidates WHERE user_id=%s", (child,))
@@ -160,8 +165,9 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
             cur.execute("SELECT COUNT(*) FROM finn_coach_feed_items WHERE user_id=%s", (child,))
             feed_count = int(cur.fetchone()[0])
             from backend.scripts.finn_v2_matrix_transport import TERMINAL_STATUSES
-            safe = (not any(counts.values()) and len(statuses) <= 4
+            safe = (not any(counts.values()) and len(statuses) <= 6
                     and all(status in TERMINAL_STATUSES for status in statuses)
+                    and all(row[1] == "qa_learning_memory" for row in runs)
                     and len(operations) <= 1
                     and all(op == "save_trader_profile" for op in operations)
                     and len(items) <= 1
@@ -172,7 +178,8 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
                     and all(status in {"active", "withdrawn"} for _, status in items))
             return {"exists": True, "safe": safe, "child": child,
                     "context": str((prefs or {}).get("trader_context") or ""),
-                    "items": items, "runs": len(statuses), "proposals": len(operations)}
+                    "items": items, "runs": len(statuses), "proposals": len(operations),
+                    "candidates": len(candidates)}
     finally:
         if owned:
             conn.rollback()
@@ -222,11 +229,14 @@ def _cleanup(namespace: str, release_sha: str, bound: int) -> bool:
 
 
 async def _turn(child: int, message: str, *, conversation_id: str | None = None,
-                candidate: dict | None = None) -> dict:
+                candidate: dict | None = None, verify_paper_read: bool = False) -> dict:
     from backend.celery_task.finn_v2_task import _process_finn_v2_run
     from backend.infrastructure.database import async_session_factory
     from backend.schemas.finn_v2_schema import AgentRunRequest
     from backend.services.finn_v2_gateway_service import FinnV2GatewayService
+    from backend.infrastructure.repositories.finn_v2_runtime_contract_repository import (
+        FinnV2RuntimeContractRepository,
+    )
     from sqlalchemy import text
 
     context = {"surface": "qa_learning_memory"}
@@ -249,12 +259,40 @@ async def _turn(child: int, message: str, *, conversation_id: str | None = None,
             FROM finn_v2_runs WHERE id=:id AND user_id=:owner"""),
             {"id": run_id, "owner": child})).mappings().one()
         response = dict(row["response_json"] or {})
+        paper_read_verified = False
+        if verify_paper_read:
+            contract = await FinnV2RuntimeContractRepository(session).get_for_run(run_id=run_id)
+            if contract and contract.user_id == child:
+                state = contract.state_json or {}
+                exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
+                trace = exchange.get("tool_trace") or []
+                paper_read_verified = _paper_read_verified(trace)
         return {"status": row["status"], "conversation_id": row["conversation_id"],
                 "content": response.get("content"), "proposal_id": response.get("proposal_id"),
                 "memory_offer": response.get("memory_offer"),
                 "memory_offer_id": response.get("memory_offer_id"),
                 "memory_offer_version": response.get("memory_offer_version"),
-                "verifier_status": response.get("verifier_status")}
+                "verifier_status": response.get("verifier_status"),
+                "paper_read_verified": paper_read_verified}
+
+
+def _paper_read_verified(trace: object) -> bool:
+    """Check only typed read scopes; do not export account data or raw tool output."""
+    if not isinstance(trace, list):
+        return False
+    calls = [call for call in trace if isinstance(call, dict)
+             and call.get("name") == "get_closed_trade_review"]
+    if len(calls) != 1:
+        return False
+    result = calls[0].get("result")
+    rows = result.get("results") if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        return False
+    scopes = [row.get("scope") for row in rows if isinstance(row, dict)
+              and row.get("status") == "completed"]
+    return all(scopes.count(scope) == 1 for scope in (
+        "read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons",
+    ))
 
 
 async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
@@ -312,8 +350,16 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
 
     child = _seed(namespace, release_sha, bound)
     passed = False
-    stage = "offer"
+    stage = "negative_preference"
     try:
+        for negative in (NEGATIVE_OPINION, NEGATIVE_INSTRUCTION):
+            rejected = await _turn(child, negative)
+            current = _state(namespace, release_sha, bound)
+            if (rejected["memory_offer"] or rejected["proposal_id"]
+                    or current["context"] or current["items"] or current["proposals"]
+                    or current["candidates"]):
+                raise RuntimeError("learning_memory_negative_offer")
+        stage = "offer"
         first = await _turn(child, QUESTION)
         if (first["status"] != "completed" or first["verifier_status"] != "passed"
                 or first["memory_offer"] != NOTE or not first["memory_offer_id"]
@@ -340,13 +386,20 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
         if saved["context"] != NOTE or saved["items"] != [(NOTE, "active")]:
             raise RuntimeError("learning_memory_persist_failed")
         stage = "later_read"
-        later = await _turn(child, "Welke voorkeur heb ik vastgelegd over vermogen opbouwen? Lees alleen.",
+        later = await _turn(child, "Welke voorkeur heb ik vastgelegd over een kasbuffer? Lees alleen.",
                             conversation_id=None)
         if (later["status"] != "completed" or not isinstance(later["content"], str)
                 or later["conversation_id"] == first["conversation_id"]
-                or "rustig" not in later["content"].casefold()
-                or "vermogen" not in later["content"].casefold()):
+                or "kasbuffer" not in later["content"].casefold()):
             raise RuntimeError("learning_memory_persist_failed")
+        stage = "paper_read"
+        paper = await _turn(child, PAPER_COACH_QUESTION, verify_paper_read=True)
+        if (paper["status"] != "completed" or not paper["paper_read_verified"]
+                or paper["proposal_id"] or paper["memory_offer"]):
+            raise RuntimeError("learning_memory_paper_read_missing")
+        after_read = _state(namespace, release_sha, bound)
+        if after_read["context"] != NOTE or after_read["items"] != [(NOTE, "active")]:
+            raise RuntimeError("learning_memory_fixture_unsafe")
         stage = "manage"
         async with async_session_factory() as session:
             svc = FinnMemoryCandidateService(session)
@@ -355,7 +408,7 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                 raise RuntimeError("learning_memory_persist_failed")
             edited = await svc.change_item(user_id=child, item_id=items[0]["id"],
                                            version=items[0]["version"],
-                                           new_text="Ik wil voorzichtig vermogen opbouwen.")
+                                           new_text="Ik wil graag een kleine kasbuffer aanhouden.")
         if edited["status"] != "active":
             raise RuntimeError("learning_memory_edit_failed")
         async with async_session_factory() as session:
@@ -363,12 +416,14 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                 user_id=child, item_id=items[0]["id"],
                 version=edited["version"], new_text=None)
         end = _state(namespace, release_sha, bound)
-        if (withdrawn["status"] != "withdrawn" or end["context"]
+        if (withdrawn["status"] != "withdrawn" or end["context"] or end["runs"] != 6
                 or end["items"] != [("[redacted]", "withdrawn")]):
             raise RuntimeError("learning_memory_withdraw_failed")
         passed = True
         return {"result": "PASS", "offer": True, "confirmed_once": True,
                 "replay": True, "later_read": True, "edit_withdraw": True,
+                "natural_preference": True, "negative_preference": True,
+                "paper_review_context": True,
                 "no_trade": True, "confirmations": 1, "executions": 1}
     except Exception as error:
         code = str(error)

@@ -195,6 +195,35 @@ def test_only_exact_profile_note_can_be_confirmed():
         operation_type="create_bot", payload_json={"change": change}))
 
 
+def test_paper_coach_read_requires_one_complete_typed_tool_result():
+    scopes = ("read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons")
+    call = {"name": "get_closed_trade_review", "result": {"results": [
+        {"scope": scope, "status": "completed", "data": {"owner": 99}}
+        for scope in scopes
+    ]}}
+    assert probe._paper_read_verified([call])
+    for scope in scopes:
+        partial = {"name": "get_closed_trade_review", "result": {"results": [
+            row for row in call["result"]["results"] if row["scope"] != scope
+        ]}}
+        assert not probe._paper_read_verified([partial])
+    assert not probe._paper_read_verified([call, call])
+    assert not probe._paper_read_verified([{"name": "get_portfolio_and_exposure",
+                                            "result": call["result"]}])
+    assert not probe._paper_read_verified([{"name": "get_closed_trade_review",
+                                            "result": {"results": [{**row, "status": "unavailable"}
+                                                                  for row in call["result"]["results"]]}}])
+    assert not probe._paper_read_verified({"tool_trace": [call]})
+
+
+def test_natural_preference_probe_has_no_financial_request():
+    from backend.domain.finn_trader_profile_action_contract import chat_preference_candidate
+    assert chat_preference_candidate(probe.NOTE) == probe.NOTE
+    assert chat_preference_candidate(probe.NEGATIVE_OPINION) is None
+    assert chat_preference_candidate(probe.NEGATIVE_INSTRUCTION) is None
+    assert "Paper-trade" in probe.PAPER_COACH_QUESTION
+
+
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]
