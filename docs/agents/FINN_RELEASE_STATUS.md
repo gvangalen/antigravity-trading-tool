@@ -6,8 +6,16 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN persoonlijk geheugen: extra voorkeuren en coachvragen (5 december 2026)
 
-Phase: `BUILD_GATES_PASSED`. Branch `codex/finn-memory-generalization-20261205`
-op publieke basis `79aafc4d74575db3773bb9754dfb4842a30b8d6b`.
+Phase: `LIVE_QA_PENDING_AFTER_PARITY`. Product
+[PR #1548](https://github.com/gvangalen/antigravity-trading-tool/pull/1548)
+is na 5/5 PR-CI gemerged als `3ca8792732b4691ff1468d1fae69dfc1fbb6617b`.
+De afzonderlijke protected QA-uitbreiding
+[PR #1547](https://github.com/gvangalen/antigravity-trading-tool/pull/1547)
+is na 5/5 PR-CI en onafhankelijke Security-herreview gemerged als
+`e0dbe3fcea5f59978495877b9a081e3367cfcaf9`. De laatste main-CI,
+Auto Deploy en publieke SHA-pariteit worden vóór de officiële QA-handoff
+geverifieerd. De definitieve runtime-identiteit komt uit de publieke
+backend/frontend en Git, niet uit deze statuscommit.
 De vorige onafhankelijke protected `finn_learning_memory_journey` is op die
 basis **ACCEPTED voor zijn afgebakende scope**: voorkeurvoorstel, afzonderlijke
 bevestiging, teruglezen in een nieuwe chat, bewerken/intrekken en een voltooide
@@ -55,9 +63,13 @@ groene gate. De volledige herhaling slaagde **109/109**, alle selector-,
 entity- en polarityscores 1,0, nul provider-, schema-, timeout-, parse- of
 validatiefouten (artifact SHA-256
 `a3b5239029868c5a6e2ae142101ccb265175217f5a736d8ac6e2903d30a955fa`).
-Deze code is nog niet live; onafhankelijke protected QA moet de nieuwe
-voorkeur en de specifieke Paper-reviewroute toetsen. Zichtbare browserbediening
-en publieke HTTP-pariteit blijven afzonderlijke acceptatiegrenzen.
+Onafhankelijke protected QA toetst na SHA-pariteit de nieuwe risicovoorkeur:
+gemengde leesvraag met behoud van antwoord en apart onthoudaanbod, voorstel,
+bevestiging, replay, nieuw gesprek, bewerken/intrekken en primaire Paper-reviewread.
+De QA-only fixture blijft inactief en nonfinancial, met exacte cleanup of
+quarantaine en nul order-/Live-acties. Zichtbare browserbediening, twee
+BTC-paren, een tweede eigenaar en publieke HTTP-pariteit zijn in deze fixture
+geen gemeten acceptatiepunten; rapporteer ze afzonderlijk als ongetest.
 
 ## FINN persoonlijk geheugen: Paper-reviewherstel (5 december 2026)
 
