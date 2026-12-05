@@ -21,19 +21,44 @@ De gewone browserflow blijft afzonderlijk **UNTESTED** omdat de bereikbare
 Codex-browser op een adminaccount stond en het bedoelde Paper-testaccount niet
 beschikbaar was.
 
-Build werkt in `codex/finn-advice-outcome-analysis-20261205` aan de laatste
-analyse-aansluiting: de AI-tradereview ontvangt een eigenaar-/paar-/ordergebonden
+De aanvullende productcode in [PR #1534](https://github.com/gvangalen/antigravity-trading-tool/pull/1534)
+is gemerged als `a3a184bf4db7e234128c4605ff5a501a406b0672`.
+De AI-tradereview ontvangt nu een eigenaar-/paar-/ordergebonden
 adviesfragment en gebruikerskeuze als bewijs, koppelt die aan de latere
 Paper-uitkomst zonder causale claim, en vraagt pas na een bewerkbaar voorstel om
 lesbevestiging. Een bestaande analyse wordt gericht opnieuw opgevraagd als zij
-het later gekoppelde adviesbewijs nog niet citeert. Deze aanvulling is op dit
-moment een **lokale kandidaat, geen live geaccepteerd gedrag**. Zij veronderstelt
+het later gekoppelde adviesbewijs nog niet citeert. Volledige lokale backend:
+**6.230 passed, 9 skipped**; echte lokale PostgreSQL-koppeling met 15 negatieve
+grensgevallen: **38/38** gericht groen. Frontend: 128 commandtests, taalcontrole,
+typecheck en productiebuild groen. De echte providerselectie gaf ontwikkeling
+**20/20** (artifact SHA-256
+`db51aeff46eea16f8863b2b35dff31c3dedfc4bee4cd1a5a6c3921ec379023a5`)
+en regressie **109/109** (artifact SHA-256
+`6f3c4c04e2e4e1ab33d5bc86be6f1de2202437ee660becc33d25eb76aec7f586`),
+zonder provider-, schema-, timeout-, parse- of validatiefout. Drie aanvullende
+echte-provider-tradereviews onderscheidden meegenomen keuze, bewuste afwijking
+en geen advieskoppeling. Onafhankelijke QA-, Security- en Architecture-codecontrole
+vond geen blocker. [PR-CI 47530440247](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47530440247)
+en [main-CI 47531273515](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47531273515)
+hadden elk vijf groene jobs. [Auto Deploy 47531885623](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47531885623)
+slaagde; GitHub main, backend health en frontend buildinfo gaven HTTP 200 en
+exact deze product-SHA. Dit is **live maar nog niet door onafhankelijke QA voor
+de AI-tradereview geaccepteerd**.
+
+De afzonderlijke QA-only [PR #1535](https://github.com/gvangalen/antigravity-trading-tool/pull/1535)
+is na onafhankelijke Security-review en vijf groene PR-CI-jobs gemerged als
+`5a731d4345ef607dc77eba060f212d6eb5af658b`. Zij breidt de bestaande
+beschermde Paper-reis uit met de echte provideranalyse, verplichte adviescitatie,
+bewerkte en via service bevestigde voorgestelde les, cacheherhaling en een
+negatieve BTC/USDT-lesread. De QA-only main-CI, Auto Deploy en definitieve
+publieke SHA worden vóór de ene officiële protected run gecontroleerd.
+De zichtbare browserbewerking blijft afzonderlijk ongetest. De keten veronderstelt
 geen automatisch afgeleide voorkeur uit iedere chat en bewijst niet dat FINN's
 advies de trade-uitkomst veroorzaakte.
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `LIVE_ACCEPTED_SERVER_LEARNING_ANALYSIS_CANDIDATE`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_QA_PENDING_ADVICE_ANALYSIS`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
