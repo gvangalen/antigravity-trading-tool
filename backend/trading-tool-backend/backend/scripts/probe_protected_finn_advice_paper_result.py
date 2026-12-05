@@ -186,6 +186,7 @@ def _deactivate(namespace: str, origin_sha: str, bound: int,
                            WHERE id=%s FOR UPDATE""", (child,))
             row = cur.fetchone()
             if (not row or row[0] != _email(namespace) or row[1] != "user"
+                    or row[2] is not False
                     or (row[3] or {}).get("qa_fixture") != MARKER
                     or (row[3] or {}).get("qa_namespace") != namespace
                     or (row[3] or {}).get("qa_release_sha") != origin_sha
@@ -194,15 +195,13 @@ def _deactivate(namespace: str, origin_sha: str, bound: int,
             cur.execute("""SELECT is_live FROM bot_configs
                            WHERE id=%s AND user_id=%s FOR UPDATE""", (bot, child))
             bot_row = cur.fetchone()
-            if not bot_row:
+            if not bot_row or bot_row[0] is not False:
                 raise RuntimeError("advice_paper_fixture_unsafe")
             cur.execute("""UPDATE bot_configs SET is_active=FALSE
                            WHERE id=%s AND user_id=%s""", (bot, child))
             if cur.rowcount != 1:
                 raise RuntimeError("advice_paper_fixture_unsafe")
         conn.commit()
-        if row[2] is not False or bot_row[0] is not False:
-            raise RuntimeError("advice_paper_fixture_unsafe")
     except Exception:
         conn.rollback()
         raise

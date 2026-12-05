@@ -199,6 +199,41 @@ def test_cleanup_rechecks_bot_inactive_before_any_delete(monkeypatch):
     assert not any("DELETE FROM" in q for q in calls)
 
 
+@pytest.mark.parametrize("owner_active,bot_live", [(True, False), (False, True)])
+def test_deactivate_refuses_unsafe_owner_or_live_bot_without_update(
+        monkeypatch, owner_active, bot_live):
+    calls = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, query, *_):
+            calls.append(query)
+        def fetchone(self):
+            if len(calls) == 1:
+                return (probe._email(NAMESPACE), "user", owner_active,
+                        {"qa_fixture": probe.MARKER, "qa_namespace": NAMESPACE,
+                         "qa_release_sha": SHA, "qa_bound_owner": 42})
+            return (bot_live,)
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            calls.append("ROLLBACK")
+        def close(self):
+            pass
+        def commit(self):
+            calls.append("COMMIT")
+
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    with pytest.raises(RuntimeError, match="advice_paper_fixture_unsafe"):
+        probe._deactivate(NAMESPACE, SHA, 42, 99, 7)
+    assert not any(q.lstrip().startswith("UPDATE ") or q == "COMMIT" for q in calls)
+
+
 def test_dispatch_separates_financial_run_and_read_only_recovery():
     from pathlib import Path
     repo = Path(__file__).resolve().parents[4]
