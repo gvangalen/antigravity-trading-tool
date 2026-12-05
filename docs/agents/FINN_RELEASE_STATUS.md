@@ -4,9 +4,9 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
-## FINN contextgeheugen: nieuwe releasekandidaat (5 december 2026)
+## FINN contextgeheugen: live kandidaat voor onafhankelijke QA (5 december 2026)
 
-Phase: `CANDIDATE_LOCAL_VALIDATED`. Branch:
+Phase: `LIVE_QA_PENDING`. Branch:
 `codex/finn-context-memory-coverage-20261205`; productcodecommit `284f90091`.
 De vorige leerrelease is op publieke SHA `ae19548dfbc359b72f4675f56f0eef30635bd54c`
 door onafhankelijke QA **ACCEPTED voor de beschermde server-side advies →
@@ -43,8 +43,26 @@ zonder provider-, schema-, timeout-, parse- of validatiefout. Frontend zonder
 bronwijziging: typecheck, i18n-lint, **46/46** i18n-tests, **128/128**
 commandtests en productiebuild groen; `audit:high` exit 0 met één bestaande
 matige Next.js-melding. Onafhankelijke QA-, Security- en Architecture-codecontrole
-vond na reparatie van hun opmerkingen geen blocker. PR-CI, merge, Auto Deploy,
-exacte publieke SHA en onafhankelijke live QA voor deze kandidaat volgen nog.
+vond na reparatie van hun opmerkingen geen blocker.
+
+De productwijziging is via [PR #1537](https://github.com/gvangalen/antigravity-trading-tool/pull/1537)
+gemerged als `762ad7b2087ceef61507ac5d5fcbbcd7d75c1e03`.
+[PR-CI 47535945501](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47535945501)
+en [main-CI 47536556678](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47536556678)
+hebben ieder vijf groene jobs; [Auto Deploy 47537277022](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47537277022)
+slaagde. QA heeft voor de nieuwe gevallen de bestaande permanent inactieve,
+afgeschermde fixture uitgebreid in [QA-only PR #1538](https://github.com/gvangalen/antigravity-trading-tool/pull/1538),
+gemerged als `769f2057af1b2beaa355c97d2320f264964ae904` na onafhankelijke
+Security-review zonder blocker en 198/198 gerichte tests.
+[QA PR-CI 47536724994](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47536724994)
+en [QA main-CI 47537403693](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47537403693)
+hebben ieder vijf groene jobs; [Auto Deploy 47538036987](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47538036987)
+slaagde. Bij de Build-preflight rapporteerden GitHub main, backend health en
+frontend build-info HTTP 200 en exact `769f2057af1b2beaa355c97d2320f264964ae904`;
+er was toen geen nieuwere deploy in uitvoering. De onafhankelijke live QA van
+de natuurlijke voorkeur, negatieve zinnen en eigenaargebonden Paper-coachread
+moet nog plaatsvinden. De status-only commit van dit document creëert een
+nieuwere publieke SHA; QA verifieert die definitieve identiteit opnieuw.
 
 ## Huidige leerketen en volgende acceptatie (5 december 2026)
 
