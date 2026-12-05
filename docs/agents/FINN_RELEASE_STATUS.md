@@ -4,9 +4,67 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN persoonlijk geheugen: Paper-reviewherstel (5 december 2026)
+
+Phase: `LIVE_QA_PENDING`. Productbranch
+`codex/finn-paper-review-capability-20261205`, producthead
+`565ecdf22ec9f21e352a59dae813a3fd4254a6ee`. De vorige
+geheugenkandidaat eindigde in de onafhankelijke beschermde QA als
+`NOT_ACCEPTED`: voorkeurvoorstel en bevestiging kwamen door, maar de
+Paper-coachvraag ‘Wat kan ik uit mijn laatste Paper-trade leren?’ bereikte
+geen eigenaargebonden reviewtool. De exact-run audit toonde een vroege
+generieke capability-uitkomst zonder Responses exchange. De inactieve
+QA-fixture is na een afzonderlijk Security-beoordeeld herstel exact
+opgeruimd; de read-only nacontrole gaf `NO_RETAINED_FIXTURE` in
+[workflow 47546176866](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47546176866).
+Het eerdere `NOT_ACCEPTED`-verdict staat in
+[workflow 47539302704](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47539302704)
+(gesaniteerd artifact SHA-256
+`e8e2b87049b8d6e8f99f43a29c178716a5159dfd83e0ce08a5971ab65bd4a250`).
+
+[Product PR #1543](https://github.com/gvangalen/antigravity-trading-tool/pull/1543)
+is gemerged als `dcd94d3006715f8be2779b5f54955f18d4976457`. De
+persoonlijke laatste-Paper-trade-leervraag, ook met ‘meest recente’,
+gaat nu naar de bestaande eigenaargebonden reviewread. Een gemengde
+niet-imperatieve vraag over automatische botverkoop leest eerst review,
+portefeuille, profiel en bevestigde lessen; een zelfstandige
+koop/verkoopopdracht wordt zonder provider of voorstel geweigerd. De
+Paper-fillquery bindt vier optionele filters expliciet getypeerd, zodat
+een lege filter geen asyncpg `AmbiguousParameterError` meer geeft.
+Bevestiging, order- en Live-grenzen zijn niet gewijzigd.
+
+Lokale finale backend: **6.274 passed, 9 skipped** (log SHA-256
+`0eb7a2e50424b5acad4471f05e8966f8c673ffb7165fa6f4443be2bcdad259c5`).
+Echte lokale API/worker/provider-beurten voor ‘laatste’, ‘meest recente’
+en een gemengde vraag eindigden `completed`, met voltooide eigenaargebonden
+review-, profiel- en portefeuillelezingen, identieke polling/SSE-envelop
+en nul orders. De synthetische gebruiker had geen gesloten trade en stond
+buiten de lesrollout; dit bewijst nog geen inhoudelijk leerantwoord.
+Real-provider selector development **20/20** (artifact SHA-256
+`2d8885522ec5523cc00d9d60ecb6704e051e596c7a7d48288839034fe7124981`)
+en regression **109/109** (`a0962e368ef48e3d9eccd074a6ede5a6a96254791e2054a5bdca26cd876dacae`),
+zonder provider-, schema-, timeout-, parse- of validatiefout. Frontendbron
+ongewijzigd; lokale typecheck, i18n-lint, 46 i18n-tests, 128 commandtests,
+productiebuild en audit op hoge kwetsbaarheden slaagden (één bestaande
+matige Next.js-melding). Onafhankelijke QA- en Security-codebeoordeling
+vonden geen blocker. PR-CI `47547009777` had vijf geslaagde jobs.
+
+Main-CI
+[47547660306](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47547660306)
+had vijf geslaagde jobs; Auto Deploy
+[47548378322](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47548378322)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` gaven HTTP 200 en exact
+`dcd94d3006715f8be2779b5f54955f18d4976457`; er was toen geen
+nieuwere deploy in uitvoering. De status-only commit van dit document
+creëert een nieuwe SHA die vóór QA opnieuw publiek wordt geverifieerd.
+Eén nieuwe onafhankelijke protected `learning_memory_journey` is nog vereist.
+Een groene serverproef bewijst geen zichtbare browserervaring of causale
+werking van FINN-advies op een trade-uitkomst.
+
 ## FINN contextgeheugen: live kandidaat voor onafhankelijke QA (5 december 2026)
 
-Phase: `LIVE_QA_PENDING`. Branch:
+Historische phase: `QA_NOT_ACCEPTED`. Branch:
 `codex/finn-context-memory-coverage-20261205`; productcodecommit `284f90091`.
 De vorige leerrelease is op publieke SHA `ae19548dfbc359b72f4675f56f0eef30635bd54c`
 door onafhankelijke QA **ACCEPTED voor de beschermde server-side advies →
@@ -59,10 +117,10 @@ en [QA main-CI 47537403693](https://github.com/gvangalen/antigravity-trading-too
 hebben ieder vijf groene jobs; [Auto Deploy 47538036987](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47538036987)
 slaagde. Bij de Build-preflight rapporteerden GitHub main, backend health en
 frontend build-info HTTP 200 en exact `769f2057af1b2beaa355c97d2320f264964ae904`;
-er was toen geen nieuwere deploy in uitvoering. De onafhankelijke live QA van
-de natuurlijke voorkeur, negatieve zinnen en eigenaargebonden Paper-coachread
-moet nog plaatsvinden. De status-only commit van dit document creëert een
-nieuwere publieke SHA; QA verifieert die definitieve identiteit opnieuw.
+er was toen geen nieuwere deploy in uitvoering. De daaropvolgende onafhankelijke
+QA op de definitieve status-SHA vond de natuurlijke voorkeur en negatieve
+zinnen goed, maar gaf `NOT_ACCEPTED` op de eigenaargebonden Paper-coachread;
+de concrete fout en het herstel staan in het actuele blok bovenaan.
 
 ## Huidige leerketen en volgende acceptatie (5 december 2026)
 
