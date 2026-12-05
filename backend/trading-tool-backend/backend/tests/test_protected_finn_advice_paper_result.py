@@ -50,6 +50,67 @@ def test_quote_must_be_exact_dated_eur_and_within_trade_window():
         assert not probe._fresh_eur_quote(changed, now=now)
 
 
+def test_choice_chronology_accepts_mixed_utc_timestamp_shapes_and_fails_closed():
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    completed = now - timedelta(minutes=3)
+    decided = now - timedelta(minutes=2)
+    ordered = now - timedelta(minutes=1)
+    assert probe._choice_chronology_valid(completed, decided, ordered,
+                                          "completed", now=now)
+    # Legacy bot_orders.created_at can be UTC without timezone information.
+    assert probe._choice_chronology_valid(completed, decided, ordered.replace(tzinfo=None),
+                                          "completed", now=now)
+    assert probe._choice_chronology_valid(completed.replace(tzinfo=None), decided,
+                                          ordered.replace(tzinfo=None), "completed", now=now)
+    for changed in (
+        (None, decided, ordered, "completed"),
+        (completed, "unknown", ordered, "completed"),
+        (completed, decided, ordered, "failed"),
+        (decided, completed, ordered, "completed"),
+        (completed, decided, decided - timedelta(seconds=1), "completed"),
+        (completed, now - timedelta(days=31), ordered, "completed"),
+        (completed, now + timedelta(seconds=1), ordered, "completed"),
+    ):
+        assert not probe._choice_chronology_valid(*changed, now=now)
+
+
+def test_committed_buy_verifier_accepts_naive_utc_order_timestamp(monkeypatch):
+    now = datetime.now(timezone.utc)
+    decision_id = "finn-advice-" + "a" * 32
+
+    class Cursor:
+        def __init__(self):
+            self.step = 0
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, *_):
+            self.step += 1
+        def fetchone(self):
+            if self.step == 1:
+                return ("buy", "filled", "paper", 31, 1, 1, 1)
+            if self.step == 3:
+                return (31, "consider", now - timedelta(minutes=2),
+                        now - timedelta(minutes=3), "completed",
+                        (now - timedelta(minutes=1)).replace(tzinfo=None))
+            raise AssertionError("Unexpected read")
+        def fetchall(self):
+            assert self.step == 2
+            return [(decision_id, 31)]
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    probe._verify_buy(99, 7, 31, decision_id, 101)
+
+
 def test_review_links_ledger_ids_not_order_ids():
     # Order IDs and ledger IDs intentionally differ, as in production.
     ledger = [
@@ -105,6 +166,81 @@ def test_exact_run_diagnosis_is_only_projected_for_bound_failed_run(monkeypatch)
     assert exact["buy_observation"]["choice_chronology"] is False
     other = probe.audit(NAMESPACE, SHA)
     assert "failed_checks" not in other and "buy_observation" not in other
+
+
+def test_exact_audit_snapshot_handles_naive_order_timestamp(monkeypatch):
+    namespace = probe.EXACT_BUY_FAILURE_PREFIX + "d44e1da7"
+    origin = "8e148aee" + "a" * 32
+    now = datetime.now(timezone.utc)
+    completed = now - timedelta(minutes=3)
+    decided = now - timedelta(minutes=2)
+    ordered = (now - timedelta(minutes=1)).replace(tzinfo=None)
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, query, params=()):
+            self.query = " ".join(query.split())
+            self.params = params
+        def fetchone(self):
+            query = self.query
+            if "SELECT to_regclass" in query:
+                return (self.params[0],)
+            if "SELECT COUNT(*) FROM" in query:
+                table = query.split("FROM ", 1)[1].split(" ", 1)[0]
+                return ({"bot_executions": 1,
+                         "finn_trade_order_context": 1}.get(table, 0),)
+            if "FROM trading_markets" in query:
+                return (31,)
+            if "COUNT(DISTINCT e.id)" in query:
+                return (1, 1, 1)
+            raise AssertionError(query)
+        def fetchall(self):
+            query = self.query
+            if "FROM users" in query:
+                return [(99, probe._email(namespace), "user", False,
+                         {"qa_fixture": probe.MARKER, "qa_namespace": namespace,
+                          "qa_bound_owner": 42, "qa_release_sha": origin})]
+            if "FROM bot_configs" in query:
+                return [(7, 31, "manual", False, False, 10, 0)]
+            if "FROM setups" in query:
+                return [(1, 31, namespace, "BTC")]
+            if "FROM strategies" in query:
+                return [(2, 1, 31, namespace, "BTC")]
+            if "FROM bot_orders WHERE" in query:
+                return [(101, 7, 31, "buy", "filled", "paper")]
+            if "FROM bot_ledger WHERE" in query:
+                return [(7, 31, "paper_initial_funding", 10, 0, None, 500),
+                        (7, 31, "execute", -5, 0.00005, 101, 501)]
+            if "FROM bot_portfolios" in query:
+                return [(7, "BTC", 9, 0.00005)]
+            if "FROM finn_advice_decisions WHERE" in query:
+                return [(900, 31, "consider", "run")]
+            if "FROM finn_advice_trade_links" in query:
+                return [(900, 101, 31)]
+            if "FROM finn_trade_reviews" in query:
+                return []
+            if "FROM finn_v2_runs WHERE" in query:
+                return [("run", "completed")]
+            if "FROM finn_advice_decisions d" in query:
+                return [(31, "consider", decided, completed, "completed", ordered)]
+            raise AssertionError(query)
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    state = probe._snapshot(namespace, origin, 42, diagnose=True)
+    assert state["exists"] is True and state["safe"] is False
+    assert state["audit_categories"] == ["portfolio_scope"]
+    assert state["buy_observation"]["choice_chronology"] is True
 
 
 def test_cross_sha_recovery_reads_locked_origin(monkeypatch):

@@ -123,6 +123,19 @@ onderzoekt eerst de bestaande guardcategorieën zonder de veiligheidsgrens te
 versoepelen; koopoorzaak, gesloten review en negatieve BTC/USDT-lesread zijn
 nog niet bewezen.
 
+De eerste uitgebreidere, strikt read-only [diagnose 47521798699](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47521798699)
+op publieke SHA `6f4069dad7b4a553a830753fe5be1966932b2cad` voltooide
+authenticatie en exacte backend-/frontend-/checkout-/release-markercontrole,
+maar stopte vóór een fixture-uitkomst op `runner_internal`. Het gesaniteerde
+rapport heeft SHA-256 `220894558b8bf9330d5ebc700d35cb32c90faf217f1fbad77ec4c5501b86ac06`;
+er waren nul bevestigings-, uitvoerings- en Live-aanroepen. De laatste bewezen
+fixturestaat blijft dus de eerdere inactieve quarantaine met één Paper-order en
+`safe_to_cleanup=false`. Er is geen cleanup en geen tweede financiële proef.
+Een QA-only correctie normaliseert voor de chronologiecheck een mogelijke
+tijdzonevrije historische ordertijd als UTC en faalt gesloten bij onbekende
+vormen; de exacte runtimeoorzaak is pas na een nieuw gereviewde read-only audit
+vast te stellen.
+
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
 Phase: `LIVE_QA_PARTIAL`. De feedklik uit PR #1520 staat op de publieke

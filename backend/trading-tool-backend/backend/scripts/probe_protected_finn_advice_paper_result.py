@@ -96,6 +96,31 @@ def _fresh_eur_quote(quote: dict, *, now: datetime | None = None) -> bool:
             and timedelta(0) <= age <= timedelta(minutes=30))
 
 
+def _choice_chronology_valid(completed_at: object, decided_at: object,
+                             ordered_at: object, status: object,
+                             *, now: datetime | None = None) -> bool:
+    """Compare QA timestamps as UTC; legacy Paper order timestamps may be naive UTC.
+
+    This only verifies the isolated fixture's chronology. It does not change the
+    product's advice-link or order authorization rules. Unknown shapes fail closed.
+    """
+    if status != "completed":
+        return False
+    moments = (completed_at, decided_at, ordered_at)
+    if not all(isinstance(value, datetime) for value in moments):
+        return False
+    completed, decided, ordered = (
+        value.replace(tzinfo=timezone.utc) if value.tzinfo is None
+        else value.astimezone(timezone.utc) for value in moments
+    )
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        return False
+    current = current.astimezone(timezone.utc)
+    return (completed < decided <= ordered
+            and current - timedelta(days=30) <= decided <= current)
+
+
 def _reviews_match_ledger_ids(reviews: list, ledger: list, side_by_order: dict) -> bool:
     buy_ledger_ids = {row[6] for row in ledger[1:]
                       if side_by_order.get(row[5]) == "buy"}
@@ -450,9 +475,8 @@ def _verify_buy(child: int, bot: int, market_id: int,
                            WHERE d.id=%s AND d.user_id=%s""", (order_id, decision, child))
             choice = cur.fetchone()
             clocks_valid = bool(choice and choice[0:2] == (market_id, "consider")
-                                and choice[4] == "completed"
-                                and choice[3] < choice[2] <= choice[5]
-                                and choice[2] >= datetime.now(timezone.utc) - timedelta(days=30))
+                                and _choice_chronology_valid(
+                                    choice[3], choice[2], choice[5], choice[4]))
             if (row != ("buy", "filled", "paper", market_id, 1, 1, 1)
                     or links != [(decision, market_id)] or not clocks_valid):
                 raise RuntimeError("advice_paper_buy_failed")
@@ -643,9 +667,8 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None,
                     choices = cur.fetchall()
                     chronology = bool(
                         len(choices) == 1 and choices[0][0:2] == (bots[0][1], "consider")
-                        and choices[0][4] == "completed"
-                        and choices[0][3] < choices[0][2] <= choices[0][5]
-                        and choices[0][2] >= datetime.now(timezone.utc) - timedelta(days=30))
+                        and _choice_chronology_valid(
+                            choices[0][3], choices[0][2], choices[0][5], choices[0][4]))
                     buy_observation = {
                         "order_side": order[3] if order[3] in {"buy", "sell"} else "other",
                         "order_status": order[4] if order[4] in {"filled", "sending", "failed"} else "other",
