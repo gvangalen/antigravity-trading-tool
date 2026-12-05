@@ -100,8 +100,12 @@ def _fixture_release_sha(namespace: str, current_release_sha: str, *, action: st
 
 
 def _authorized(namespace: str, release_sha: str, *, action: str) -> int:
-    flag = ("FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR" if action == "run"
-            else "FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY")
+    # This legacy fixture has no opening order, so it cannot prove the
+    # historical trading pair required by the current product contract.
+    # Keep exact-run audit and cleanup for existing quarantined fixtures.
+    if action == "run":
+        raise RuntimeError("lesson_pair_journey_retired")
+    flag = "FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY"
     _fixture_release_sha(namespace, release_sha, action=action)
     bound = os.getenv("FINN_QA_USER_ID", "")
     if (os.getenv(flag) != "1"

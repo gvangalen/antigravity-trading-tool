@@ -81,6 +81,13 @@ algemene exact-paarveiligheid voor alle reviewroutes of vergelijking van twee
 positief genoemde paren. De RSI-release hieronder heeft alleen een gescopeerd
 positief live verdict; haar stale- en Smart-DCA-grenzen blijven apart open.
 
+Het oudere beschermde profiel `confirmed_lesson_pair_journey` zaait een
+synthetische review zonder openingsorder. Het kan de nieuwe historische
+paarbinding dus niet positief bewijzen en is vóór enige fixtureactie
+fail-closed buiten gebruik gesteld. De bestaande exact-run audit- en
+cleanuproutes blijven beschikbaar. Het nieuwe Paper-resultaatprofiel in
+PR #1527 is de bedoelde positieve acceptatieproef.
+
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
 Phase: `LIVE_QA_PARTIAL`. De feedklik uit PR #1520 staat op de publieke
