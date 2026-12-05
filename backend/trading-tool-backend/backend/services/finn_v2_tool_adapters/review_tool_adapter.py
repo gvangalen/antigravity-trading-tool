@@ -49,29 +49,65 @@ class ReviewToolAdapter:
         self.sources = FinnV2InformationSourceRegistry()
         self.closed_trades = FinnClosedTradeReflectionService(session)
 
-    async def confirmed_lessons(self, *, user_id: int, asset: str | None = None):
+    async def confirmed_lessons(self, *, user_id: int, asset: str | None = None,
+                                pair: str | None = None):
         """Return a bounded current view of durable user-confirmed lessons."""
         self.sources.get("review_history").validate_request(user_id=user_id)
         if not trade_review_enabled(user_id):
             raise LookupError("trade_review_disabled")
         symbol = str(asset or "").strip().upper() or None
+        exact_pair = str(pair or "").strip().upper() or None
+        if exact_pair:
+            if not re.fullmatch(r"[A-Z0-9]{2,15}/[A-Z0-9]{2,10}", exact_pair):
+                raise LookupError("invalid_trading_pair")
+            pair_asset, pair_quote = exact_pair.split("/", 1)
+            if symbol is not None and symbol != pair_asset:
+                raise LookupError("conflicting_trading_pair")
+            symbol = pair_asset
+        else:
+            pair_asset = pair_quote = None
         result = await self.session.execute(text("""
             SELECT l.review_id, r.symbol, r.bot_id, r.execution_environment,
-                   r.exit_at, l.lesson_text, l.confirmed_at
+                   r.exit_at, l.lesson_text, l.confirmed_at,
+                   CASE WHEN m.id IS NOT NULL THEN
+                     UPPER(m.asset_symbol) || '/' || UPPER(m.quote_currency)
+                   END AS trading_pair
             FROM finn_trade_review_lessons l
             JOIN finn_trade_reviews r ON r.user_id=l.user_id AND r.id=l.review_id
+            LEFT JOIN bot_ledger opening ON opening.id=r.opening_ledger_id
+              AND opening.user_id=r.user_id
+              AND opening.bot_id=r.bot_id
+              AND opening.entry_type='execute'
+              AND split_part(UPPER(opening.symbol), '/', 1)=split_part(UPPER(r.symbol), '/', 1)
+            LEFT JOIN bot_orders o ON o.id=opening.order_id
+              AND o.user_id=opening.user_id
+              AND o.bot_id=r.bot_id
+              AND o.execution_environment=r.execution_environment
+              AND (opening.market_id IS NULL OR opening.market_id=o.market_id)
+            LEFT JOIN trading_markets m ON m.id=o.market_id
+              AND UPPER(m.asset_symbol)=split_part(UPPER(r.symbol), '/', 1)
+              AND (split_part(UPPER(r.symbol), '/', 2)=''
+                   OR UPPER(r.symbol)=UPPER(m.asset_symbol) || '/' || UPPER(m.quote_currency))
+              AND (split_part(UPPER(opening.symbol), '/', 2)=''
+                   OR UPPER(opening.symbol)=UPPER(m.asset_symbol) || '/' || UPPER(m.quote_currency))
             WHERE l.user_id=:user_id AND l.status='active'
               AND l.evidence_revision=r.input_revision
               AND (CAST(:asset AS TEXT) IS NULL OR UPPER(r.symbol)=:asset
                    OR UPPER(r.symbol) LIKE :asset_prefix)
+              AND (CAST(:pair AS TEXT) IS NULL OR
+                   (UPPER(m.asset_symbol)=:pair_asset
+                    AND UPPER(m.quote_currency)=:pair_quote))
             ORDER BY l.confirmed_at DESC, l.review_id DESC
             LIMIT 6
         """), {"user_id": user_id, "asset": symbol,
-               "asset_prefix": f"{symbol}/%" if symbol else ""})
+               "asset_prefix": f"{symbol}/%" if symbol else "",
+               "pair": exact_pair, "pair_asset": pair_asset,
+               "pair_quote": pair_quote})
         rows = [dict(row._mapping) for row in result.fetchall()]
         lessons = [{
             "review_id": int(row["review_id"]),
             "symbol": str(row["symbol"] or "").upper(),
+            "trading_pair": row.get("trading_pair"),
             "bot_id": int(row["bot_id"]) if row.get("bot_id") is not None else None,
             "environment": row["execution_environment"],
             "exit_at": row["exit_at"].isoformat(),

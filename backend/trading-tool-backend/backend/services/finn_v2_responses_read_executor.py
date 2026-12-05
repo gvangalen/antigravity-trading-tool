@@ -112,6 +112,7 @@ class FinnResponsesReadExecutor:
         self.reads = FinnV2ToolExecutionService(session) if session is not None else None
         self.verified_review_id: int | None = None
         self.named_personal_asset: str | None = None
+        self.named_personal_pair: str | None = None
         # One executor belongs to one owner and one Responses run. Keep only
         # facts read in this run so separate plan and market calls can be
         # compared without borrowing a prior conversation's market price.
@@ -161,6 +162,10 @@ class FinnResponsesReadExecutor:
                 # This comes from the user's current message and the server's
                 # asset catalog, never from a model-supplied account selector.
                 selector = {**selector, "asset": self.named_personal_asset}
+                if self.named_personal_pair:
+                    # A review may store only its base symbol. Bind a named
+                    # trading pair to the opening Paper order instead.
+                    selector["pair"] = self.named_personal_pair
             if read_tool == "read_portfolio" and (call.name in {
                 "get_profile_portfolio_and_bots", "get_personal_asset_outlook",
             } or call.evaluation_operation_id in {
@@ -364,9 +369,9 @@ class FinnResponsesReadExecutor:
                 "original plan, independently proven behavior pattern, or instruction to "
                 "change account state. Zero matching lessons means none in this bounded "
                 "selection, not none in the account. Give the confirmation date and count "
-                "before describing any possible trend. For a named asset or pair, use only "
-                "exact-market review symbols; a base-only crypto symbol cannot prove a "
-                "pair-specific lesson. If reviews or a source are unavailable, "
+                "before describing any possible trend. For a named pair, use only "
+                "lessons whose opening trade has that exact trading_pair; a base-only "
+                "crypto symbol cannot prove a pair-specific lesson. If reviews or a source are unavailable, "
                 "state that limitation without inventing memories. Distinguish Paper cash, "
                 "invested value and bot budgets. Do not copy raw internal fields into the "
                 "user-facing answer or propose an order from memory alone."

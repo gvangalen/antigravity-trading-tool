@@ -427,8 +427,9 @@ def test_stock_lesson_can_use_catalog_quote_without_saved_pair():
     )
 
 
-def test_base_only_crypto_review_needs_exact_saved_bot_setup_lineage():
+def test_base_only_crypto_review_uses_historical_order_pair_not_current_bot_setup():
     row = {"data": {"closed_trades": [{"symbol": "BTC", "bot_id": 9,
+        "trading_pair": "BTC/USDT",
         "confirmed_lesson": {
             "lesson_text": "Wacht op de sluiting.",
             "confirmed_at": "2026-12-02T10:00:00+00:00",
@@ -447,6 +448,11 @@ def test_base_only_crypto_review_needs_exact_saved_bot_setup_lineage():
         setups=setups,
     ) is None
     setups[0]["linked_bots"] = [{"bot_id": 9}]
+    assert "Wacht op de sluiting" in _confirmed_asset_lesson(
+        row, asset="BTC", pair="BTC/USDT", user_time_zone="Europe/Amsterdam",
+        setups=setups,
+    )
+    row["data"]["closed_trades"][0].pop("trading_pair")
     assert _confirmed_asset_lesson(
         row, asset="BTC", pair="BTC/USDT", user_time_zone="Europe/Amsterdam",
         setups=setups,
@@ -495,6 +501,7 @@ def test_personal_context_reads_each_source_for_exact_owner_and_run():
 def test_named_asset_filters_only_confirmed_lessons_with_server_selected_asset():
     reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
     reader.named_personal_asset = "BTC"
+    reader.named_personal_pair = "BTC/USDT"
     seen = []
 
     async def execute_tool(*, user_id, tool_name, selector, **_kwargs):
@@ -509,7 +516,7 @@ def test_named_asset_filters_only_confirmed_lessons_with_server_selected_asset()
     asyncio.run(reader(FinnResponsesToolCatalog().validate(
         "get_personal_coaching_context", {},
     )))
-    assert seen[-1] == (7, "read_confirmed_lessons", {"asset": "BTC"})
+    assert seen[-1] == (7, "read_confirmed_lessons", {"asset": "BTC", "pair": "BTC/USDT"})
     assert all(selector == {} for _, tool, selector in seen if tool != "read_confirmed_lessons")
 
 
@@ -569,12 +576,15 @@ def test_one_unavailable_memory_source_keeps_other_owner_reads():
     assert result["results"][-1]["reason"] == "tool_timeout"
 
 
-@pytest.mark.parametrize("message,expected_asset", [
-    ("Wat weet je al van mij als trader?", None),
-    ("Wat kan ik vandaag het beste doen?", None),
-    ("Wat heb je uit mijn BTC-trades geleerd?", "BTC"),
+@pytest.mark.parametrize("message,expected_asset,expected_pair", [
+    ("Wat weet je al van mij als trader?", None, None),
+    ("Wat kan ik vandaag het beste doen?", None, None),
+    ("Wat heb je uit mijn BTC-trades geleerd?", "BTC", None),
+    ("Wat heb je uit mijn BTC/USDT-trades geleerd?", "BTC", "BTC/USDT"),
+    ("Wat heb je uit mijn BTC/USDT-trades geleerd, niet BTC/EUR?", "BTC", "BTC/USDT"),
+    ("Wat heb je uit mijn BTC/USDT-trades geleerd? BTC/EUR bedoel ik niet.", "BTC", "BTC/USDT"),
 ])
-def test_personal_memory_question_forces_context_before_answer(message, expected_asset):
+def test_personal_memory_question_forces_context_before_answer(message, expected_asset, expected_pair):
     class FakeResponses:
         def __init__(self):
             self.requests = []
@@ -615,4 +625,5 @@ def test_personal_memory_question_forces_context_before_answer(message, expected
     }
     assert [call.name for call in calls] == ["get_personal_coaching_context"]
     assert read.named_personal_asset == expected_asset
+    assert read.named_personal_pair == expected_pair
     assert result.response.tool_trace[0]["result"]["results"][0]["scope"] == "read_profile"
