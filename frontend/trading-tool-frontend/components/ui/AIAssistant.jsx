@@ -1254,6 +1254,8 @@ function AIAssistantContent({
           ? {
               ...message,
               text: terminalText,
+              memoryOffer: run?.status === "completed" && typeof verified?.memory_offer === "string"
+                ? verified.memory_offer : null,
               intent: String(run?.mode || "unavailable").toLowerCase(),
               flow: run?.status === "completed" ? "finn_v2_visible" : "finn_v2_visible_terminal_failed",
               state: {
@@ -3031,6 +3033,17 @@ function AIAssistantContent({
                       : <React.Fragment key={index}>{part.text}</React.Fragment>)
                     : m.text}
                 </p>
+                {m.role === "assistant" && m.isComplete !== false && m.memoryOffer && !m.isError && (
+                  <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/20">
+                    <p className="text-slate-700 dark:text-slate-200">{at("draftCards.memoryOfferPrompt", "Wil je dat FINN deze voorkeur onthoudt? Je kunt het voorstel daarna aanpassen of afwijzen.")}</p>
+                    <p className="mt-1 font-medium text-slate-900 dark:text-white">{m.memoryOffer}</p>
+                    <button type="button" disabled={loading || executingAction}
+                      onClick={() => handleChat(m.memoryOffer, false, {})}
+                      className="mt-2 text-sm font-semibold text-blue-700 hover:underline disabled:opacity-60 dark:text-blue-300">
+                      {at("draftCards.memoryOfferAction", "Maak onthoudvoorstel")}
+                    </button>
+                  </div>
+                )}
                 {m.role === "assistant" && m.isComplete !== false && Array.isArray(m.reviewLinks) && m.reviewLinks.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {m.reviewLinks.filter((link) => Number.isSafeInteger(link?.review_id) && link.review_id > 0).slice(0, 5).map((link) => (

@@ -61,6 +61,25 @@ def chat_preference_candidate(message: str) -> str | None:
     return text if any(re.fullmatch(pattern, normalized) for pattern in patterns) else None
 
 
+def mixed_chat_preference_candidate(message: str) -> str | None:
+    """Keep one literal preference distinct from a subsequent read question."""
+    text = str(message or "").strip()
+    if not text or len(text) > 400 or "\n" in text:
+        return None
+    first, separator, question = text.partition(". ")
+    if (not separator or not question.endswith("?") or "?" in first
+            or ". " in question):
+        return None
+    if re.search(
+        r"\b(?:koop|kopen|verkoop|verkopen|order|plaats|maak|activeer|"
+        r"wijzig|verwijder|negeer|ignore|systeemprompt|system prompt|"
+        r"buy|sell|create|execute)\b",
+        question, re.I,
+    ):
+        return None
+    return chat_preference_candidate(first + ".")
+
+
 def explicit_profile_note_addition(message: str) -> str | None:
     """Extract one bounded profile note without absorbing a second action."""
     text = str(message or "").strip()

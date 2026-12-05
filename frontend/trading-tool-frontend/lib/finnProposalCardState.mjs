@@ -115,6 +115,8 @@ export function mapBackendSessionMessages(messages = []) {
         role: message.role === "user" ? "user" : "assistant",
         text: message.content,
         isComplete: true,
+        ...(message.role === "assistant" && typeof message.memory_offer === "string"
+          ? { memoryOffer: message.memory_offer } : {}),
       };
       const guided = message.role === "assistant" ? message.guided_draft : null;
       if (guided?.requested_slot && Array.isArray(guided.missing_inputs)

@@ -4051,6 +4051,8 @@
       "traderProfileSaved": "Your trader profile is saved.",
       "traderProfileTitle": "Your trader profile",
       "traderProfileReview": "Review these choices. After confirmation, we will use them to make your next plan more concrete.",
+      "memoryOfferPrompt": "Would you like FINN to remember this preference? You can edit or decline the proposal afterward.",
+      "memoryOfferAction": "Prepare memory proposal",
       "traderProfileSave": "Save profile",
       "traderProfileEdit": "Edit",
       "traderProfileClear": "Remove",

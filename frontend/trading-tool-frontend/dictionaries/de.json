@@ -4194,6 +4194,8 @@
       "traderProfileSaved": "Dein Traderprofil ist gespeichert.",
       "traderProfileTitle": "Dein Traderprofil",
       "traderProfileReview": "Prüfe diese Angaben. Nach der Bestätigung nutzen wir sie, um deinen nächsten Plan konkreter zu machen.",
+      "memoryOfferPrompt": "Soll FINN sich diese Präferenz merken? Du kannst den Vorschlag anschließend ändern oder ablehnen.",
+      "memoryOfferAction": "Merkvorschlag vorbereiten",
       "traderProfileSave": "Profil speichern",
       "traderProfileEdit": "Anpassen",
       "traderProfileClear": "Entfernen",

@@ -40,7 +40,9 @@ def test_v2_history_is_owner_scoped_and_restores_only_visible_text(monkeypatch):
         updated_at=now,
     )
     runs = [
-        SimpleNamespace(message="Welke setup heb ik?", response_json={"content": "Je BTC-setup."}),
+        SimpleNamespace(message="Welke setup heb ik?", status="completed", response_json={
+            "content": "Je BTC-setup.", "memory_offer": "Ik wil rustig vermogen opbouwen.",
+        }),
         SimpleNamespace(message="Maak een voorstel", response_json={
             "content": "Dit is het voorstel.", "proposal_id": "old-proposal-secret",
         }),
@@ -97,7 +99,8 @@ def test_v2_history_is_owner_scoped_and_restores_only_visible_text(monkeypatch):
     assert detail.status_code == 200
     assert detail.json()["messages"] == [
         {"role": "user", "content": "Welke setup heb ik?"},
-        {"role": "assistant", "content": "Je BTC-setup."},
+        {"role": "assistant", "content": "Je BTC-setup.",
+         "memory_offer": "Ik wil rustig vermogen opbouwen."},
         {"role": "user", "content": "Maak een voorstel"},
         {"role": "assistant", "content": "Dit is het voorstel."},
         {"role": "user", "content": "Maak een BTC-setup"},

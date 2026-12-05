@@ -103,6 +103,51 @@ def test_verified_read_losing_to_cancel_is_a_benign_terminal_race():
     service.runs.get_by_id_for_user.assert_awaited_once_with(run_id="run-contract-1", user_id=7)
 
 
+def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation():
+    run = SimpleNamespace(
+        id="mixed-turn", conversation_id="conversation-1", trace_id="trace-1",
+        user_id=7, status="planned",
+        message="Ik wil rustig vermogen opbouwen. Hoe staat mijn portefeuille ervoor?",
+        client_context_json={},
+    )
+    service = FinnV2RunService.__new__(FinnV2RunService)
+    service.runs = SimpleNamespace(
+        get_by_id_for_user=AsyncMock(return_value=run), update_status=AsyncMock(),
+    )
+    service.runtime_contracts = SimpleNamespace(
+        get_for_run=AsyncMock(return_value=SimpleNamespace(state_json={
+            "responses_exchange": {"answer_kind": "free_text", "tool_trace": [], "turn_contract": {}},
+        })),
+        record_verified_setup_subject=AsyncMock(),
+        materialize_terminal=AsyncMock(return_value=SimpleNamespace(terminal_projection_json={})),
+    )
+    service.traces = SimpleNamespace(append_event=AsyncMock())
+    service.conversations = SimpleNamespace(set_responses_cursor=AsyncMock())
+    service._trace_payload = lambda *_args, **_kwargs: {}
+    service._commit_session_if_possible = AsyncMock()
+    asyncio.run(service.complete_responses_read(
+        run_id=run.id, user_id=7, response_id="verified-mixed",
+        answer=FinnResponsesVerifiedAnswer(
+            "completed", "Je totale Paper-kas is €100.", None, (),
+        ),
+        locale="nl",
+    ))
+    response = service.runs.update_status.await_args.kwargs["response_json"]
+    assert response["content"] == "Je totale Paper-kas is €100."
+    assert response["proposal_id"] is None
+    assert response["confirmation_required"] is False
+    assert response["memory_offer"] == "Ik wil rustig vermogen opbouwen."
+    assert VerifiedResponse.parse_obj(response).memory_offer == response["memory_offer"]
+    asyncio.run(service.complete_responses_read(
+        run_id=run.id, user_id=7, response_id="unverified-mixed",
+        answer=FinnResponsesVerifiedAnswer(
+            "completed", "Een serverantwoord.", None, (),
+        ),
+        verifier_ran=False, locale="nl",
+    ))
+    assert "memory_offer" not in service.runs.update_status.await_args.kwargs["response_json"]
+
+
 def test_read_only_bot_turn_keeps_the_owner_verified_setup_for_next_score_question():
     run = SimpleNamespace(
         id="bot-turn", conversation_id="conversation-1", trace_id="trace-1",

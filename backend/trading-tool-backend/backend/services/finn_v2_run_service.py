@@ -2907,6 +2907,16 @@ class FinnV2RunService:
                 **({"local_model_only_experiment": True} if model_only_experiment else {}),
             },
         }
+        if (status == "completed" and verifier_ran and not model_only_experiment
+                and run.conversation_id):
+            from backend.domain.finn_trader_profile_action_contract import mixed_chat_preference_candidate
+
+            memory_offer = mixed_chat_preference_candidate(run.message)
+            if memory_offer:
+                # This is only a review invitation in a verified read answer.
+                # The existing save_trader_profile proposal and confirmation
+                # remain a separate user-initiated run.
+                response_json["memory_offer"] = memory_offer
         if previous_response:
             await self.runtime_contracts.record_previous_response_reference(
                 run_id=run_id,

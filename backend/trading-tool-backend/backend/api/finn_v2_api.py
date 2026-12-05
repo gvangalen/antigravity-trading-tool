@@ -130,6 +130,10 @@ async def get_finn_v2_conversation(
         content = response.get("content") if isinstance(response, dict) else None
         if isinstance(content, str) and content.strip():
             message = {"role": "assistant", "content": content}
+            if (getattr(run, "status", None) == "completed"
+                    and isinstance(response, dict)
+                    and isinstance(response.get("memory_offer"), str)):
+                message["memory_offer"] = response["memory_offer"]
             if getattr(run, "status", None) == "clarification_required" and isinstance(response, dict):
                 projection = dict(response.get("_runtime_contract_projection") or {})
                 guided_draft = dict(projection.get("setup_draft") or projection.get("action_draft") or {})

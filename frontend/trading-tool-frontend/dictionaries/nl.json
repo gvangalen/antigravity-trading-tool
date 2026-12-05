@@ -4152,6 +4152,8 @@
       "traderProfileSaved": "Je traderprofiel is opgeslagen.",
       "traderProfileTitle": "Jouw traderprofiel",
       "traderProfileReview": "Controleer deze keuzes. Na bevestiging gebruiken we ze om je volgende plan concreter te maken.",
+      "memoryOfferPrompt": "Wil je dat FINN deze voorkeur onthoudt? Je kunt het voorstel daarna aanpassen of afwijzen.",
+      "memoryOfferAction": "Maak onthoudvoorstel",
       "traderProfileSave": "Profiel opslaan",
       "traderProfileEdit": "Aanpassen",
       "traderProfileClear": "Verwijderen",

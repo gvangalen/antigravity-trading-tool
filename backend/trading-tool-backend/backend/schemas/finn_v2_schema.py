@@ -133,6 +133,7 @@ class VerifiedResponse(BaseModel):
     uncertainty: List[str] = Field(default_factory=list)
     proposal_id: Optional[str] = None
     confirmation_required: bool = False
+    memory_offer: Optional[constr(min_length=1, max_length=240)] = None
     choice_options: List[ReplyChoice] = Field(default_factory=list, max_items=3)
     # Shared terminal projection for polling and SSE.
     next_step: Optional[Dict[str, Any]] = None
