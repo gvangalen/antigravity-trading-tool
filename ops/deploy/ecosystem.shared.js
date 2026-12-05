@@ -171,8 +171,9 @@ const FINN_RUNTIME_DEFAULT_ENV = {
   // A missing protected rollout setting must also clear a stale PM2 value.
   FINN_TRADE_REVIEW_ROLLOUT: "off",
   FINN_TRADE_REVIEW_USER_IDS: "",
-  // Enable only after the protected release gate and measured latency check.
-  FINN_MEMORY_NOMINATION_ROLLOUT: "off",
+  // The protected memory journey passed on c99eeeb24. The optional provider
+  // call remains bounded by its per-owner rate limit and three-second timeout.
+  FINN_MEMORY_NOMINATION_ROLLOUT: "all",
   // Pin the default Responses route across the API and workers. PM2 merges
   // process environment on --update-env, so code defaults alone cannot
   // replace a stale model value from an earlier release.
