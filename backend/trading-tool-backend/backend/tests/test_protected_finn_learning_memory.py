@@ -195,6 +195,14 @@ def test_only_exact_profile_note_can_be_confirmed():
             operation_type="save_trader_profile", payload_json={"change": changed}))
     assert not probe._safe_note_proposal(SimpleNamespace(
         operation_type="create_bot", payload_json={"change": change}))
+    risk_change = {"context_update_mode": "append",
+                   "profile_fields": {"trader_context": probe.CURRENT_NOTE}}
+    risk_proposal = SimpleNamespace(operation_type="save_trader_profile",
+                                    payload_json={"change": risk_change})
+    assert probe._safe_note_proposal(risk_proposal, expected_note=probe.CURRENT_NOTE)
+    assert not probe._safe_note_proposal(risk_proposal)
+    assert not probe._safe_note_proposal(proposal, expected_note=probe.CURRENT_NOTE)
+    assert not probe._safe_note_proposal(risk_proposal, expected_note="other")
 
 
 def test_paper_coach_read_requires_one_complete_typed_tool_result():
@@ -516,6 +524,16 @@ def test_paper_review_rollout_requires_clean_exact_pre_read_state():
                     {"context": "other"}, {"items": []},
                     {"proposals": 2}, {"candidates": 2}, {"exists": False}):
         assert not probe._paper_owner_ready({**state, **changed}, 42)
+    risk_state = {**state, "context": probe.CURRENT_NOTE,
+                  "items": [(probe.CURRENT_NOTE, "active")]}
+    assert probe._paper_owner_ready(risk_state, 42, expected_note=probe.CURRENT_NOTE)
+    assert not probe._paper_owner_ready(risk_state, 42)
+    assert not probe._paper_owner_ready(state, 42, expected_note=probe.CURRENT_NOTE)
+    for changed in ({"safe": False}, {"child": 43}, {"runs": 6},
+                    {"context": "other"}, {"items": []},
+                    {"proposals": 2}, {"candidates": 2}, {"exists": False}):
+        assert not probe._paper_owner_ready(
+            {**risk_state, **changed}, 42, expected_note=probe.CURRENT_NOTE)
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]
