@@ -11,7 +11,9 @@ from backend.services.asset_catalog_service import (
 )
 from backend.services.finn_v2_request_analysis_service import FinnV2RequestAnalysisService
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
-from backend.domain.finn_trader_profile_action_contract import explicit_profile_note_addition
+from backend.domain.finn_trader_profile_action_contract import (
+    chat_preference_candidate, explicit_profile_note_addition,
+)
 from backend.domain.finn_v2_setup_input_catalog import FinnV2SetupInputCatalog
 from backend.schemas.finn_v2_orchestrator_schema import RequestAnalysisResult, RequestPlan
 from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService
@@ -190,6 +192,11 @@ class FinnResponsesProposalSelection:
             explicit_profile_note_addition(message)
             if contract.operation_id == "save_trader_profile" else None
         )
+        chat_preference = (
+            chat_preference_candidate(message)
+            if contract.operation_id == "save_trader_profile"
+            and call.target_reference == "user_chat_preference" else None
+        )
         is_onboarding_profile_intro = (
             contract.operation_id == "save_trader_profile"
             and onboarding_profile_intro(message)
@@ -207,6 +214,10 @@ class FinnResponsesProposalSelection:
             inputs.pop("profile_fields", None)
         elif explicit_profile_note:
             inputs["profile_fields"] = {"trader_context": explicit_profile_note}
+        elif chat_preference:
+            # Never persist a model paraphrase as a user preference. The
+            # proposal contains the user's exact bounded statement.
+            inputs["profile_fields"] = {"trader_context": chat_preference}
         elif onboarding_profile_answer:
             answer = str(message or "").strip()
             # Only the user's new words may enter this proposal. The model
@@ -613,7 +624,7 @@ class FinnResponsesProposalSelection:
         operation_state = state.dict()
         if is_onboarding_profile_intro or onboarding_profile_answer:
             operation_state["onboarding_profile_discovery"] = True
-        if explicit_profile_note:
+        if explicit_profile_note or chat_preference:
             operation_state["explicit_profile_note_addition"] = True
         if awaiting_instrument and not replacement_asset and "symbol" in state.missing_required_inputs:
             # Ask for the new ticker before any remaining setup fields. The

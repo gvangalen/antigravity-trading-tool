@@ -4052,6 +4052,7 @@
       "traderProfileTitle": "Your trader profile",
       "traderProfileReview": "Review these choices. After confirmation, we will use them to make your next plan more concrete.",
       "traderProfileSave": "Save profile",
+      "traderProfileEdit": "Edit",
       "traderProfileClear": "Remove",
       "savedManualPlans": "Saved trade plans",
       "manualTradeSavedLevels": "Entry {entry} · stop {stop} · targets {targets}",

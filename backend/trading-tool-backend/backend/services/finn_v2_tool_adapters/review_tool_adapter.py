@@ -527,6 +527,14 @@ class ReviewToolAdapter:
                 and bot_origin.get("run_id") and bot_origin.get("configured_at")
                 else ""
             )
+            proposal_outcome = review.get("finn_proposal_outcome")
+            if (isinstance(proposal_outcome, dict)
+                    and proposal_outcome.get("source") == "confirmed_configuration_proposal_and_closed_paper_trade_not_advice_effect"):
+                configuration_context += (
+                    f"; een bevestigde FINN-configuratie voor exact {proposal_outcome['trading_pair']} "
+                    "is gekoppeld aan deze later gesloten Paper-positie; "
+                    "dit is een herleidbare configuratie-uitkomst, geen bewijs dat een coachadvies de trade veroorzaakte"
+                )
             if review.get("origin") == "bybit_derivative_user_attested":
                 result = "native en EUR-resultaat niet vastgesteld"
                 closure = (f"Bybit {review['derivative_category']} {review['direction']} "
@@ -715,6 +723,7 @@ class ReviewToolAdapter:
                         else None
                     ),
                     "finn_bot_origin": review.get("finn_bot_origin"),
+                    "finn_proposal_outcome": review.get("finn_proposal_outcome"),
                 } for review in closed_reviews],
             ),
             "summary": {"title": "review_history", "kind": "bot_decisions_and_closed_trades", "asset": asset,

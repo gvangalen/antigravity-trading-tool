@@ -22,6 +22,45 @@ PROFILE_FIELD_OPTIONS = {
 }
 
 
+def chat_preference_candidate(message: str) -> str | None:
+    """Offer a reviewable memory only for an unambiguous first-person preference.
+
+    This recognizes a statement, never a question, trade request or inferred
+    characteristic. The existing profile proposal and confirmation own writes.
+    """
+    text = str(message or "").strip()
+    if not text or len(text) > 240 or "?" in text or "\n" in text:
+        return None
+    normalized = text.rstrip(". ").casefold()
+    if re.search(
+        r"\b(?:koop|kopen|verkoop|verkopen|order|trade|plaats|maak|"
+        r"activeer|start|wijzig|verwijder|buy|sell|create|execute|"
+        r"kaufen|verkaufen|ausführen)\b", normalized,
+    ):
+        return None
+    style = re.fullmatch(
+        r"ik wil (?:vooral|liefst) (?P<instrument>[a-z0-9._/-]{2,15}) "
+        r"(?:swingtraden|daytraden|beleggen)(?: op (?:4 uur|1 dag))?",
+        normalized,
+    )
+    if style:
+        from backend.services.asset_catalog_service import (
+            requested_catalog_trading_pair, resolve_catalog_symbol,
+        )
+        instrument = style.group("instrument")
+        if (requested_catalog_trading_pair(instrument) if "/" in instrument
+                else resolve_catalog_symbol(instrument)):
+            return text
+    patterns = (
+        r"ik wil (?:rustig|voorzichtig|geleidelijk) (?:vermogen opbouwen|beleggen)",
+        r"mijn doel is (?:rustig |geleidelijk )?(?:vermogen opbouwen|vermogensopbouw|sparen voor mijn pensioen|lange termijn beleggen)",
+        r"ik wil mijn portefeuille (?:voor de lange termijn )?(?:spreiden|verdelen) over (?:btc|bitcoin|crypto|aandelen|etf(?:'s|s)?)(?:\s*(?:,|en)\s*(?:btc|bitcoin|crypto|aandelen|etf(?:'s|s)?))*",
+        r"i prefer (?:slow|steady|cautious) (?:growth|investing)(?: with (?:limited|low) risk)?",
+        r"ich möchte (?:ruhig|vorsichtig) (?:investieren|vermögen aufbauen)",
+    )
+    return text if any(re.fullmatch(pattern, normalized) for pattern in patterns) else None
+
+
 def explicit_profile_note_addition(message: str) -> str | None:
     """Extract one bounded profile note without absorbing a second action."""
     text = str(message or "").strip()

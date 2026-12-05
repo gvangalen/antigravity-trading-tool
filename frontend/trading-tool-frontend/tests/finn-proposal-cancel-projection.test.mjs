@@ -13,3 +13,9 @@ test("cancelling a proposal removes every visible projection of that proposal", 
   assert.match(source, /actions: \[\]/);
   assert.match(source, /setup_draft: null, action_draft: null/);
 });
+
+test("editing a profile proposal cancels its sealed card before opening a replacement draft", () => {
+  assert.match(source, /if \(!await handleCancelDraft\(messages\.indexOf\(message\)\)\) return;\s*await startNewFinnConversation\(\);\s*updateQuery\(fields\.trader_context\)/);
+  assert.match(source, /if \(proposalId\) await cancelFinnV2Proposal\(proposalId\);/);
+  assert.match(source, /catch \(error\) \{\s*showSnackbar\(at\("draftCards\.cancelFailed"[\s\S]*?return false;/);
+});

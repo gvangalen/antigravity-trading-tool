@@ -4195,6 +4195,7 @@
       "traderProfileTitle": "Dein Traderprofil",
       "traderProfileReview": "Prüfe diese Angaben. Nach der Bestätigung nutzen wir sie, um deinen nächsten Plan konkreter zu machen.",
       "traderProfileSave": "Profil speichern",
+      "traderProfileEdit": "Anpassen",
       "traderProfileClear": "Entfernen",
       "savedManualPlans": "Gespeicherte Handelspläne",
       "manualTradeSavedLevels": "Einstieg {entry} · Stop {stop} · Ziele {targets}",

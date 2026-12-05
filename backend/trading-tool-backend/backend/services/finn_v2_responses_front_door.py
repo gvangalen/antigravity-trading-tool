@@ -34,7 +34,9 @@ from backend.services.finn_v2_responses_proposal_selection import (
     FinnResponsesProposalSelection, onboarding_profile_intro, onboarding_profile_declined,
     onboarding_profile_guided_reply,
 )
-from backend.domain.finn_trader_profile_action_contract import explicit_profile_note_addition
+from backend.domain.finn_trader_profile_action_contract import (
+    chat_preference_candidate, explicit_profile_note_addition,
+)
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
@@ -416,6 +418,7 @@ def _personal_context_preflight_request(
     coaching_question = bool(re.search(
         r"\b(?:past|passend|verbeter\w*|advies|advis\w*|aanrad\w*|"
         r"beoordeel\w*|coach\w*|recommend\w*|improv\w*|suitab\w*|"
+        r"wat\s+(?:vind|denk)\s+(?:je|jij)\s+van|"
         r"hoe\s+kijk\s+je|what\s+should\s+i|wat\s+(?:kan|zou|moet)\s+ik)\b",
         message, re.I,
     ))
@@ -4383,6 +4386,35 @@ class FinnResponsesFrontDoor:
                     response_id_reusable=False,
                 ),
                 selected, previous_response, locale=locale,
+            )
+        chat_preference = chat_preference_candidate(message)
+        if (chat_preference and not pending_operation and not imperative_operation
+                and not explicit_create_request and not independent_read_tool
+                and not conversation_context.get("open_proposal_id")):
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=(),
+                    draft_intent="new", target_reference="user_chat_preference",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+            )
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text={
+                        "en": "That sounds useful for future coaching. I prepared your exact words as a profile addition. You can revise them before saving. I will remember them only if you confirm.",
+                        "de": "Das kann für künftiges Coaching hilfreich sein. Ich habe deine Worte als Profilergänzung vorbereitet. Du kannst sie vor dem Speichern ändern. Erst nach deiner Bestätigung merke ich sie mir.",
+                    }.get(locale.split("-")[0].lower(),
+                          "Dat kan helpen bij volgende gesprekken. Ik heb jouw woorden als profielaanvulling voorbereid. Je kunt ze vóór opslaan aanpassen. Ik onthoud dit pas na jouw bevestiging."),
+                    response_id=f"verified-chat-preference-{self.run_id}",
+                    tool_trace=({"name": "verified_chat_preference_candidate",
+                                 "status": "completed",
+                                 "result": {"operation_id": contract.operation_id}},),
+                    response_id_reusable=False,
+                ), selected, previous_response, locale=locale,
             )
         if (
             imperative_operation == "save_trader_profile"

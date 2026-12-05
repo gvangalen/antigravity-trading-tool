@@ -1872,8 +1872,10 @@ function AIAssistantContent({
         };
       }));
       showSnackbar(at("draftCards.cancelledToast", "Voorstel geannuleerd"), "info");
+      return true;
     } catch (error) {
       showSnackbar(at("draftCards.cancelFailed", "Dit voorstel kon niet worden geannuleerd."), "error");
+      return false;
     } finally {
       setExecutingAction(false);
     }
@@ -2467,6 +2469,13 @@ function AIAssistantContent({
           </dl>
           <div className="mt-4 flex gap-2">
             <button type="button" onClick={() => void handleExecuteAction(actionOnly[0])} disabled={!rows.length || loading || executingAction || message.confirmationSuspended} className={actionButtonStyles({ variant: "primary", className: "rounded-xl px-4 py-2.5 text-xs" })}>{at("draftCards.traderProfileSave", "Profiel opslaan")}</button>
+            {typeof fields.trader_context === "string" && fields.trader_context.trim() && <button type="button" onClick={async () => {
+              if (!actionOnly[0]?.proposal_id) return;
+              if (!await handleCancelDraft(messages.indexOf(message))) return;
+              await startNewFinnConversation();
+              updateQuery(fields.trader_context);
+              composerInputRef.current?.focus();
+            }} disabled={loading || executingAction || message.confirmationSuspended} className="rounded-xl border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:text-blue-300">{at("draftCards.traderProfileEdit", "Aanpassen")}</button>}
             <button type="button" onClick={() => void handleCancelDraft(messages.indexOf(message))} disabled={executingAction} className="rounded-xl px-3 py-2 text-xs text-slate-600 dark:text-slate-300">{at("draftCards.cancel", "Annuleren")}</button>
           </div>
         </div>

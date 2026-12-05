@@ -55,6 +55,7 @@ def test_asset_outlook_keeps_its_exact_market_route():
     ("Wat staat in mijn weekrapport?", False),
     ("Wat vind je van BTC op dit moment?", False),
     ("Hoe kan ik mijn BTC-setup verbeteren?", True),
+    ("Wat vind je van mijn BTC-setup?", True),
     ("Wat is RSI?", False),
     ("Maak een BTC setup", False),
 ])
