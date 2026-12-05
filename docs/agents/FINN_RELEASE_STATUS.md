@@ -6,10 +6,13 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN chatvoorkeur als bevestigd geheugen (5 december 2026)
 
-Phase: `LOCAL_VALIDATION`. Kandidaatbranch
-`codex/finn-conversation-memory-learning-20261205` is gebaseerd op de
+Phase: `CANDIDATE_CI_PENDING`. Product
+[PR #1551](https://github.com/gvangalen/antigravity-trading-tool/pull/1551),
+kandidaatbranch `codex/finn-conversation-memory-learning-20261205`, is gebaseerd op de
 onafhankelijk afgetekende live release `188d64b0c2a72a3657c3ee4c58d58af8840d8702`.
-Deze nieuwe wijziging staat nog niet live. De vorige afgebakende geheugenreis
+Deze nieuwe wijziging staat nog niet live. De aparte protected QA-uitbreiding
+staat in [PR #1550](https://github.com/gvangalen/antigravity-trading-tool/pull/1550)
+en is nog niet uitgevoerd. De vorige afgebakende geheugenreis
 is op die SHA geaccepteerd in [QA-run 47562421901](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47562421901).
 
 Een aanvullende Responses-aanroep mag bij één expliciete, volledige
@@ -40,7 +43,11 @@ de adaptertests **28/28**, Smart DCA-bevestiging/replay en kalender-DCA-
 bevestiging/replay in dezelfde gate slaagden. De echte-provider
 ontwikkelset slaagde **20/20** zonder fout (artifact SHA-256
 `993c336b2597fee1902fa7cd6d470c2083276208fa90a5da00d5ab6236c07c00`).
-De volledige providerregressie loopt nog. Onafhankelijke beschermde QA
+De echte-provider regressie slaagde **109/109**, alle selector-, entity- en
+polarityscores 1,0, nul provider-/schema-/parse-/validatie-/timeoutfouten
+(artifact SHA-256
+`09573ce6afe24cd1d478cf89d4fc7b29d93fdacb837779ade9df9e11d3a160c1`).
+Onafhankelijke beschermde QA
 en zichtbare browseracceptatie zijn voor deze kandidaat nog niet uitgevoerd.
 De bestaande koppeling van expliciete FINN-advieskeuze aan een latere gesloten
 Paper-trade blijft een herleidbare gebeurtenisketen, geen bewijs dat het advies
