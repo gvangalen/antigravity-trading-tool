@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN chatvoorkeur als bevestigd geheugen (5 december 2026)
 
-Phase: `LIVE_QA_PENDING_AFTER_PARITY`. Product
+Phase: `PROTECTED_QA_ACCEPTED_ROLLOUT_CANDIDATE`. Product
 [PR #1551](https://github.com/gvangalen/antigravity-trading-tool/pull/1551),
 kandidaatbranch `codex/finn-conversation-memory-learning-20261205`, is na
 5/5 PR-CI en onafhankelijke Security-/Architecture-/QA-codebeoordeling
@@ -16,9 +16,21 @@ slaagden voor die productcommit. De aparte protected QA-uitbreiding
 [PR #1550](https://github.com/gvangalen/antigravity-trading-tool/pull/1550)
 is na 5/5 PR-CI en Security-herbeoordeling gemerged als
 `ba7cbc03c74d27d1ba9aa3f0b9fe9410261c4c51`.
-Na deze statusupdate worden de laatste main-CI, Auto Deploy en exacte publieke
-backend-/frontend-SHA-pariteit opnieuw gecontroleerd. De officiële protected
-QA-proef is nog niet uitgevoerd. De vorige afgebakende geheugenreis
+De laatste main-CI 47567877435 was 5/5 groen; Auto Deploy 47568428454
+slaagde. GitHub main, backend health en frontend build-info rapporteerden
+HTTP 200 en exact `c99eeeb24f3d1a31020c92e6548fb50e3aa6f13c`.
+De onafhankelijke protected QA-proef
+[47568775910](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47568775910)
+is **ACCEPTED voor de begrensde serverreis**: kasbuffer uit gemengde chat
+aangeboden, negatieve botactie zonder aanbod, afzonderlijk bevestigd,
+idempotent herhaald, in een nieuw gesprek teruggelezen en beheerd. De
+fixture is opgeruimd; nul orders of Live-aanroepen. Gesaniteerd artifact
+SHA-256 `04ec6f3aa2bd8073809cf9e8246ccafb142fb07c0b8f07070d35568e07c5e3c1`.
+Deze proef mat geen afzonderlijke polling/SSE-pariteit en geen zichtbare
+browserbediening. Op de QA-geteste SHA stond de normale uitrol nog uit; deze
+uitrolkandidaat zet de PM2-standaard na deze acceptatie aan en vereist
+opnieuw CI, deployidentiteit en gerichte live verificatie. De vorige
+afgebakende geheugenreis
 is op SHA `188d64b0c2a72a3657c3ee4c58d58af8840d8702` geaccepteerd in
 [QA-run 47562421901](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47562421901).
 
