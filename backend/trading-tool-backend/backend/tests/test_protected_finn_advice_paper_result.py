@@ -50,6 +50,22 @@ def test_quote_must_be_exact_dated_eur_and_within_trade_window():
         assert not probe._fresh_eur_quote(changed, now=now)
 
 
+def test_review_links_ledger_ids_not_order_ids():
+    # Order IDs and ledger IDs intentionally differ, as in production.
+    ledger = [
+        (7, 31, "paper_initial_funding", 10, 0, None, 500),
+        (7, 31, "execute", -5, 0.00005, 101, 501),
+        (7, 31, "execute", 5, -0.00005, 102, 502),
+    ]
+    side_by_order = {101: "buy", 102: "sell"}
+    review = (900, 7, "BTC", "paper", 501, 502)
+    assert probe._reviews_match_ledger_ids([review], ledger, side_by_order)
+    assert not probe._reviews_match_ledger_ids(
+        [(900, 7, "BTC", "paper", 101, 102)], ledger, side_by_order)
+    assert not probe._reviews_match_ledger_ids(
+        [(900, 7, "BTC", "paper", 502, 501)], ledger, side_by_order)
+
+
 def test_cross_sha_recovery_reads_locked_origin(monkeypatch):
     class Cursor:
         def __enter__(self):
@@ -290,3 +306,59 @@ def test_trapped_live_attempt_quarantines_instead_of_cleanup(monkeypatch):
     assert result == {"result": "FAIL", "reason": "advice_paper_fixture_unsafe",
                       "failure_stage": "review"}
     assert actions == ["deactivate"]
+
+
+@pytest.mark.parametrize("leaked", [False, True])
+def test_other_pair_read_is_required_and_leak_quarantines(monkeypatch, leaked):
+    from backend.scripts import probe_protected_closed_paper_review as review_fixture
+    from backend.scripts import probe_protected_confirmed_lesson_pairs as lesson_fixture
+
+    actions = []
+    qty = iter((0.00005, 0.0))
+
+    async def coach(_child):
+        return "run-1", "completed", {"verifier_status": "passed", "mode": "READ",
+                "advice_capture": {"market_id": 31}}
+
+    async def choice(*_):
+        return "finn-advice-" + "a" * 32
+
+    async def paper(*_args, **kwargs):
+        return {"order_id": 1 if kwargs["side"] == "buy" else 2}
+
+    async def position(*_):
+        return next(qty)
+
+    async def review(*_):
+        return True
+
+    async def pair_turn(_child, pair):
+        assert pair == "BTC/USDT"
+        actions.append("pair_read")
+        return {"status": "completed", "proposal": False, "execute_allowed": False,
+                "personal_scope": {"asset": "BTC", "pair": pair, "market_scope": "exact"},
+                "lesson_rows": [{"status": "completed", "data": {
+                    "lessons": [probe.NOTE] if leaked else []}}],
+                "text": probe.NOTE if leaked else "Geen gekoppelde tradeles."}
+
+    monkeypatch.setattr(probe, "_source", lambda: 31)
+    monkeypatch.setattr(probe, "_seed", lambda *_: (99, 7))
+    monkeypatch.setattr(probe, "_worker_invisible", lambda *_: True)
+    monkeypatch.setattr(probe, "_coach", coach)
+    monkeypatch.setattr(probe, "_choice", choice)
+    monkeypatch.setattr(probe, "_paper_order", paper)
+    monkeypatch.setattr(probe, "_position", position)
+    monkeypatch.setattr(probe, "_review", review)
+    monkeypatch.setattr(probe, "_verify_buy", lambda *_: None)
+    monkeypatch.setattr(probe, "_deactivate", lambda *_: actions.append("deactivate"))
+    monkeypatch.setattr(probe, "_cleanup", lambda *_: actions.append("cleanup"))
+    monkeypatch.setattr(review_fixture, "_fixture_review_rollout", lambda *_: nullcontext())
+    monkeypatch.setattr(lesson_fixture, "_turn", pair_turn)
+
+    result = asyncio.run(probe._case(NAMESPACE, SHA, 42, []))
+    if leaked:
+        assert result["reason"] == "advice_paper_pair_isolation_failed"
+        assert actions == ["pair_read", "deactivate"]
+    else:
+        assert result["result"] == "PASS" and result["other_pair_isolated"]
+        assert actions == ["pair_read", "deactivate", "cleanup"]

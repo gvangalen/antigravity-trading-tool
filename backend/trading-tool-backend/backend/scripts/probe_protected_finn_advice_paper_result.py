@@ -30,6 +30,7 @@ ALLOWED_ERRORS = frozenset({
     "advice_paper_choice_failed", "advice_paper_preview_failed",
     "advice_paper_buy_failed", "advice_paper_sell_failed",
     "advice_paper_review_failed", "advice_paper_lesson_failed",
+    "advice_paper_pair_isolation_failed",
     "advice_paper_cleanup_failed", "advice_paper_runtime_failed",
 })
 ZERO_TABLES = (
@@ -91,6 +92,15 @@ def _fresh_eur_quote(quote: dict, *, now: datetime | None = None) -> bool:
         return False
     return (quote.get("quote_currency") == "EUR" and math.isfinite(price) and price > 0
             and timedelta(0) <= age <= timedelta(minutes=30))
+
+
+def _reviews_match_ledger_ids(reviews: list, ledger: list, side_by_order: dict) -> bool:
+    buy_ledger_ids = {row[6] for row in ledger[1:]
+                      if side_by_order.get(row[5]) == "buy"}
+    sell_ledger_ids = {row[6] for row in ledger[1:]
+                       if side_by_order.get(row[5]) == "sell"}
+    return all(review[4] in buy_ledger_ids and review[5] in sell_ledger_ids
+               and review[4] != review[5] for review in reviews)
 
 
 def _source() -> int:
@@ -412,7 +422,7 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None) -> dict
             cur.execute("""SELECT id,bot_id,market_id,side,status,execution_environment
                            FROM bot_orders WHERE user_id=%s ORDER BY id""", (child,))
             orders = cur.fetchall()
-            cur.execute("""SELECT bot_id,market_id,entry_type,cash_delta_eur,qty_delta,order_id
+            cur.execute("""SELECT bot_id,market_id,entry_type,cash_delta_eur,qty_delta,order_id,id
                            FROM bot_ledger WHERE user_id=%s ORDER BY id""", (child,))
             ledger = cur.fetchall()
             cur.execute("""SELECT bot_id,symbol,cash_eur,position_qty
@@ -468,6 +478,7 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None) -> dict
                                  or (side_by_order[l[5]] == "sell"
                                      and float(l[3]) > 0 and float(l[4]) < 0))
                             for l in ledger[1:])
+                    and {l[5] for l in ledger[1:]} == order_ids
                     and counts.get("bot_executions", 0) == len(orders)
                     and counts.get("finn_trade_order_context", 0) <= len(orders)
                     and len(portfolio) == 1
@@ -487,10 +498,9 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None) -> dict
                             and l[2] == bots[0][1] for l in links)
                     and len(reviews) <= 1
                     and all(r[1:4] == (bots[0][0], "BTC", "paper")
-                            and r[4] in {l[5] for l in ledger[1:]}
-                            and r[5] in {l[5] for l in ledger[1:]}
-                            and r[4] != r[5] for r in reviews)
-                    and len(runs) <= 1
+                            for r in reviews)
+                    and _reviews_match_ledger_ids(reviews, ledger, side_by_order)
+                    and len(runs) <= 2
                     and all(r[1] in TERMINAL_STATUSES for r in runs))
             return {"exists": True, "safe": safe, "child": child,
                     "bot": bots[0][0] if len(bots) == 1 else None,
@@ -575,6 +585,7 @@ def _cleanup(namespace: str, origin_sha: str, bound: int) -> None:
 async def _case(namespace: str, origin_sha: str, bound: int,
                 live_attempts: list) -> dict:
     from backend.scripts.probe_protected_closed_paper_review import _fixture_review_rollout
+    from backend.scripts.probe_protected_confirmed_lesson_pairs import _turn as pair_turn
     market_id = _source()
     child, bot = _seed(namespace, origin_sha, bound, market_id)
     passed = False
@@ -609,10 +620,25 @@ async def _case(namespace: str, origin_sha: str, bound: int,
                 raise RuntimeError("advice_paper_lesson_failed")
         if live_attempts:
             raise RuntimeError("advice_paper_fixture_unsafe")
+        stage = "pair_isolation"
+        with _fixture_review_rollout(child):
+            other_pair = await pair_turn(child, "BTC/USDT")
+        scope = other_pair.get("personal_scope") or {}
+        rows = other_pair.get("lesson_rows") or []
+        lessons = ((rows[0].get("data") or {}).get("lessons") or []) if len(rows) == 1 else []
+        if (other_pair.get("status") != "completed" or other_pair.get("proposal")
+                or other_pair.get("execute_allowed")
+                or scope.get("asset") != "BTC" or scope.get("pair") != "BTC/USDT"
+                or scope.get("market_scope") != "exact"
+                or len(rows) != 1 or rows[0].get("status") != "completed"
+                or lessons or NOTE in (other_pair.get("text") or "")
+                or live_attempts):
+            raise RuntimeError("advice_paper_pair_isolation_failed")
         passed = True
         return {"result": "PASS", "advice_captured": True,
                 "explicit_choice": True, "paper_orders": 2,
-                "linked_review": True, "confirmed_lesson": True}
+                "linked_review": True, "confirmed_lesson": True,
+                "other_pair_isolated": True}
     except Exception as error:
         code = str(error)
         return {"result": "FAIL", "reason": code if code in ALLOWED_ERRORS
