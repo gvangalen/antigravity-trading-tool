@@ -1,0 +1,370 @@
+"""Bounded QA-only chat memory journey on a permanently inactive child.
+
+No market, bot, order, key, portfolio or Live operation is permitted. A failed
+child stays inactive for exact-namespace audit; cleanup never deletes a row
+until the complete expected shape has been checked under a lock.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import secrets
+import uuid
+
+from backend.scripts import probe_protected_score2_stale_paper as fixture
+
+
+MARKER = "finn_learning_memory_qa_v1"
+NOTE = "Ik wil rustig vermogen opbouwen."
+QUESTION = NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
+NAMESPACE = re.compile(r"qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}\Z")
+FAILURES = frozenset({
+    "learning_memory_not_authorized", "learning_memory_fixture_unsafe",
+    "learning_memory_offer_missing", "learning_memory_proposal_missing",
+    "learning_memory_preconfirm_write", "learning_memory_confirm_failed",
+    "learning_memory_replay_failed", "learning_memory_persist_failed",
+    "learning_memory_edit_failed", "learning_memory_withdraw_failed",
+    "learning_memory_cleanup_failed", "learning_memory_runtime_failed",
+})
+ZERO_TABLES = (
+    "exchange_keys", "bot_configs", "bot_orders", "bot_executions",
+    "bot_decisions", "bot_ledger", "bot_portfolios", "setups", "strategies",
+    "finn_advice_decisions", "finn_advice_trade_links", "finn_trade_reviews",
+)
+SIDE_TABLES = (
+    "market_data_indicators", "macro_data", "technical_indicators",
+    "market_indicator_rules", "macro_indicator_rules",
+    "technical_indicator_rules", "system_logs", "daily_scores",
+    "daily_reports", "user_indicator_configs", "watchlists",
+)
+
+
+def _bound(namespace: str, release_sha: str, *, action: str = "run") -> int:
+    flag = ("FINN_QA_ALLOW_LEARNING_MEMORY" if action == "run"
+            else "FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY")
+    value = os.getenv("FINN_QA_USER_ID", "")
+    actions = os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") == "1"
+    execution = os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"
+    if (action not in {"run", "audit", "cleanup"}
+            or os.getenv(flag) != "1" or not value.isdecimal() or int(value) <= 0
+            or not NAMESPACE.fullmatch(namespace)
+            or not re.fullmatch(r"[0-9a-f]{40}", release_sha)
+            or namespace.split("-")[3] != release_sha[:8]
+            or (actions, execution) != ({"run": (True, False),
+                                         "audit": (False, False),
+                                         "cleanup": (True, False)}[action])):
+        raise RuntimeError("learning_memory_not_authorized")
+    return int(value)
+
+
+def _seed(namespace: str, release_sha: str, bound: int) -> int:
+    from backend.utils.auth_utils import hash_password
+
+    conn = fixture._connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT role,is_active,ai_preferences FROM users WHERE id=%s FOR SHARE", (bound,))
+            owner = cur.fetchone()
+            if (not owner or owner[0] != "user" or owner[1] is not True
+                    or (owner[2] or {}).get("qa_fixture") != fixture.QA_OWNER_MARKER):
+                raise RuntimeError("learning_memory_fixture_unsafe")
+            cur.execute("SELECT COUNT(*) FROM exchange_keys WHERE user_id=%s", (bound,))
+            if cur.fetchone()[0]:
+                raise RuntimeError("learning_memory_fixture_unsafe")
+            cur.execute("""INSERT INTO users (email,password_hash,role,is_active,ai_preferences)
+                           VALUES (%s,%s,'user',FALSE,%s::jsonb) RETURNING id""",
+                        (f"learning-memory-{namespace}@tradamind.example",
+                         hash_password(secrets.token_urlsafe(48)),
+                         json.dumps({"qa_fixture": MARKER, "qa_namespace": namespace,
+                                     "qa_bound_owner": bound, "qa_release_sha": release_sha})))
+            child = int(cur.fetchone()[0])
+        conn.commit()
+        return child
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
+    owned = conn is None
+    if owned:
+        conn = fixture._connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT id,role,is_active,ai_preferences FROM users
+                           WHERE ai_preferences->>'qa_namespace'=%s FOR UPDATE""", (namespace,))
+            rows = cur.fetchall()
+            if not rows:
+                return {"exists": False, "safe": True}
+            if len(rows) != 1:
+                raise RuntimeError("learning_memory_fixture_unsafe")
+            child, role, active, prefs = rows[0]
+            if (role != "user" or active is not False
+                    or (prefs or {}).get("qa_fixture") != MARKER
+                    or (prefs or {}).get("qa_bound_owner") != bound
+                    or (prefs or {}).get("qa_release_sha") != release_sha):
+                raise RuntimeError("learning_memory_fixture_unsafe")
+            counts = {}
+            for table in ZERO_TABLES:
+                cur.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id=%s", (child,))
+                counts[table] = int(cur.fetchone()[0])
+            for table in SIDE_TABLES:
+                cur.execute("SELECT to_regclass(%s)", (f"public.{table}",))
+                if cur.fetchone()[0] is not None:
+                    cur.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id=%s", (child,))
+                    counts[table] = int(cur.fetchone()[0])
+            cur.execute("SELECT saved_text,status FROM finn_memory_items WHERE user_id=%s", (child,))
+            items = cur.fetchall()
+            cur.execute("SELECT status FROM finn_v2_runs WHERE user_id=%s", (child,))
+            statuses = [row[0] for row in cur.fetchall()]
+            cur.execute("SELECT operation_type FROM finn_v2_proposals WHERE user_id=%s", (child,))
+            operations = [row[0] for row in cur.fetchall()]
+            cur.execute("SELECT status FROM finn_memory_candidates WHERE user_id=%s", (child,))
+            candidates = [row[0] for row in cur.fetchall()]
+            cur.execute("SELECT COUNT(*) FROM finn_coach_feed_items WHERE user_id=%s", (child,))
+            feed_count = int(cur.fetchone()[0])
+            from backend.scripts.finn_v2_matrix_transport import TERMINAL_STATUSES
+            safe = (not any(counts.values()) and len(statuses) <= 4
+                    and all(status in TERMINAL_STATUSES for status in statuses)
+                    and len(operations) <= 1
+                    and all(op == "save_trader_profile" for op in operations)
+                    and len(items) <= 1
+                    and len(candidates) <= 1
+                    and feed_count <= 1
+                    and all(status in {"offered", "proposed", "confirmed", "dismissed", "expired"}
+                            for status in candidates)
+                    and all(status in {"active", "withdrawn"} for _, status in items))
+            return {"exists": True, "safe": safe, "child": child,
+                    "context": str((prefs or {}).get("trader_context") or ""),
+                    "items": items, "runs": len(statuses), "proposals": len(operations)}
+    finally:
+        if owned:
+            conn.rollback()
+            conn.close()
+
+
+def _cleanup(namespace: str, release_sha: str, bound: int) -> bool:
+    # The user FK cascades FINN runtime and memory rows. Any unexpected FK or
+    # row shape rolls the whole deletion back; the child remains inactive.
+    conn = fixture._connection()
+    try:
+        state = _state(namespace, release_sha, bound, conn=conn)
+        if not state["exists"] or not state["safe"]:
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        with conn.cursor() as cur:
+            cur.execute("""SELECT id FROM users WHERE id=%s AND role='user' AND is_active=FALSE
+                           AND ai_preferences->>'qa_fixture'=%s
+                           AND ai_preferences->>'qa_namespace'=%s
+                           AND ai_preferences->>'qa_release_sha'=%s FOR UPDATE""",
+                        (state["child"], MARKER, namespace, release_sha))
+            if cur.fetchone() != (state["child"],):
+                raise RuntimeError("learning_memory_fixture_unsafe")
+            for table in ZERO_TABLES + SIDE_TABLES:
+                cur.execute("SELECT to_regclass(%s)", (f"public.{table}",))
+                if cur.fetchone()[0] is None:
+                    continue
+                cur.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id=%s", (state["child"],))
+                if cur.fetchone()[0]:
+                    raise RuntimeError("learning_memory_fixture_unsafe")
+            # Confirmation can publish one child-bound feed card. Delete only
+            # the locked, exact fixture child; other side tables must be empty.
+            cur.execute("DELETE FROM finn_coach_feed_items WHERE user_id=%s", (state["child"],))
+            cur.execute("DELETE FROM finn_memory_items WHERE user_id=%s", (state["child"],))
+            cur.execute("DELETE FROM finn_memory_candidates WHERE user_id=%s", (state["child"],))
+            cur.execute("DELETE FROM users WHERE id=%s AND is_active=FALSE", (state["child"],))
+            if cur.rowcount != 1:
+                raise RuntimeError("learning_memory_fixture_unsafe")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise RuntimeError("learning_memory_cleanup_failed") from None
+    finally:
+        conn.close()
+    if _state(namespace, release_sha, bound)["exists"]:
+        raise RuntimeError("learning_memory_cleanup_failed")
+    return True
+
+
+async def _turn(child: int, message: str, *, conversation_id: str | None = None,
+                candidate: dict | None = None) -> dict:
+    from backend.celery_task.finn_v2_task import _process_finn_v2_run
+    from backend.infrastructure.database import async_session_factory
+    from backend.schemas.finn_v2_schema import AgentRunRequest
+    from backend.services.finn_v2_gateway_service import FinnV2GatewayService
+    from sqlalchemy import text
+
+    context = {"surface": "qa_learning_memory"}
+    if candidate:
+        context.update({"memory_candidate_id": candidate["id"],
+                        "memory_candidate_version": candidate["version"]})
+    async with async_session_factory() as session:
+        gateway = FinnV2GatewayService(session)
+        run = await gateway.create_run(
+            user_id=child, request=AgentRunRequest(
+                message=message, conversation_id=conversation_id, transport="chat",
+                client_context=context),
+            request_path="/api/assistant/chat", request_id=f"qa-learning-{uuid.uuid4().hex}")
+        run_id = run.id
+        await session.commit()
+    await asyncio.wait_for(_process_finn_v2_run(
+        run_id=run_id, owner=f"qa-learning:{uuid.uuid4().hex}"), timeout=90)
+    async with async_session_factory() as session:
+        row = (await session.execute(text("""SELECT status,conversation_id,response_json
+            FROM finn_v2_runs WHERE id=:id AND user_id=:owner"""),
+            {"id": run_id, "owner": child})).mappings().one()
+        response = dict(row["response_json"] or {})
+        return {"status": row["status"], "conversation_id": row["conversation_id"],
+                "content": response.get("content"), "proposal_id": response.get("proposal_id"),
+                "memory_offer": response.get("memory_offer"),
+                "memory_offer_id": response.get("memory_offer_id"),
+                "memory_offer_version": response.get("memory_offer_version"),
+                "verifier_status": response.get("verifier_status")}
+
+
+async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
+    from backend.infrastructure.database import async_session_factory
+    from backend.infrastructure.repositories.finn_v2_proposal_repository import FinnV2ProposalRepository
+    from backend.schemas.finn_v2_confirmation_schema import FinnV2ConfirmationRequest
+    from backend.services.finn_v2_confirmation_service import FinnV2ConfirmationService
+    from backend.services.finn_v2_execution_service import FinnV2ExecutionService
+
+    async with async_session_factory() as session:
+        proposal = await FinnV2ProposalRepository(session).get_by_id_for_user(
+            proposal_id=proposal_id, user_id=child)
+        change = ((proposal.payload_json or {}).get("change") or {}) if proposal else {}
+        if (proposal is None or proposal.operation_type != "save_trader_profile"
+                or change.get("context_update_mode") != "append"
+                or (change.get("profile_fields") or {}).get("trader_context") != NOTE):
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        token, _ = await FinnV2ConfirmationService(session).issue_confirmation_token(
+            proposal_id=proposal_id, user_id=child)
+        confirmed = await FinnV2ConfirmationService(session).confirm(
+            user_id=child, request=FinnV2ConfirmationRequest(
+                proposal_id=proposal_id, confirmation_token=token,
+                expected_payload_hash=proposal.payload_hash))
+        if not confirmed.confirmed:
+            raise RuntimeError("learning_memory_confirm_failed")
+        digest = proposal.payload_hash
+    key = f"qa-learning-exec-{uuid.uuid4().hex}"
+    async with async_session_factory() as session:
+        first = await FinnV2ExecutionService(session).execute(
+            proposal_id=proposal_id, user_id=child,
+            idempotency_key=key, expected_payload_hash=digest)
+    async with async_session_factory() as session:
+        replay = await FinnV2ExecutionService(session).execute(
+            proposal_id=proposal_id, user_id=child,
+            idempotency_key=key, expected_payload_hash=digest)
+    return first.status, replay.status
+
+
+async def _case(namespace: str, release_sha: str, bound: int) -> dict:
+    from backend.infrastructure.database import async_session_factory
+    from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+
+    child = _seed(namespace, release_sha, bound)
+    passed = False
+    stage = "offer"
+    try:
+        first = await _turn(child, QUESTION)
+        if (first["status"] != "completed" or first["verifier_status"] != "passed"
+                or first["memory_offer"] != NOTE or not first["memory_offer_id"]
+                or not isinstance(first["content"], str) or not first["content"].strip()):
+            raise RuntimeError("learning_memory_offer_missing")
+        initial = _state(namespace, release_sha, bound)
+        if initial["context"] or initial["items"] or initial["proposals"]:
+            raise RuntimeError("learning_memory_preconfirm_write")
+        stage = "proposal"
+        second = await _turn(child, NOTE, conversation_id=first["conversation_id"],
+                             candidate={"id": first["memory_offer_id"],
+                                        "version": first["memory_offer_version"]})
+        if (second["status"] != "completed" or not second["proposal_id"]
+                or second["conversation_id"] != first["conversation_id"]):
+            raise RuntimeError("learning_memory_proposal_missing")
+        before = _state(namespace, release_sha, bound)
+        if before["context"] or before["items"]:
+            raise RuntimeError("learning_memory_preconfirm_write")
+        stage = "confirm"
+        statuses = await _confirm(child, second["proposal_id"])
+        if statuses != ("succeeded", "already_executed"):
+            raise RuntimeError("learning_memory_replay_failed")
+        saved = _state(namespace, release_sha, bound)
+        if saved["context"] != NOTE or saved["items"] != [(NOTE, "active")]:
+            raise RuntimeError("learning_memory_persist_failed")
+        stage = "later_read"
+        later = await _turn(child, "Welke voorkeur heb ik vastgelegd over vermogen opbouwen? Lees alleen.",
+                            conversation_id=None)
+        if (later["status"] != "completed" or not isinstance(later["content"], str)
+                or later["conversation_id"] == first["conversation_id"]
+                or "rustig" not in later["content"].casefold()
+                or "vermogen" not in later["content"].casefold()):
+            raise RuntimeError("learning_memory_persist_failed")
+        stage = "manage"
+        async with async_session_factory() as session:
+            svc = FinnMemoryCandidateService(session)
+            items = await svc.list_items(user_id=child)
+            if len(items) != 1 or items[0]["saved_text"] != NOTE:
+                raise RuntimeError("learning_memory_persist_failed")
+            edited = await svc.change_item(user_id=child, item_id=items[0]["id"],
+                                           version=items[0]["version"],
+                                           new_text="Ik wil voorzichtig vermogen opbouwen.")
+        if edited["status"] != "active":
+            raise RuntimeError("learning_memory_edit_failed")
+        async with async_session_factory() as session:
+            withdrawn = await FinnMemoryCandidateService(session).change_item(
+                user_id=child, item_id=items[0]["id"],
+                version=edited["version"], new_text=None)
+        end = _state(namespace, release_sha, bound)
+        if (withdrawn["status"] != "withdrawn" or end["context"]
+                or end["items"] != [("[redacted]", "withdrawn")]):
+            raise RuntimeError("learning_memory_withdraw_failed")
+        passed = True
+        return {"result": "PASS", "offer": True, "confirmed_once": True,
+                "replay": True, "later_read": True, "edit_withdraw": True,
+                "no_trade": True, "confirmations": 1, "executions": 1}
+    except Exception as error:
+        code = str(error)
+        return {"result": "FAIL", "reason": code if code in FAILURES else "learning_memory_runtime_failed",
+                "failure_stage": stage, "confirmations": None, "executions": None}
+    finally:
+        if passed:
+            _cleanup(namespace, release_sha, bound)
+
+
+def run(namespace: str, release_sha: str) -> dict:
+    bound = _bound(namespace, release_sha)
+    from backend.infrastructure.database import engine
+    from backend.scripts.probe_protected_paper_exit_reconciliation import _guard_live_exchange
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        with _guard_live_exchange() as live_attempts:
+            result = loop.run_until_complete(_case(namespace, release_sha, bound))
+            if live_attempts:
+                result = {"result": "FAIL", "reason": "learning_memory_fixture_unsafe"}
+            result["live_calls"] = len(live_attempts)
+            result["fixture_state"] = ("cleaned" if result["result"] == "PASS"
+                                       else "quarantined_inactive")
+            return result
+    finally:
+        loop.run_until_complete(engine.dispose())
+        loop.close()
+        asyncio.set_event_loop(None)
+
+
+def audit(namespace: str, release_sha: str) -> dict:
+    bound = _bound(namespace, release_sha, action="audit")
+    state = _state(namespace, release_sha, bound)
+    return {"state": "QUARANTINED_INACTIVE" if state["exists"] else "NO_RETAINED_FIXTURE",
+            "safe_to_cleanup": state["safe"]}
+
+
+def cleanup(namespace: str, release_sha: str) -> dict:
+    bound = _bound(namespace, release_sha, action="cleanup")
+    _cleanup(namespace, release_sha, bound)
+    return {"state": "CLEANED", "cleanup_verified": True}

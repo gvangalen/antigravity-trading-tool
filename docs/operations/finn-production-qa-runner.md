@@ -695,3 +695,28 @@ The dedicated `FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR` and
 `FINN_QA_ALLOW_CONFIRMED_LESSON_PAIR_RECOVERY` flags are set only for their
 respective workflow profiles. This candidate does not prove browser display,
 end-user lesson confirmation, or public HTTP polling/SSE parity.
+# FINN learning memory protected QA (candidate)
+
+`finn_learning_memory_journey` is a QA-only, nonfinancial profile. It creates
+one permanently inactive child under the bound QA owner, asks an ordinary
+profile question with an explicit preference, checks the separate memory
+offer, asks for a confirmable profile proposal, confirms once, checks an
+idempotent replay, reads the saved preference again, edits and withdraws the
+saved note, then performs exact guarded cleanup. It does not create a setup,
+strategy, bot, order, key, portfolio entry, or Live action.
+
+Use `manifest_id=none`, `allow_fixture_actions=true`, and
+`allow_safe_fixture_execution=false`. The workflow enables only
+`FINN_QA_ALLOW_LEARNING_MEMORY` for this profile. On failure, the child stays
+inactive. Use `finn_learning_memory_fixture_audit` with both fixture flags
+false and the exact namespace from the failed run label. Only if the audit
+reports `safe_to_cleanup=true`, use `finn_learning_memory_fixture_cleanup`
+with actions=true and execution=false, followed by another audit for
+`NO_RETAINED_FIXTURE`. Cleanup locks the exact child and requires the owner,
+namespace, release SHA, no keys/trade rows, bounded terminal runs and expected
+memory/proposal rows. Unknown rows or failed deletion roll back.
+
+This profile tests the preference lifecycle and a later profile read. It does
+not prove exact BTC-pair selection, visible browser UI, public polling/SSE, or
+the advice-to-Paper-result learning chain. Those require separate, reviewed
+profiles and acceptance.
