@@ -32,7 +32,7 @@ ALLOWED_ERRORS = frozenset({
     "advice_paper_coach_unavailable", "advice_paper_capture_missing",
     "advice_paper_choice_failed", "advice_paper_preview_failed",
     "advice_paper_buy_failed", "advice_paper_sell_failed",
-    "advice_paper_review_failed", "advice_paper_lesson_failed",
+    "advice_paper_review_failed", "advice_paper_analysis_failed", "advice_paper_lesson_failed",
     "advice_paper_pair_isolation_failed",
     "advice_paper_cleanup_failed", "advice_paper_runtime_failed",
 })
@@ -515,11 +515,35 @@ def _verify_buy(child: int, bot: int, market_id: int,
         conn.close()
 
 
-async def _review(child: int, decision: str) -> bool:
+def _edited_analysis_lesson(result: dict) -> str:
+    """Use only a cited, provider-generated suggestion; simulate a visible edit."""
+    analysis = result.get("analysis") if isinstance(result, dict) else None
+    if not isinstance(result, dict) or result.get("status") != "ready" or not isinstance(analysis, dict):
+        raise RuntimeError("advice_paper_analysis_failed")
+    observations = analysis.get("observations")
+    suggestion = analysis.get("suggested_lesson")
+    if (analysis.get("analysis_source") != "ai_generated"
+            or not isinstance(observations, list)
+            or not any(isinstance(row, dict)
+                       and isinstance(row.get("evidence_ids"), list)
+                       and "finn_advice:choice" in row["evidence_ids"]
+                       for row in observations)
+            or not isinstance(suggestion, str)
+            or not suggestion.strip()
+            or len(suggestion) > 350):
+        raise RuntimeError("advice_paper_analysis_failed")
+    edited = "Mijn eigen controle: " + suggestion.strip()[:320]
+    if edited == suggestion.strip() or len(edited) > 500:
+        raise RuntimeError("advice_paper_analysis_failed")
+    return edited
+
+
+async def _review(child: int, decision: str) -> str:
     from backend.scripts.probe_protected_closed_paper_review import _process_review_for_fixture
     from backend.infrastructure.database import async_session_factory
     from backend.services.finn_closed_trade_reflection_service import FinnClosedTradeReflectionService
     from backend.services.finn_trade_review_service import FinnTradeReviewService
+    from backend.services.finn_trade_analysis_service import FinnTradeAnalysisService
 
     await asyncio.to_thread(_process_review_for_fixture, child)
     async with async_session_factory() as session:
@@ -535,10 +559,21 @@ async def _review(child: int, decision: str) -> bool:
                 or advice.get("choice") != "consider"
                 or advice.get("trading_pair") != PAIR):
             raise RuntimeError("advice_paper_review_failed")
-        await FinnTradeReviewService(session).set_lesson(child, review_id, NOTE)
+        analysis_service = FinnTradeAnalysisService(session)
+        first = await analysis_service.analyze(child, review_id)
+        edited = _edited_analysis_lesson(first)
+        cached = await analysis_service.analyze(child, review_id)
+        verified = await FinnTradeReviewService(session).get_review(child, review_id)
+        if (not isinstance(cached, dict) or cached.get("status") != "ready"
+                or cached.get("analysis") != first.get("analysis")
+                or not verified.get("analysis_model")):
+            raise RuntimeError("advice_paper_analysis_failed")
+        await FinnTradeReviewService(session).set_lesson(child, review_id, edited)
         reread = await FinnTradeReviewService(session).get_review(child, review_id)
         lesson = reread.get("lesson") or {}
-        return lesson.get("status") == "active" and lesson.get("lesson_text") == NOTE
+        if lesson.get("status") != "active" or lesson.get("lesson_text") != edited:
+            raise RuntimeError("advice_paper_lesson_failed")
+        return edited
 
 
 def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None,
@@ -831,8 +866,7 @@ async def _case(namespace: str, origin_sha: str, bound: int,
             raise RuntimeError("advice_paper_sell_failed")
         stage = "review"
         with _fixture_review_rollout(child):
-            if not await _review(child, decision):
-                raise RuntimeError("advice_paper_lesson_failed")
+            confirmed_lesson = await _review(child, decision)
         if live_attempts:
             raise RuntimeError("advice_paper_fixture_unsafe")
         stage = "pair_isolation"
@@ -846,13 +880,14 @@ async def _case(namespace: str, origin_sha: str, bound: int,
                 or scope.get("asset") != "BTC" or scope.get("pair") != "BTC/USDT"
                 or scope.get("market_scope") != "exact"
                 or len(rows) != 1 or rows[0].get("status") != "completed"
-                or lessons or NOTE in (other_pair.get("text") or "")
+                or lessons or confirmed_lesson in (other_pair.get("text") or "")
                 or live_attempts):
             raise RuntimeError("advice_paper_pair_isolation_failed")
         passed = True
         return {"result": "PASS", "advice_captured": True,
                 "explicit_choice": True, "paper_orders": 2,
-                "linked_review": True, "confirmed_lesson": True,
+                "linked_review": True, "analysis_choice_cited": True,
+                "analysis_cache_replayed": True, "edited_lesson_confirmed": True,
                 "other_pair_isolated": True}
     except Exception as error:
         code = str(error)

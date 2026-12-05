@@ -13,6 +13,30 @@ SHA = "a" * 40
 NAMESPACE = "qa-123456-1-aaaaaaaa-bbbbbbbb"
 
 
+def test_provider_suggestion_requires_cited_analysis_and_is_edited_before_confirmation():
+    result = {"status": "ready", "analysis": {
+        "analysis_source": "ai_generated",
+        "observations": [{"evidence_ids": ["fill:1", "finn_advice:choice"]}],
+        "suggested_lesson": "Ik vergelijk mijn beslissing met het resultaat.",
+    }}
+    edited = probe._edited_analysis_lesson(result)
+    assert edited != result["analysis"]["suggested_lesson"]
+    assert edited.startswith("Mijn eigen controle: ")
+    assert len(edited) <= 500
+
+    for changed in (
+        {**result, "status": "unavailable"},
+        {**result, "analysis": {**result["analysis"], "analysis_source": "deterministic"}},
+        {**result, "analysis": {**result["analysis"], "observations": [{"evidence_ids": ["fill:1"]}]}},
+        {**result, "analysis": {**result["analysis"], "observations": [{"evidence_ids": "finn_advice:choice"}]}},
+        {**result, "analysis": {**result["analysis"], "suggested_lesson": None}},
+        {**result, "analysis": {**result["analysis"], "suggested_lesson": "x" * 351}},
+        None,
+    ):
+        with pytest.raises(RuntimeError, match="advice_paper_analysis_failed"):
+            probe._edited_analysis_lesson(changed)
+
+
 @pytest.mark.parametrize("action,actions,execution,flag", [
     ("run", True, True, "FINN_QA_ALLOW_ADVICE_PAPER_RESULT"),
     ("audit", False, False, "FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY"),
@@ -567,7 +591,7 @@ def test_trapped_live_attempt_quarantines_instead_of_cleanup(monkeypatch):
         return next(qty)
 
     async def review(*_):
-        return True
+        return probe.NOTE
 
     monkeypatch.setattr(probe, "_source", lambda: 31)
     monkeypatch.setattr(probe, "_seed", lambda *_: (99, 7))
@@ -609,7 +633,7 @@ def test_other_pair_read_is_required_and_leak_quarantines(monkeypatch, leaked):
         return next(qty)
 
     async def review(*_):
-        return True
+        return probe.NOTE
 
     async def pair_turn(_child, pair):
         assert pair == "BTC/USDT"
