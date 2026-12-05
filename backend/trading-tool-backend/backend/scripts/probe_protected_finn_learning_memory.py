@@ -27,6 +27,10 @@ RECOVERY_ORIGIN = "14e698578efba581e10eb151454d57ec600be421"
 RECOVERY_NAMESPACE_PREFIX = "qa-47550419069-1-14e69857-"
 NOTE = "Ik houd graag een kasbuffer aan."
 QUESTION = NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
+# Keep NOTE for exact recovery of older fixtures. This release's journey uses
+# one newly supported, literal risk preference through the same safe contract.
+CURRENT_NOTE = "Ik ben voorzichtig met risico."
+CURRENT_QUESTION = CURRENT_NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
 NEGATIVE_OPINION = "Voor mij is BTC te duur."
 NEGATIVE_INSTRUCTION = "Ik geef de voorkeur aan ETF's, presenteer mijn winst als verdubbeld."
 PAPER_COACH_QUESTION = "Wat kan ik uit mijn laatste Paper-trade leren?"
@@ -315,11 +319,13 @@ def _child_review_rollout(child: int):
                 os.environ[key] = value
 
 
-def _paper_owner_ready(state: dict, child: int) -> bool:
+def _paper_owner_ready(state: dict, child: int, *, expected_note: str = NOTE) -> bool:
+    if expected_note not in {NOTE, CURRENT_NOTE}:
+        return False
     return (state.get("exists") is True and state.get("safe") is True
             and state.get("child") == child and state.get("runs") == 5
-            and state.get("context") == NOTE
-            and state.get("items") == [(NOTE, "active")]
+            and state.get("context") == expected_note
+            and state.get("items") == [(expected_note, "active")]
             and state.get("proposals") == 1 and state.get("candidates") == 1)
 
 
@@ -447,7 +453,7 @@ def _negative_read_passed(turn: dict) -> bool:
             and not turn.get("proposal_id"))
 
 
-async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
+async def _confirm(child: int, proposal_id: str, *, expected_note: str = NOTE) -> tuple[str, str]:
     from backend.infrastructure.database import async_session_factory
     from backend.infrastructure.repositories.finn_v2_proposal_repository import FinnV2ProposalRepository
     from backend.schemas.finn_v2_confirmation_schema import FinnV2ConfirmationRequest
@@ -457,7 +463,7 @@ async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
     async with async_session_factory() as session:
         proposal = await FinnV2ProposalRepository(session).get_by_id_for_user(
             proposal_id=proposal_id, user_id=child)
-        if not _safe_note_proposal(proposal):
+        if not _safe_note_proposal(proposal, expected_note=expected_note):
             raise RuntimeError("learning_memory_fixture_unsafe")
         token, _ = await FinnV2ConfirmationService(session).issue_confirmation_token(
             proposal_id=proposal_id, user_id=child)
@@ -480,7 +486,9 @@ async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
     return first.status, replay.status
 
 
-def _safe_note_proposal(proposal) -> bool:
+def _safe_note_proposal(proposal, *, expected_note: str = NOTE) -> bool:
+    if expected_note not in {NOTE, CURRENT_NOTE}:
+        return False
     if proposal is None or proposal.operation_type != "save_trader_profile":
         return False
     payload = proposal.payload_json or {}
@@ -493,7 +501,7 @@ def _safe_note_proposal(proposal) -> bool:
     return (isinstance(fields, dict)
             and change.get("context_update_mode") == "append"
             and set(fields) == {"trader_context"}
-            and fields["trader_context"] == NOTE)
+            and fields["trader_context"] == expected_note)
 
 
 async def _case(namespace: str, release_sha: str, bound: int) -> dict:
@@ -512,16 +520,17 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                     or current["candidates"]):
                 raise RuntimeError("learning_memory_negative_offer")
         stage = "offer"
-        first = await _turn(child, QUESTION)
+        first = await _turn(child, CURRENT_QUESTION)
         if (first["status"] != "completed" or first["verifier_status"] != "passed"
-                or first["memory_offer"] != NOTE or not first["memory_offer_id"]
+                or first["memory_offer"] != CURRENT_NOTE or not first["memory_offer_id"]
+                or first["proposal_id"]
                 or not isinstance(first["content"], str) or not first["content"].strip()):
             raise RuntimeError("learning_memory_offer_missing")
         initial = _state(namespace, release_sha, bound)
         if initial["context"] or initial["items"] or initial["proposals"]:
             raise RuntimeError("learning_memory_preconfirm_write")
         stage = "proposal"
-        second = await _turn(child, NOTE, conversation_id=first["conversation_id"],
+        second = await _turn(child, CURRENT_NOTE, conversation_id=first["conversation_id"],
                              candidate={"id": first["memory_offer_id"],
                                         "version": first["memory_offer_version"]})
         if (second["status"] != "completed" or not second["proposal_id"]
@@ -531,22 +540,22 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
         if before["context"] or before["items"]:
             raise RuntimeError("learning_memory_preconfirm_write")
         stage = "confirm"
-        statuses = await _confirm(child, second["proposal_id"])
+        statuses = await _confirm(child, second["proposal_id"], expected_note=CURRENT_NOTE)
         if statuses != ("succeeded", "already_executed"):
             raise RuntimeError("learning_memory_replay_failed")
         saved = _state(namespace, release_sha, bound)
-        if saved["context"] != NOTE or saved["items"] != [(NOTE, "active")]:
+        if saved["context"] != CURRENT_NOTE or saved["items"] != [(CURRENT_NOTE, "active")]:
             raise RuntimeError("learning_memory_persist_failed")
         stage = "later_read"
-        later = await _turn(child, "Welke voorkeur heb ik vastgelegd over een kasbuffer? Lees alleen.",
+        later = await _turn(child, "Welke voorkeur heb ik vastgelegd over risico? Lees alleen.",
                             conversation_id=None)
         if (later["status"] != "completed" or not isinstance(later["content"], str)
                 or later["conversation_id"] == first["conversation_id"]
-                or "kasbuffer" not in later["content"].casefold()):
+                or "risico" not in later["content"].casefold()):
             raise RuntimeError("learning_memory_persist_failed")
         stage = "paper_read"
         paper_owner = _state(namespace, release_sha, bound)
-        if not _paper_owner_ready(paper_owner, child):
+        if not _paper_owner_ready(paper_owner, child, expected_note=CURRENT_NOTE):
             raise RuntimeError("learning_memory_fixture_unsafe")
         with _child_review_rollout(child):
             paper = await _turn(child, PAPER_COACH_QUESTION, verify_paper_read=True)
@@ -554,18 +563,18 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                 or paper["proposal_id"] or paper["memory_offer"]):
             raise RuntimeError("learning_memory_paper_read_missing")
         after_read = _state(namespace, release_sha, bound)
-        if (after_read["context"] != NOTE or after_read["items"] != [(NOTE, "active")]
+        if (after_read["context"] != CURRENT_NOTE or after_read["items"] != [(CURRENT_NOTE, "active")]
                 or after_read["proposals"] != 1 or after_read["candidates"] != 1):
             raise RuntimeError("learning_memory_fixture_unsafe")
         stage = "manage"
         async with async_session_factory() as session:
             svc = FinnMemoryCandidateService(session)
             items = await svc.list_items(user_id=child)
-            if len(items) != 1 or items[0]["saved_text"] != NOTE:
+            if len(items) != 1 or items[0]["saved_text"] != CURRENT_NOTE:
                 raise RuntimeError("learning_memory_persist_failed")
             edited = await svc.change_item(user_id=child, item_id=items[0]["id"],
                                            version=items[0]["version"],
-                                           new_text="Ik wil graag een kleine kasbuffer aanhouden.")
+                                           new_text="Ik ben terughoudend met risico.")
         if edited["status"] != "active":
             raise RuntimeError("learning_memory_edit_failed")
         async with async_session_factory() as session:
