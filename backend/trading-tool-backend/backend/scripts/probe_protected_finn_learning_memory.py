@@ -398,7 +398,8 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                 or paper["proposal_id"] or paper["memory_offer"]):
             raise RuntimeError("learning_memory_paper_read_missing")
         after_read = _state(namespace, release_sha, bound)
-        if after_read["context"] != NOTE or after_read["items"] != [(NOTE, "active")]:
+        if (after_read["context"] != NOTE or after_read["items"] != [(NOTE, "active")]
+                or after_read["proposals"] != 1 or after_read["candidates"] != 1):
             raise RuntimeError("learning_memory_fixture_unsafe")
         stage = "manage"
         async with async_session_factory() as session:
