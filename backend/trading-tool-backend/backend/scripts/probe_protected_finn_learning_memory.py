@@ -18,6 +18,8 @@ from backend.scripts import probe_protected_score2_stale_paper as fixture
 
 
 MARKER = "finn_learning_memory_qa_v1"
+DIAGNOSTIC_ORIGIN = "d414c8733fdce7d69f94dc36e7987b9b8c473a8b"
+DIAGNOSTIC_NAMESPACE_PREFIX = "qa-47539302704-1-d414c873-"
 NOTE = "Ik houd graag een kasbuffer aan."
 QUESTION = NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
 NEGATIVE_OPINION = "Voor mij is BTC te duur."
@@ -165,6 +167,23 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
             cur.execute("SELECT COUNT(*) FROM finn_coach_feed_items WHERE user_id=%s", (child,))
             feed_count = int(cur.fetchone()[0])
             from backend.scripts.finn_v2_matrix_transport import TERMINAL_STATUSES
+            guards = {
+                "zero_tables": not any(counts.get(table, 0) for table in ZERO_TABLES),
+                "side_tables": not any(counts.get(table, 0) for table in SIDE_TABLES),
+                "run_count": len(statuses) <= 6,
+                "terminal_runs": all(status in TERMINAL_STATUSES for status in statuses),
+                "run_surface": all(row[1] == "qa_learning_memory" for row in runs),
+                "proposal_shape": len(operations) <= 1
+                    and all(op == "save_trader_profile" for op in operations),
+                "item_shape": len(items) <= 1
+                    and all(status in {"active", "withdrawn"} for _, status in items),
+                "candidate_shape": len(candidates) <= 1
+                    and all(status in {"offered", "proposed", "confirmed", "dismissed", "expired"}
+                            for status in candidates),
+                "feed_count": feed_count <= 1,
+            }
+            # Keep the existing cleanup decision independent of diagnostic
+            # projection; this code only explains why that decision failed.
             safe = (not any(counts.values()) and len(statuses) <= 6
                     and all(status in TERMINAL_STATUSES for status in statuses)
                     and all(row[1] == "qa_learning_memory" for row in runs)
@@ -179,7 +198,8 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
             return {"exists": True, "safe": safe, "child": child,
                     "context": str((prefs or {}).get("trader_context") or ""),
                     "items": items, "runs": len(statuses), "proposals": len(operations),
-                    "candidates": len(candidates)}
+                    "candidates": len(candidates),
+                    "failed_guards": [name for name, passed in guards.items() if not passed]}
     finally:
         if owned:
             conn.rollback()
@@ -464,9 +484,67 @@ def run(namespace: str, release_sha: str) -> dict:
         asyncio.set_event_loop(None)
 
 
+def _paper_read_diagnostic(conn, child: int) -> dict:
+    """Allowlisted terminal projection for one exact failed fixture; no raw data."""
+    with conn.cursor() as cur:
+        cur.execute("""SELECT r.status,r.response_json,c.state_json
+                       FROM finn_v2_runs r
+                       LEFT JOIN finn_v2_runtime_contracts c
+                         ON c.run_id=r.id AND c.user_id=r.user_id
+                        AND c.conversation_id=r.conversation_id
+                       WHERE r.user_id=%s AND r.message=%s
+                         AND r.client_context_json->>'surface'='qa_learning_memory'
+                       ORDER BY r.created_at DESC LIMIT 2""",
+                    (child, PAPER_COACH_QUESTION))
+        rows = cur.fetchall()
+    if len(rows) != 1:
+        return {"turn": "missing_or_multiple"}
+    status, response, state = rows[0]
+    response = response if isinstance(response, dict) else {}
+    state = state if isinstance(state, dict) else {}
+    exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
+    trace = exchange.get("tool_trace") if isinstance(exchange, dict) else None
+    calls = [item for item in trace if isinstance(item, dict)
+             and item.get("name") == "get_closed_trade_review"] if isinstance(trace, list) else []
+    call = calls[0] if len(calls) == 1 else {}
+    result = call.get("result") if isinstance(call, dict) else None
+    results = result.get("results") if isinstance(result, dict) else None
+    results = results if isinstance(results, list) else []
+    scopes = {}
+    for scope in ("read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons"):
+        matches = [item for item in results if isinstance(item, dict) and item.get("scope") == scope]
+        value = matches[0].get("status") if len(matches) == 1 else None
+        scopes[scope] = (value if isinstance(value, str)
+                         and value in {"completed", "unavailable"} else "missing_or_other")
+    verifier = response.get("verifier_status")
+    return {"turn": status if isinstance(status, str)
+            and status in {"completed", "unavailable", "clarification_required"}
+            else "other", "verifier": verifier if isinstance(verifier, str)
+            and verifier in {"passed", "failed"}
+            else "missing_or_other", "primary_tool_seen": len(calls) == 1,
+            "proposal_present": bool(response.get("proposal_id")),
+            "memory_offer_present": bool(response.get("memory_offer")),
+            "scope_statuses": scopes}
+
+
 def audit(namespace: str, release_sha: str) -> dict:
     bound = _bound(namespace, release_sha, action="audit")
     fixture_sha = _fixture_origin_sha(namespace, release_sha, bound)
+    if (namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
+            and fixture_sha == DIAGNOSTIC_ORIGIN):
+        conn = fixture._connection()
+        try:
+            state = _state(namespace, fixture_sha, bound, conn=conn)
+            diagnostic = (_paper_read_diagnostic(conn, state["child"])
+                          if state["exists"] else {"turn": "no_fixture"})
+            result = {"state": "QUARANTINED_INACTIVE" if state["exists"]
+                      else "NO_RETAINED_FIXTURE", "safe_to_cleanup": state["safe"],
+                      "failed_guards": state.get("failed_guards", []),
+                      "paper_read": diagnostic}
+            return result
+        finally:
+            conn.rollback()
+            conn.close()
     state = _state(namespace, fixture_sha, bound)
     return {"state": "QUARANTINED_INACTIVE" if state["exists"] else "NO_RETAINED_FIXTURE",
             "safe_to_cleanup": state["safe"]}

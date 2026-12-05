@@ -234,6 +234,58 @@ def test_negative_preference_requires_completed_verified_read():
         assert not probe._negative_read_passed({**turn, **changed})
 
 
+def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
+    statements = []
+    rows = [("completed", {"verifier_status": "passed", "content": "private answer"},
+             {"responses_exchange": {"tool_trace": [{
+                 "name": "get_closed_trade_review", "result": {"results": [
+                     {"scope": "read_review_history", "status": "completed", "data": {"secret": "x"}},
+                     {"scope": "read_portfolio", "status": "completed"},
+                     {"scope": "read_profile", "status": "completed"},
+                     {"scope": "read_confirmed_lessons", "status": "unavailable"},
+                 ]},
+             }]}})]
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, sql, params):
+            statements.append((sql, params))
+        def fetchall(self):
+            return rows
+
+    result = probe._paper_read_diagnostic(SimpleNamespace(cursor=Cursor), 99)
+    assert result == {"turn": "completed", "verifier": "passed",
+                      "primary_tool_seen": True, "proposal_present": False,
+                      "memory_offer_present": False,
+                      "scope_statuses": {
+                          "read_review_history": "completed", "read_portfolio": "completed",
+                          "read_profile": "completed", "read_confirmed_lessons": "unavailable",
+                      }}
+    assert statements[0][1] == (99, probe.PAPER_COACH_QUESTION)
+    assert "c.user_id=r.user_id" in statements[0][0]
+    assert "c.conversation_id=r.conversation_id" in statements[0][0]
+    assert "private answer" not in str(result) and "secret" not in str(result)
+    rows.clear()
+    assert probe._paper_read_diagnostic(SimpleNamespace(cursor=Cursor), 99) == {
+        "turn": "missing_or_multiple"}
+    rows.append(("completed", {"verifier_status": []},
+                 {"responses_exchange": {"tool_trace": [{
+                     "name": "get_closed_trade_review", "result": {"results": [
+                         {"scope": "read_review_history", "status": []},
+                     ]}}]}}))
+    malformed = probe._paper_read_diagnostic(SimpleNamespace(cursor=Cursor), 99)
+    assert malformed["verifier"] == "missing_or_other"
+    assert malformed["scope_statuses"]["read_review_history"] == "missing_or_other"
+
+
+def test_diagnostic_scope_is_one_failed_run_only():
+    assert probe.DIAGNOSTIC_NAMESPACE_PREFIX == "qa-47539302704-1-d414c873-"
+    assert probe.DIAGNOSTIC_ORIGIN.startswith("d414c873")
+
+
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]
