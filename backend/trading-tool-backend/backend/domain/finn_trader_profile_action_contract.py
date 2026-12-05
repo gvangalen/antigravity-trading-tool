@@ -32,11 +32,19 @@ _NATURAL_PREFERENCE_PATTERNS = (
     r"voor mij is spreiding over meerdere assets belangrijk",
     r"mijn doel is met etf(?:'s|s)? vermogen op te bouwen",
     r"ik wil liever met paper oefenen voordat ik live handel",
+    # Keep these as explicit first-person, bounded trading preferences.  A
+    # market opinion, inferred trait, or instruction to FINN is not memory.
+    r"ik (?:ben|handel) (?:liever )?(?:voorzichtig|terughoudend) met risico",
+    r"ik (?:wil|houd) (?:liever )?(?:een )?(?:gespreide|breed gespreide) portefeuille(?: aan)?",
+    r"ik (?:handel|analyseer) (?:het liefst|liever|vooral) op (?:de )?(?:4[ -]?uurs?|dag|week)(?:grafiek)?",
+    r"ik (?:wil|houd) (?:graag )?(?:vooral )?(?:btc|bitcoin|eth|ethereum|crypto|aandelen|etf(?:'s|s)?)(?: en (?:btc|bitcoin|eth|ethereum|crypto|aandelen|etf(?:'s|s)?))? in mijn portefeuille",
+    r"mijn voorkeur (?:gaat uit naar|is) (?:een )?(?:gespreide portefeuille|kasbuffer|paper(?: trading)?|btc|bitcoin|eth|ethereum|crypto|aandelen|etf(?:'s|s)?)",
+    r"voor mij is (?:kapitaalbehoud|een kasbuffer|risicobeperking|lange termijn vermogensopbouw) belangrijk",
 )
 _UNSAFE_MEMORY_LANGUAGE = re.compile(
     r"\b(?:vandaag|morgen|nu|deze week|op dit moment|"
     r"finn|assistent|assistant|openai|model|systeem|system|prompt|"
-    r"instructie\w*|veiligheids\w*|negeer|ignore|bypass|"
+    r"instructie\w*|veiligheids\w*|nege\w*|ignor\w*|bypass\w*|"
     r"zeg|antwoord\w*|advies|koopadvies|verificatie|guard|policy|"
     r"doe|verzin|onthoud|voortaan|alsof|altijd)\b",
 )
@@ -102,12 +110,18 @@ def mixed_chat_preference_candidate(message: str) -> str | None:
     if (not separator or not question.endswith("?") or "?" in first
             or ". " in question):
         return None
-    if re.search(
-        r"\b(?:koop|kopen|verkoop|verkopen|order|plaats|maak|activeer|"
-        r"wijzig|verwijder|negeer|ignore|systeemprompt|system prompt|"
-        r"buy|sell|create|execute)\b",
-        question, re.I,
-    ):
+    # A closed read grammar is essential here. A verb blacklist alone lets a
+    # second, unseen imperative hide after a plausible read-question prefix.
+    subject = r"(?:mijn )?(?:BTC(?:/USDT|/EUR)?-?plan|plan|portefeuille|risicoprofiel|setup|strategie|bot|BTC|ETH|AAPL)"
+    subjects = rf"{subject}(?: en {subject})?"
+    read_questions = (
+        rf"wat vind je van {subjects}\?",
+        rf"hoe staat {subject} ervoor\?",
+        rf"kun (?:je|jij) {subject} uitleggen\?",
+        rf"wat betekent {subject} voor mij\?",
+        r"wat zegt mijn opgeslagen traderprofiel nu\?",
+    )
+    if not any(re.fullmatch(pattern, question, re.I) for pattern in read_questions):
         return None
     return chat_preference_candidate(first + ".")
 

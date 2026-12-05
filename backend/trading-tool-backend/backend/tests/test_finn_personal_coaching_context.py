@@ -79,6 +79,8 @@ def test_central_personal_context_gate_preserves_specific_routes(message, expect
     ("Mijn BTC-bot wacht; wat moet ik controleren?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Hoe zou je mijn risico voor AAPL beoordelen?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Wat kan ik uit mijn laatste Paper-trade leren?", ("read_profile", "read_portfolio", "read_confirmed_lessons")),
+    ("Wat betekent mijn laatste Paper-trade voor mijn doel?", ("read_profile", "read_portfolio", "read_confirmed_lessons")),
+    ("Welke volgende stap past bij mij?", ("read_profile", "read_confirmed_lessons")),
     ("Kun je mijn Smart DCA voor BTC/USDT toetsen aan mijn doel?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Wat betekent het dagrapport voor mijn plan?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Welke setup zou bij mijn traderstijl passen?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
@@ -96,6 +98,7 @@ def test_relevant_coach_questions_select_bounded_owner_context(message, expected
 
 @pytest.mark.parametrize("message", [
     "Wat kan ik uit mijn laatste Paper-trade leren?",
+    "Wat betekent mijn laatste Paper-trade voor mijn doel?",
     "Wat kan ik leren van mijn meest recente Paper-trade?",
     "Wat kan ik uit mijn laatste Paper-trade leren en kan mijn bot automatisch "
     "verkopen zodra een trendlijn breekt?",
