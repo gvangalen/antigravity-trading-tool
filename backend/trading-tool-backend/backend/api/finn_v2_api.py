@@ -7,7 +7,8 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from pydantic import BaseModel, constr
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.domain.finn_v2_contract import is_terminal_status
@@ -27,6 +28,154 @@ from backend.utils.auth_utils import get_current_user
 
 
 router = APIRouter()
+
+
+class MemoryCandidateDismissRequest(BaseModel):
+    version: int
+
+
+class MemoryItemEditRequest(BaseModel):
+    version: int
+    text: constr(min_length=1, max_length=1000)
+
+
+@router.get("/assistant/v2/memory-items")
+async def list_memory_items(offset: int = 0,
+                            current_user: dict = Depends(get_current_user),
+                            db: AsyncSession = Depends(get_db)):
+    if offset < 0 or offset > 10000:
+        raise HTTPException(422, "Ongeldige paginering")
+    from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+    rows = await FinnMemoryCandidateService(db).list_items(
+        user_id=int(current_user["id"]), offset=offset,
+    )
+    return {"items": rows[:50], "has_more": len(rows) > 50}
+
+
+@router.patch("/assistant/v2/memory-items/{item_id}")
+async def edit_memory_item(item_id: str, payload: MemoryItemEditRequest,
+                           current_user: dict = Depends(get_current_user),
+                           db: AsyncSession = Depends(get_db)):
+    from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+    try:
+        return await FinnMemoryCandidateService(db).change_item(
+            user_id=int(current_user["id"]), item_id=item_id,
+            version=payload.version, new_text=payload.text,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, "Deze onthouden voorkeur is gewijzigd. Vernieuw je profiel.") from exc
+
+
+@router.delete("/assistant/v2/memory-items/{item_id}")
+async def withdraw_memory_item(item_id: str, version: int,
+                               current_user: dict = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
+    from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+    try:
+        return await FinnMemoryCandidateService(db).change_item(
+            user_id=int(current_user["id"]), item_id=item_id,
+            version=version, new_text=None,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, "Deze onthouden voorkeur is gewijzigd. Vernieuw je profiel.") from exc
+
+
+@router.get("/assistant/v2/memory-candidates/{candidate_id}")
+async def get_memory_candidate(candidate_id: str,
+                               current_user: dict = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
+    from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+    try:
+        return await FinnMemoryCandidateService(db).get(
+            user_id=int(current_user["id"]), candidate_id=candidate_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, "Onthoudvoorstel niet gevonden") from exc
+
+
+@router.post("/assistant/v2/memory-candidates/{candidate_id}/dismiss")
+async def dismiss_memory_candidate(candidate_id: str,
+                                   payload: MemoryCandidateDismissRequest,
+                                   current_user: dict = Depends(get_current_user),
+                                   db: AsyncSession = Depends(get_db)):
+    from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+    try:
+        return await FinnMemoryCandidateService(db).dismiss(
+            user_id=int(current_user["id"]), candidate_id=candidate_id,
+            version=payload.version,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, "Onthoudvoorstel niet meer beschikbaar") from exc
+
+
+class AdviceDecisionRequest(BaseModel):
+    source_run_id: constr(min_length=8, max_length=128)
+    market_id: int
+    choice: constr(regex="^(consider|skip|depart)$")
+    idempotency_key: constr(min_length=8, max_length=128)
+
+
+@router.post("/assistant/v2/advice-decisions")
+async def record_advice_decision(
+    payload: AdviceDecisionRequest,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from backend.services.finn_advice_learning_service import FinnAdviceLearningService
+
+    return await FinnAdviceLearningService(db).record_decision(
+        user_id=int(current_user["id"]), source_run_id=payload.source_run_id,
+        market_id=payload.market_id, choice=payload.choice,
+        idempotency_key=payload.idempotency_key,
+    )
+
+
+@router.get("/assistant/v2/advice-decisions/paper-eligible")
+async def list_paper_eligible_advice_decisions(
+    market_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import text
+
+    if market_id <= 0:
+        raise HTTPException(422, "Ongeldig handelspaar")
+    rows = (await db.execute(text("""
+        SELECT d.id,d.trading_pair,d.choice,d.decided_at,
+               LEFT(d.advice_snapshot,100) AS answer_excerpt
+        FROM finn_advice_decisions d
+        LEFT JOIN finn_advice_trade_links l ON l.user_id=d.user_id AND l.decision_id=d.id
+        WHERE d.user_id=:user_id AND d.market_id=:market_id
+          AND d.choice IN ('consider','depart') AND l.order_id IS NULL
+          AND d.decided_at > NOW() - INTERVAL '30 days'
+        ORDER BY d.decided_at DESC LIMIT 10
+    """), {"user_id": int(current_user["id"]), "market_id": market_id})).mappings().all()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.delete("/assistant/v2/advice-decisions/{decision_id}")
+async def delete_advice_decision(decision_id: str,
+                                 current_user: dict = Depends(get_current_user),
+                                 db: AsyncSession = Depends(get_db)):
+    owner_id = int(current_user["id"])
+    row = (await db.execute(text("""
+        SELECT d.id, EXISTS (
+            SELECT 1 FROM finn_advice_trade_links l
+            WHERE l.user_id=d.user_id AND l.decision_id=d.id
+        ) AS linked
+        FROM finn_advice_decisions d
+        WHERE d.id=:id AND d.user_id=:user_id FOR UPDATE OF d
+    """), {"id": decision_id, "user_id": owner_id})).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(404, "Keuze niet gevonden")
+    if row["linked"]:
+        raise HTTPException(409, "Deze keuze is gekoppeld aan een Paper-trade en blijft bij de reflectie bewaard")
+    await db.execute(text("""
+        DELETE FROM finn_advice_decisions
+        WHERE id=:id AND user_id=:user_id
+    """), {"id": decision_id, "user_id": owner_id})
+    await db.commit()
+    return {"deleted": True}
 
 
 @router.get("/assistant/v2/conversations")
@@ -91,6 +240,18 @@ async def get_finn_v2_conversation(
         .order_by(FinnV2Run.created_at.asc())
         .limit(100)
     )).scalars().all()
+    offered = (await db.execute(text("""
+        SELECT source_run_id,id,candidate_text,version
+        FROM finn_memory_candidates
+        WHERE user_id=:user_id AND conversation_id=:conversation_id
+          AND status='offered' AND expires_at>NOW()
+    """), {"user_id": user_id, "conversation_id": conversation_id})).mappings().all()
+    offered_by_run = {item["source_run_id"]: item for item in offered}
+    decisions = (await db.execute(text("""
+        SELECT source_run_id,id,choice FROM finn_advice_decisions
+        WHERE user_id=:user_id AND conversation_id=:conversation_id
+    """), {"user_id": user_id, "conversation_id": conversation_id})).mappings().all()
+    decisions_by_run = {item["source_run_id"]: item for item in decisions}
     from backend.infrastructure.repositories.finn_v2_proposal_repository import FinnV2ProposalRepository
 
     latest_open = await FinnV2ProposalRepository(db).get_latest_open_for_conversation(
@@ -130,10 +291,25 @@ async def get_finn_v2_conversation(
         content = response.get("content") if isinstance(response, dict) else None
         if isinstance(content, str) and content.strip():
             message = {"role": "assistant", "content": content}
-            if (getattr(run, "status", None) == "completed"
-                    and isinstance(response, dict)
-                    and isinstance(response.get("memory_offer"), str)):
-                message["memory_offer"] = response["memory_offer"]
+            if getattr(run, "status", None) == "completed" and isinstance(response, dict):
+                message["run_id"] = run.id
+                candidate = offered_by_run.get(run.id)
+                if candidate is not None and response.get("memory_offer") == candidate["candidate_text"]:
+                    message["memory_offer"] = candidate["candidate_text"]
+                    message["memory_offer_id"] = candidate["id"]
+                    message["memory_offer_version"] = candidate["version"]
+                capture = response.get("advice_capture")
+                decision = decisions_by_run.get(run.id)
+                if decision is not None:
+                    message["advice_decision"] = {"id": decision["id"],
+                                                  "choice": decision["choice"]}
+                if decision is None and isinstance(capture, dict):
+                    if (isinstance(capture.get("market_id"), int)
+                            and isinstance(capture.get("trading_pair"), str)):
+                        message["advice_capture"] = {
+                            "market_id": capture["market_id"],
+                            "trading_pair": capture["trading_pair"],
+                        }
             if getattr(run, "status", None) == "clarification_required" and isinstance(response, dict):
                 projection = dict(response.get("_runtime_contract_projection") or {})
                 guided_draft = dict(projection.get("setup_draft") or projection.get("action_draft") or {})

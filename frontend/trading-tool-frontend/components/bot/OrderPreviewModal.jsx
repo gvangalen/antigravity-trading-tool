@@ -146,6 +146,9 @@ export default function OrderPreviewModal({
   loading = false,
   currencySymbol = "€",
   botName = "Bot",
+  eligibleAdvice = [],
+  selectedAdviceId = "",
+  onSelectAdviceId,
 }) {
   const { t, locale } = useTranslation();
   const copy = t?.botPage?.orderPreview || {};
@@ -549,6 +552,20 @@ export default function OrderPreviewModal({
           </div>
         </div>
 
+        {!isLive && isBuy && eligibleAdvice.length > 0 && (
+          <label className="block border-t border-slate-200 bg-white px-6 py-4 text-sm dark:border-slate-800 dark:bg-slate-950/70">
+            <span className="mb-2 block font-semibold text-slate-700 dark:text-slate-200">Koppel je eerdere FINN-gesprek aan deze Paper-aankoop</span>
+            <select value={selectedAdviceId} onChange={(event) => onSelectAdviceId?.(event.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+              <option value="">Geen koppeling</option>
+              {eligibleAdvice.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.trading_pair} · {item.choice === "consider" ? "Meegenomen" : "Afgeweken"} · {item.answer_excerpt || "FINN-gesprek"} · {new Date(item.decided_at).toLocaleDateString()}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="flex flex-col gap-3 border-t border-slate-200 bg-white px-6 py-5 dark:border-slate-800 dark:bg-slate-950/70 sm:flex-row">
           <button
             onClick={onCancel}

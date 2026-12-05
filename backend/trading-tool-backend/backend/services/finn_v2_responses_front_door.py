@@ -468,8 +468,10 @@ def _personal_context_supplemental_reads(
         reads.append("read_portfolio")
     if entities & {"plan", "setup", "strategy", "bot"} or mentioned_catalog_symbols(message):
         reads.append("read_saved_setup_inventory")
-    if re.search(r"\b(?:trades?|reflectie\w*|lesson\w*|lessen|geleerd|learned)\b", message, re.I):
-        reads.append("read_confirmed_lessons")
+    # A confirmed personal lesson can affect any account-specific coaching
+    # answer. The read is bounded and owner/asset scoped by the executor; an
+    # unconfirmed reflection never enters this evidence stream.
+    reads.append("read_confirmed_lessons")
     return tuple(reads)
 
 

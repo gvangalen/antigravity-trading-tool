@@ -114,7 +114,7 @@ def test_specific_portfolio_read_keeps_its_tool_and_adds_selected_personal_sourc
     }
     assert [call.name for call in calls] == ["get_portfolio_and_exposure"]
     assert calls[0].primary_read_tools == ("read_portfolio",)
-    assert calls[0].read_tools == ("read_portfolio", "read_profile")
+    assert calls[0].read_tools == ("read_portfolio", "read_profile", "read_confirmed_lessons")
     assert result.response.text == "Ik bekijk je plan en profiel."
 
 

@@ -535,6 +535,15 @@ class ReviewToolAdapter:
                     "is gekoppeld aan deze later gesloten Paper-positie; "
                     "dit is een herleidbare configuratie-uitkomst, geen bewijs dat een coachadvies de trade veroorzaakte"
                 )
+            advice_outcome = review.get("finn_advice_outcome")
+            if (isinstance(advice_outcome, dict)
+                    and advice_outcome.get("source") == "explicit_user_choice_exact_paper_order_closed_trade_not_advice_effect"):
+                configuration_context += (
+                    f"; je gaf aan het FINN-antwoord voor {advice_outcome['trading_pair']} "
+                    f"{'mee te nemen' if advice_outcome['choice'] == 'consider' else 'als afwijkend te behandelen'} "
+                    "en koppelde die keuze aan de Paper-instap van deze gesloten positie; "
+                    "dit bewijst niet dat het antwoord de aankoop of het resultaat veroorzaakte"
+                )
             if review.get("origin") == "bybit_derivative_user_attested":
                 result = "native en EUR-resultaat niet vastgesteld"
                 closure = (f"Bybit {review['derivative_category']} {review['direction']} "
@@ -724,6 +733,7 @@ class ReviewToolAdapter:
                     ),
                     "finn_bot_origin": review.get("finn_bot_origin"),
                     "finn_proposal_outcome": review.get("finn_proposal_outcome"),
+                    "finn_advice_outcome": review.get("finn_advice_outcome"),
                 } for review in closed_reviews],
             ),
             "summary": {"title": "review_history", "kind": "bot_decisions_and_closed_trades", "asset": asset,

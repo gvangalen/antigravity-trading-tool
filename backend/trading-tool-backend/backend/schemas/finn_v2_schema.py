@@ -134,6 +134,9 @@ class VerifiedResponse(BaseModel):
     proposal_id: Optional[str] = None
     confirmation_required: bool = False
     memory_offer: Optional[constr(min_length=1, max_length=240)] = None
+    memory_offer_id: Optional[str] = None
+    memory_offer_version: Optional[int] = None
+    advice_capture: Optional[Dict[str, Any]] = None
     choice_options: List[ReplyChoice] = Field(default_factory=list, max_items=3)
     # Shared terminal projection for polling and SSE.
     next_step: Optional[Dict[str, Any]] = None

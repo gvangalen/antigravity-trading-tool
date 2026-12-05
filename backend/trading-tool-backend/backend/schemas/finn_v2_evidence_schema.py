@@ -420,6 +420,15 @@ class FinnProposalOutcomeEvidenceData(BaseModel):
     source: Literal["confirmed_configuration_proposal_and_closed_paper_trade_not_advice_effect"]
 
 
+class FinnAdviceOutcomeEvidenceData(BaseModel):
+    decision_id: str
+    source_run_id: str
+    choice: Literal["consider", "depart"]
+    decided_at: datetime
+    trading_pair: str
+    source: Literal["explicit_user_choice_exact_paper_order_closed_trade_not_advice_effect"]
+
+
 class ClosedTradeEvidenceData(BaseModel):
     review_id: int
     symbol: str
@@ -439,6 +448,7 @@ class ClosedTradeEvidenceData(BaseModel):
     confirmed_lesson: Optional[ConfirmedTradeLessonEvidenceData] = None
     finn_bot_origin: Optional[FinnBotOriginEvidenceData] = None
     finn_proposal_outcome: Optional[FinnProposalOutcomeEvidenceData] = None
+    finn_advice_outcome: Optional[FinnAdviceOutcomeEvidenceData] = None
 
 
 class ReviewHistoryData(BaseModel):

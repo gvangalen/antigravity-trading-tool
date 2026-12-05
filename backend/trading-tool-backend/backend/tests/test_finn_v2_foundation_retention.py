@@ -13,6 +13,21 @@ class _FakeSession:
     def begin_nested(self):
         return _NestedTxn()
 
+    async def execute(self, query, params=None):
+        if params is not None:
+            assert params["cutoff"]
+            assert "finn_memory_candidates" in str(query) or "finn_advice_decisions" in str(query)
+        class Result:
+            rowcount = 0
+            def scalars(self):
+                return self
+            def all(self):
+                return []
+        return Result()
+
+    async def flush(self):
+        return None
+
 
 class _FakeRunRepo:
     def __init__(self):

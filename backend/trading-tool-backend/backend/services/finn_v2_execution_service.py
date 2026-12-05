@@ -190,6 +190,14 @@ class FinnV2ExecutionService:
                 expected_name=expected_review_target_name,
             )
             self._assert_target_revision(proposal=proposal, current_entity=prior_entity)
+            if proposal.operation_type == "save_trader_profile":
+                from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+                change = ((proposal.payload_json or {}).get("change") or {})
+                await FinnMemoryCandidateService(self.session).preflight_execution(
+                    user_id=user_id, proposal_run_id=proposal.run_id,
+                    saved_note=str((change.get("profile_fields") or {}).get("trader_context") or ""),
+                    context_update_mode=str(change.get("context_update_mode") or ""),
+                )
             result_payload = await adapter(user_id, proposal.payload_json)
             # Adapters expose existing domain-service results. Normalize them at
             # the execution boundary so values such as Decimal are safe for the
@@ -227,6 +235,14 @@ class FinnV2ExecutionService:
                 event="execution_succeeded",
                 execution_id=execution.id,
             )
+            if proposal.operation_type == "save_trader_profile":
+                from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+                await FinnMemoryCandidateService(self.session).confirm_execution(
+                    user_id=user_id, proposal_run_id=proposal.run_id,
+                    proposal_id=proposal.id,
+                    saved_note=str(((proposal.payload_json or {}).get("change") or {}).get("profile_fields", {}).get("trader_context") or ""),
+                    context_update_mode=str(((proposal.payload_json or {}).get("change") or {}).get("context_update_mode") or ""),
+                )
             if profile_savepoint is not None:
                 await profile_savepoint.commit()
                 profile_write_released = True

@@ -11,6 +11,7 @@ import { useVisibilityPolling } from "@/hooks/useVisibilityPolling";
 import { useTranslation } from "@/app/providers/I18nProvider";
 import { getBotApiErrorMessage } from "@/lib/bot/botApiErrorMessage.mjs";
 import { manualTradeAvailableQuote } from "@/lib/bot/manualTradeBudget.mjs";
+import { listPaperEligibleFinnAdvice } from "@/lib/api/ai";
 
 export default function TradePanelContainer({
   bot,
@@ -58,6 +59,22 @@ export default function TradePanelContainer({
   const [showPreview, setShowPreview] = useState(false);
   const [previewData, setPreviewData] = useState(null);
   const [draftOrder, setDraftOrder] = useState(null);
+  const [eligibleAdvice, setEligibleAdvice] = useState([]);
+  const [selectedAdviceId, setSelectedAdviceId] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setEligibleAdvice([]);
+    setSelectedAdviceId("");
+    if (!showPreview || bot?.is_live || draftOrder?.side !== "buy" || bot?.market_id == null
+        || !Number.isInteger(Number(bot.market_id)) || Number(bot.market_id) <= 0) {
+      return () => { active = false; };
+    }
+    listPaperEligibleFinnAdvice(Number(bot.market_id))
+      .then((result) => { if (active) setEligibleAdvice(Array.isArray(result?.items) ? result.items : []); })
+      .catch(() => { if (active) setEligibleAdvice([]); });
+    return () => { active = false; };
+  }, [showPreview, bot?.is_live, bot?.market_id, draftOrder?.side]);
 
   /* =====================================================
      BOT CAPITAL
@@ -326,6 +343,7 @@ export default function TradePanelContainer({
         paper_preview_token: previewData.paper_preview_token,
         value_eur: previewData.gross_eur ?? previewData.notional_eur,
         idempotency_key: draftOrder.idempotency_key,
+        advice_decision_id: selectedAdviceId || undefined,
         risk_acknowledged: draftOrder.risk_acknowledged,
         live_preflight_token: draftOrder.live_preflight_token,
         live_preflight_action_id: draftOrder.live_preflight_action_id,
@@ -443,6 +461,9 @@ export default function TradePanelContainer({
           onAcknowledgeMissingIndicator={handleAcknowledgeMissingIndicator}
           onCancel={() => setShowPreview(false)}
           onRefresh={refreshPreview}
+          eligibleAdvice={eligibleAdvice}
+          selectedAdviceId={selectedAdviceId}
+          onSelectAdviceId={setSelectedAdviceId}
         />
       )}
     </>

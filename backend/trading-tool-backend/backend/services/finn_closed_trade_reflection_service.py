@@ -114,6 +114,20 @@ class FinnClosedTradeReflectionService:
                       AND e.completed_at <= r.entry_at AND r.entry_at < r.exit_at
                     ORDER BY e.completed_at DESC, c.created_at DESC LIMIT 1
                    ) AS finn_proposal_outcome,
+                   (SELECT jsonb_build_object(
+                        'decision_id',d.id,'source_run_id',d.source_run_id,
+                        'choice',d.choice,'decided_at',d.decided_at,
+                        'trading_pair',d.trading_pair)
+                    FROM bot_ledger l
+                    JOIN finn_advice_trade_links x ON x.user_id=l.user_id AND x.order_id=l.order_id
+                    JOIN finn_advice_decisions d ON d.user_id=x.user_id AND d.id=x.decision_id
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    WHERE l.id=r.opening_ledger_id AND l.user_id=r.user_id
+                      AND l.bot_id=r.bot_id AND o.bot_id=r.bot_id
+                      AND r.execution_environment='paper' AND o.market_id=d.market_id
+                      AND d.choice IN ('consider','depart')
+                      AND d.decided_at <= r.entry_at AND r.entry_at < r.exit_at
+                   ) AS finn_advice_outcome,
                    EXISTS (SELECT 1 FROM finn_trade_review_screenshots s
                            WHERE s.user_id=:user_id AND s.review_id=r.id) AS has_screenshot,
                    fills
@@ -216,6 +230,20 @@ class FinnClosedTradeReflectionService:
                       AND e.completed_at <= r.entry_at AND r.entry_at < r.exit_at
                     ORDER BY e.completed_at DESC, c.created_at DESC LIMIT 1
                    ) AS finn_proposal_outcome,
+                   (SELECT jsonb_build_object(
+                        'decision_id',d.id,'source_run_id',d.source_run_id,
+                        'choice',d.choice,'decided_at',d.decided_at,
+                        'trading_pair',d.trading_pair)
+                    FROM bot_ledger l
+                    JOIN finn_advice_trade_links x ON x.user_id=l.user_id AND x.order_id=l.order_id
+                    JOIN finn_advice_decisions d ON d.user_id=x.user_id AND d.id=x.decision_id
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    WHERE l.id=r.opening_ledger_id AND l.user_id=r.user_id
+                      AND l.bot_id=r.bot_id AND o.bot_id=r.bot_id
+                      AND r.execution_environment='paper' AND o.market_id=d.market_id
+                      AND d.choice IN ('consider','depart')
+                      AND d.decided_at <= r.entry_at AND r.entry_at < r.exit_at
+                   ) AS finn_advice_outcome,
                    EXISTS (SELECT 1 FROM finn_trade_review_screenshots s
                            WHERE s.user_id=:user_id AND s.review_id=r.id) AS has_screenshot,
                    fills
@@ -369,6 +397,19 @@ class FinnClosedTradeReflectionService:
             proposal_outcome = None
         if proposal_outcome:
             evidence_ids.append("finn:confirmed_proposal_outcome")
+        advice_outcome = row.get("finn_advice_outcome")
+        if not (isinstance(advice_outcome, dict)
+                and all(isinstance(advice_outcome.get(key), str) and advice_outcome[key]
+                        for key in ("decision_id", "source_run_id", "choice", "trading_pair"))
+                and advice_outcome["choice"] in {"consider", "depart"}
+                and isinstance(advice_outcome.get("decided_at"), (str, datetime))
+                and re.fullmatch(r"[A-Z0-9._-]{2,20}/[A-Z]{2,12}",
+                                 advice_outcome["trading_pair"])
+                and advice_outcome["trading_pair"].split("/", 1)[0] == str(row.get("symbol") or "").upper()
+                and str(row.get("execution_environment") or "").lower() == "paper"):
+            advice_outcome = None
+        if advice_outcome:
+            evidence_ids.append("finn:explicit_advice_decision_and_paper_order")
         return {
             "review_id": int(row["id"]), "review_url": REVIEW_PATH.format(review_id=int(row["id"])),
             "symbol": re.sub(r"[^A-Z0-9._-]", "", str(row["symbol"]).upper())[:24],
@@ -417,6 +458,14 @@ class FinnClosedTradeReflectionService:
                 "trading_pair": proposal_outcome["trading_pair"],
                 "source": "confirmed_configuration_proposal_and_closed_paper_trade_not_advice_effect",
             } if proposal_outcome else None),
+            "finn_advice_outcome": ({
+                "decision_id": advice_outcome["decision_id"],
+                "source_run_id": advice_outcome["source_run_id"],
+                "choice": advice_outcome["choice"],
+                "decided_at": str(advice_outcome["decided_at"]),
+                "trading_pair": advice_outcome["trading_pair"],
+                "source": "explicit_user_choice_exact_paper_order_closed_trade_not_advice_effect",
+            } if advice_outcome else None),
             "analysis_status": str(row["analysis_status"]),
             "chart_status": str(row["candles_status"]),
             "has_screenshot": bool(row.get("has_screenshot")),

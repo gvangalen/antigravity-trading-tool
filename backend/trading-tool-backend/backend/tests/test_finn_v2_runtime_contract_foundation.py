@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -111,6 +111,7 @@ def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation():
         client_context_json={},
     )
     service = FinnV2RunService.__new__(FinnV2RunService)
+    service.session = SimpleNamespace()
     service.runs = SimpleNamespace(
         get_by_id_for_user=AsyncMock(return_value=run), update_status=AsyncMock(),
     )
@@ -125,18 +126,23 @@ def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation():
     service.conversations = SimpleNamespace(set_responses_cursor=AsyncMock())
     service._trace_payload = lambda *_args, **_kwargs: {}
     service._commit_session_if_possible = AsyncMock()
-    asyncio.run(service.complete_responses_read(
-        run_id=run.id, user_id=7, response_id="verified-mixed",
-        answer=FinnResponsesVerifiedAnswer(
-            "completed", "Je totale Paper-kas is €100.", None, (),
-        ),
-        locale="nl",
-    ))
+    with patch("backend.services.finn_memory_candidate_service.FinnMemoryCandidateService.offer",
+               new=AsyncMock(return_value={"id": "offer-1", "version": 1,
+                                          "text": "Ik wil rustig vermogen opbouwen."})):
+        asyncio.run(service.complete_responses_read(
+            run_id=run.id, user_id=7, response_id="verified-mixed",
+            answer=FinnResponsesVerifiedAnswer(
+                "completed", "Je totale Paper-kas is €100.", None, (),
+            ),
+            locale="nl",
+        ))
     response = service.runs.update_status.await_args.kwargs["response_json"]
     assert response["content"] == "Je totale Paper-kas is €100."
     assert response["proposal_id"] is None
     assert response["confirmation_required"] is False
     assert response["memory_offer"] == "Ik wil rustig vermogen opbouwen."
+    assert response["memory_offer_id"] == "offer-1"
+    assert response["memory_offer_version"] == 1
     assert VerifiedResponse.parse_obj(response).memory_offer == response["memory_offer"]
     asyncio.run(service.complete_responses_read(
         run_id=run.id, user_id=7, response_id="unverified-mixed",

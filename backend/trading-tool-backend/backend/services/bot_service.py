@@ -2389,6 +2389,12 @@ class BotService:
                         or abs(float(existing["limit_price"]) - payload.price) > 1e-8
                         or existing["execution_environment"] != "paper"):
                     raise HTTPException(409, "Idempotency key hoort bij een andere order.")
+                if payload.advice_decision_id:
+                    from backend.services.finn_advice_learning_service import FinnAdviceLearningService
+                    await FinnAdviceLearningService(self.session).verify_replay_link(
+                        user_id=user_id, decision_id=payload.advice_decision_id,
+                        order_id=int(existing["id"]),
+                    )
                 return {
                     "ok": True, "duplicate": True, "order_id": existing["id"],
                     "symbol": existing["symbol"], "side": existing["side"],
@@ -2398,6 +2404,15 @@ class BotService:
                     "mode": "manual", "status": existing["status"],
                     "trace_id": trace_id,
                 }
+
+        if payload.advice_decision_id:
+            if bot.get("is_live") or bot.get("market_id") is None:
+                raise HTTPException(409, "Een advieskeuze kan alleen bij een exact Paper-handelspaar worden gebruikt")
+            from backend.services.finn_advice_learning_service import FinnAdviceLearningService
+            await FinnAdviceLearningService(self.session).require_order_link(
+                user_id=user_id, decision_id=payload.advice_decision_id,
+                market_id=int(bot["market_id"]), order_side=payload.side,
+            )
 
         paper_match = await self._paper_manual_buy_match(user_id, bot, payload)
         if not paper_match["allowed"]:
@@ -2611,6 +2626,11 @@ class BotService:
             user_id, payload.bot_id, order_id, payload.symbol, cash_delta, qty_delta,
             payload.price, valuation_version=2 if not bot.get("is_live") else 1,
         )
+        if payload.advice_decision_id:
+            await FinnAdviceLearningService(self.session).link_order(
+                user_id=user_id, decision_id=payload.advice_decision_id,
+                market_id=int(bot["market_id"]), order_id=int(order_id),
+            )
         
         await self.session.commit()
         if paper_match.get("status") == "partial_confirmed":
