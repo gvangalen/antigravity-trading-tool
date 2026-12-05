@@ -199,7 +199,9 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
                     "context": str((prefs or {}).get("trader_context") or ""),
                     "items": items, "runs": len(statuses), "proposals": len(operations),
                     "candidates": len(candidates),
-                    "failed_guards": [name for name, passed in guards.items() if not passed]}
+                    "failed_guards": [name for name, passed in guards.items() if not passed],
+                    "nonempty_side_tables": [table for table in SIDE_TABLES
+                                             if counts.get(table, 0)]}
     finally:
         if owned:
             conn.rollback()
@@ -487,7 +489,7 @@ def run(namespace: str, release_sha: str) -> dict:
 def _paper_read_diagnostic(conn, child: int) -> dict:
     """Allowlisted terminal projection for one exact failed fixture; no raw data."""
     with conn.cursor() as cur:
-        cur.execute("""SELECT r.status,r.response_json,c.state_json
+        cur.execute("""SELECT r.id,r.conversation_id,r.status,r.response_json,c.state_json
                        FROM finn_v2_runs r
                        LEFT JOIN finn_v2_runtime_contracts c
                          ON c.run_id=r.id AND c.user_id=r.user_id
@@ -499,7 +501,18 @@ def _paper_read_diagnostic(conn, child: int) -> dict:
         rows = cur.fetchall()
     if len(rows) != 1:
         return {"turn": "missing_or_multiple"}
-    status, response, state = rows[0]
+    run_id, conversation_id, status, response, state = rows[0]
+    with conn.cursor() as cur:
+        cur.execute("""SELECT COUNT(*) FROM finn_v2_runs
+                       WHERE user_id=%s AND conversation_id=%s AND id<>%s""",
+                    (child, conversation_id, run_id))
+        fresh_conversation = cur.fetchone()[0] == 0
+        cur.execute("""SELECT tool_name,status,success FROM finn_v2_tool_calls
+                       WHERE user_id=%s AND run_id=%s
+                         AND tool_name IN ('read_review_history','read_portfolio',
+                                           'read_profile','read_confirmed_lessons')""",
+                    (child, run_id))
+        tool_rows = cur.fetchall()
     response = response if isinstance(response, dict) else {}
     state = state if isinstance(state, dict) else {}
     exchange = state.get("responses_exchange") or state.get("responses_progress") or {}
@@ -517,6 +530,19 @@ def _paper_read_diagnostic(conn, child: int) -> dict:
         scopes[scope] = (value if isinstance(value, str)
                          and value in {"completed", "unavailable"} else "missing_or_other")
     verifier = response.get("verifier_status")
+    tool_call_scopes = {}
+    for scope in ("read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons"):
+        matches = [(tool_status, success) for name, tool_status, success in tool_rows
+                   if name == scope]
+        if len(matches) > 1:
+            category = "multiple"
+        elif len(matches) == 1 and matches[0] == ("completed", True):
+            category = "completed"
+        elif len(matches) == 1 and matches[0] == ("failed", False):
+            category = "failed"
+        else:
+            category = "missing_or_other"
+        tool_call_scopes[scope] = category
     return {"turn": status if isinstance(status, str)
             and status in {"completed", "unavailable", "clarification_required"}
             else "other", "verifier": verifier if isinstance(verifier, str)
@@ -524,7 +550,8 @@ def _paper_read_diagnostic(conn, child: int) -> dict:
             else "missing_or_other", "primary_tool_seen": len(calls) == 1,
             "proposal_present": bool(response.get("proposal_id")),
             "memory_offer_present": bool(response.get("memory_offer")),
-            "scope_statuses": scopes}
+            "scope_statuses": scopes, "tool_call_scopes": tool_call_scopes,
+            "fresh_conversation": fresh_conversation}
 
 
 def audit(namespace: str, release_sha: str) -> dict:
@@ -540,6 +567,7 @@ def audit(namespace: str, release_sha: str) -> dict:
             result = {"state": "QUARANTINED_INACTIVE" if state["exists"]
                       else "NO_RETAINED_FIXTURE", "safe_to_cleanup": state["safe"],
                       "failed_guards": state.get("failed_guards", []),
+                      "nonempty_side_tables": state.get("nonempty_side_tables", []),
                       "paper_read": diagnostic}
             return result
         finally:
