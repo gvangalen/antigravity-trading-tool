@@ -1,5 +1,6 @@
 """Safety gates for the isolated FINN memory QA journey."""
 
+import os
 import pytest
 from datetime import date
 from types import SimpleNamespace
@@ -474,6 +475,36 @@ def test_new_recovery_score_preview_fails_closed_without_deleting():
     rows[:] = [(501, "BTC", date(2026, 12, 5), None, None)]
     assert not probe._exact_score_cleanup_eligible(SimpleNamespace(cursor=Cursor),
                                                    {**state, "failed_guards": ["run_count"]})
+
+
+def test_paper_review_rollout_is_only_for_child_and_restores_prior_env(monkeypatch):
+    from backend.services.finn_trade_review_rollout import trade_review_enabled
+
+    monkeypatch.setenv("FINN_TRADE_REVIEW_ROLLOUT", "off")
+    monkeypatch.setenv("FINN_TRADE_REVIEW_USER_IDS", "77")
+    assert not trade_review_enabled(42)
+    with pytest.raises(ValueError, match="test exit"):
+        with probe._child_review_rollout(42):
+            assert trade_review_enabled(42)
+            assert not trade_review_enabled(43)
+            raise ValueError("test exit")
+    assert not trade_review_enabled(42)
+    assert not trade_review_enabled(77)
+    assert os.environ["FINN_TRADE_REVIEW_ROLLOUT"] == "off"
+    assert os.environ["FINN_TRADE_REVIEW_USER_IDS"] == "77"
+    with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+        with probe._child_review_rollout(0):
+            pass
+
+
+def test_paper_review_rollout_restores_absent_env(monkeypatch):
+    monkeypatch.delenv("FINN_TRADE_REVIEW_ROLLOUT", raising=False)
+    monkeypatch.delenv("FINN_TRADE_REVIEW_USER_IDS", raising=False)
+    with probe._child_review_rollout(42):
+        assert os.environ["FINN_TRADE_REVIEW_ROLLOUT"] == "allowlist"
+        assert os.environ["FINN_TRADE_REVIEW_USER_IDS"] == "42"
+    assert "FINN_TRADE_REVIEW_ROLLOUT" not in os.environ
+    assert "FINN_TRADE_REVIEW_USER_IDS" not in os.environ
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]
