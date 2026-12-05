@@ -411,10 +411,13 @@ class BotRepository:
         # 1. Insert into ledger (record everything)
         query_ledger = text("""
             INSERT INTO bot_ledger (
-                user_id, bot_id, order_id, symbol, entry_type,
+                user_id, bot_id, order_id, symbol, market_id, entry_type,
                 cash_delta_eur, qty_delta, price_eur, fill_sequence, valuation_version, ts
             )
-            VALUES (:user_id,:bot_id,:order_id,:symbol,'execute',:cash_delta,:qty_delta,:price_eur,0,:valuation_version,NOW())
+            VALUES (:user_id,:bot_id,:order_id,:symbol,
+                    (SELECT market_id FROM bot_orders
+                     WHERE id=:order_id AND user_id=:user_id AND bot_id=:bot_id),
+                    'execute',:cash_delta,:qty_delta,:price_eur,0,:valuation_version,NOW())
             ON CONFLICT (user_id, order_id, entry_type, fill_sequence) WHERE entry_type = 'execute' AND order_id IS NOT NULL DO NOTHING
             RETURNING id
         """)
