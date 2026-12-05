@@ -244,6 +244,36 @@ def test_asset_setup_improvement_keeps_exact_plan_read_as_first_tool():
     assert "read_saved_setup_inventory" not in calls[0].personal_context_reads
 
 
+def test_personal_plan_read_has_bounded_time_for_seven_source_bundle():
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    class FakeResponses:
+        def __init__(self):
+            self.responses = [
+                SimpleNamespace(id="plan", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_active_plan_and_strategy", arguments='{"asset":"BTC"}'),
+                ]),
+                SimpleNamespace(id="answer", status="completed", output_text="Ik heb je plan gelezen.", output=[]),
+            ]
+
+        async def create(self, **_kwargs):
+            return self.responses.pop(0)
+
+    async def slow_plan_read(_call):
+        await asyncio.sleep(14.1)
+        return {"status": "completed", "results": []}
+
+    result = asyncio.run(FinnResponsesLoop(
+        client=SimpleNamespace(responses=FakeResponses()), executor=slow_plan_read,
+        tool_timeout_seconds=14.0,
+    ).run(message="Hoe kan ik mijn BTC-setup verbeteren?", instructions="Use the plan read.",
+          personal_context_reads=("read_profile",), model_led_coach=True, read_only_turn=True,
+          required_read_tool_name="get_active_plan_and_strategy"))
+    assert result.answer_kind == "free_text"
+    assert result.tool_trace[0]["status"] == "completed"
+
+
 def test_supplemental_personal_sources_do_not_broaden_primary_portfolio():
     reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
     seen = []

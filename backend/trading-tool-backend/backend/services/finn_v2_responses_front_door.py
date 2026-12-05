@@ -309,6 +309,10 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
     A prior proposal or answer is useful for elliptical follow-ups, but it must
     not narrow the tools available for a new owner-scoped question.
     """
+    if _saved_smart_dca_coach_question(message):
+        # A scoreband or bot is one part of this saved setup assessment. Keep
+        # the exact Smart DCA plan read rather than a score-only/bot-only read.
+        return None
     if (facts.action_polarity == "read" and facts.explicit_plan_subject
             and {"setup", "strategy", "bot"}.issubset(set(facts.explicit_entities))
             and re.match(r"^\s*(?:toon|show|zeige)\b", message, re.I)
@@ -6355,7 +6359,8 @@ class FinnResponsesFrontDoor:
                         "setup_id": recent_smart_dca_target[0],
                         "asset": asset, "quote_currency": quote,
                     })
-                if (personal_context_reads and not read_context and call.operation_id is None
+                if (personal_context_reads and not selected_plan_review
+                        and not read_context and call.operation_id is None
                         and (0 < len(call.read_tools) <= 2
                              or call.name == "get_active_plan_and_strategy")
                         and not (call.name == "get_current_asset_scores"
