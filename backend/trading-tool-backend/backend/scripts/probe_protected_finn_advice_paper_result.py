@@ -24,6 +24,7 @@ MARKER = "finn_advice_paper_result_qa_v1"
 PAIR = "BTC/EUR"
 NOTE = "Ik controleer na een gesloten Paper-trade mijn plan opnieuw."
 EXACT_BUY_FAILURE_PREFIX = "qa-47519404561-1-8e148aee-"
+EXACT_BUY_FAILURE_NAMESPACE = EXACT_BUY_FAILURE_PREFIX + "d44e1da7"
 NAMESPACE = re.compile(r"qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}\Z")
 ALLOWED_ERRORS = frozenset({
     "advice_paper_not_authorized", "advice_paper_fixture_unsafe",
@@ -130,6 +131,31 @@ def _reviews_match_ledger_ids(reviews: list, ledger: list, side_by_order: dict) 
                and review[4] != review[5] for review in reviews)
 
 
+def _exact_null_ledger_market_lineage(namespace: str, bots: list, orders: list,
+                                      ledger: list, decisions: list, links: list) -> bool:
+    """Allow the one old QA buy's NULL ledger market only through exact linked rows.
+
+    All input rows are selected by the locked child user_id in _snapshot. The
+    normal production Paper insert does not fill bot_ledger.market_id, so the
+    market must instead be proved by the owner-bound order and advice link.
+    This exception is limited to the failed protected run and its single buy.
+    """
+    if (namespace != EXACT_BUY_FAILURE_NAMESPACE
+            or not NAMESPACE.fullmatch(namespace)
+            or len(bots) != 1 or len(orders) != 1 or len(ledger) != 2
+            or len(decisions) != 1 or len(links) != 1):
+        return False
+    bot, order, execution = bots[0], orders[0], ledger[1]
+    return (execution[1] is None
+            and execution[0] == bot[0]
+            and execution[2] == "execute"
+            and execution[5] == order[0]
+            and order[1:3] == (bot[0], bot[1])
+            and order[3:] == ("buy", "filled", "paper")
+            and decisions[0][1:3] == (bot[1], "consider")
+            and links[0] == (decisions[0][0], order[0], bot[1]))
+
+
 def _snapshot_audit_categories(*, counts: dict, bots: list, setups: list,
                                strategies: list, orders: list, ledger: list,
                                portfolio: list, decisions: list, links: list,
@@ -144,6 +170,8 @@ def _snapshot_audit_categories(*, counts: dict, bots: list, setups: list,
     order_ids = {row[0] for row in orders}
     buy_ids = {row[0] for row in orders if row[3] == "buy"}
     side_by_order = {row[0]: row[3] for row in orders}
+    exact_null_market = _exact_null_ledger_market_lineage(
+        namespace, bots, orders, ledger, decisions, links)
     checks = {
         "unexpected_rows": not any(counts.get(table, 0) for table in ZERO_TABLES + SIDE_TABLES),
         "row_cap": all(counts.get(table, 0) <= 8 for table in CHILD_TABLES),
@@ -167,7 +195,9 @@ def _snapshot_audit_categories(*, counts: dict, bots: list, setups: list,
                            and float(ledger[0][4] or 0) == 0
                            and ledger[0][5] is None),
         "execution_ledger": (
-            all(row[0:2] == (bot[0], bot[1]) and row[2] == "execute"
+            all(row[0] == bot[0]
+                and (row[1] == bot[1] or (row[1] is None and exact_null_market))
+                and row[2] == "execute"
                 and row[5] in order_ids
                 and 0 < abs(float(row[3] or 0)) <= 10
                 and 0 < abs(float(row[4] or 0)) <= 0.001
@@ -576,6 +606,8 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None,
             order_ids = {o[0] for o in orders}
             buy_ids = {o[0] for o in orders if o[3] == "buy"}
             side_by_order = {o[0]: o[3] for o in orders}
+            exact_null_market = _exact_null_ledger_market_lineage(
+                namespace, bots, orders, ledger, decisions, links)
             safe = (not any(counts.get(table, 0) for table in ZERO_TABLES + SIDE_TABLES)
                     and all(counts.get(table, 0) <= 8 for table in CHILD_TABLES)
                     and len(bots) == 1 and bots[0][2:5] == ("manual", False, False)
@@ -597,7 +629,9 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None,
                     and ledger[0][:3] == (bots[0][0], bots[0][1], "paper_initial_funding")
                     and float(ledger[0][3] or 0) == 10
                     and float(ledger[0][4] or 0) == 0 and ledger[0][5] is None
-                    and all(l[0:2] == (bots[0][0], bots[0][1])
+                    and all(l[0] == bots[0][0]
+                            and (l[1] == bots[0][1]
+                                 or (l[1] is None and exact_null_market))
                             and l[2] == "execute" and l[5] in order_ids
                             and 0 < abs(float(l[3] or 0)) <= 10
                             and 0 < abs(float(l[4] or 0)) <= 0.001
@@ -676,6 +710,11 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None,
                         "market_match": order[2] == bots[0][1],
                         "linked_execution_ledger_decision": linked == (1, 1, 1),
                         "choice_chronology": chronology,
+                        "execution_market_state": (
+                            "exact" if len(ledger) == 2 and ledger[1][1] == bots[0][1]
+                            else "legacy_null_exact_link" if exact_null_market
+                            else "null_unverified" if len(ledger) == 2
+                            and ledger[1][1] is None else "other"),
                     }
             return {"exists": True, "safe": safe, "child": child,
                     "bot": bots[0][0] if len(bots) == 1 else None,

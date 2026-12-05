@@ -136,6 +136,20 @@ tijdzonevrije historische ordertijd als UTC en faalt gesloten bij onbekende
 vormen; de exacte runtimeoorzaak is pas na een nieuw gereviewde read-only audit
 vast te stellen.
 
+De daaropvolgende strikt read-only [audit 47523843818](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47523843818)
+op publieke SHA `2d588ebeab920b6d9d445ac20260a56cb88d8414` gaf wel een
+getypeerde uitkomst: `QUARANTINED_INACTIVE`, één gevulde Paper-buy,
+`safe_to_cleanup=false` en uitsluitend de guardcategorie `execution_ledger`.
+Order, uitvoering, ledger en expliciete keuze waren via de eigenaar- en
+orderbinding aantoonbaar gekoppeld; de chronologie klopte. Rapport-SHA-256:
+`9c43f5fdbf20477361510e164391adad697d67a49da5566f8167d81291f4b6ce`.
+De productrepository schrijft bij een gewone handmatige Paper-order nog geen
+`market_id` in de uitvoeringsledger, terwijl de beschermde QA-cleanup die daar
+wel vereist. Een nieuwe, exact op de gefaalde QA-run begrensde herstelregel
+moet eerst onafhankelijk worden gereviewd en live alleen-lezen worden getoetst
+voordat die ene fixture kan worden opgeruimd. Tot die tijd blijft zij inactief
+gequarantaineerd. Er is geen tweede financiële proef gestart.
+
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
 Phase: `LIVE_QA_PARTIAL`. De feedklik uit PR #1520 staat op de publieke
