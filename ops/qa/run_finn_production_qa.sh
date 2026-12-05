@@ -185,10 +185,10 @@ fi
 if [[ "$qa_profile" == "finn_learning_memory_journey" && ( "$manifest_id" != "none" || -n "$manifest_bundle_path" || "$allow_fixture_actions" != "true" || "$allow_safe_fixture_execution" != "false" ) ]]; then
   usage
 fi
-if [[ "$qa_profile" == "finn_learning_memory_fixture_audit" && ( "$manifest_id" != "none" || -n "$manifest_bundle_path" || "$allow_fixture_actions" != "false" || "$allow_safe_fixture_execution" != "false" || ! "$run_label" =~ ^qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}$ ) ]]; then
+if [[ "$qa_profile" == "finn_learning_memory_fixture_audit" && ( "$manifest_id" != "none" || -n "$manifest_bundle_path" || "$allow_fixture_actions" != "false" || "$allow_safe_fixture_execution" != "false" || ! "$run_label" =~ ^(qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}|recover-47550419069-1-14e69857)$ ) ]]; then
   usage
 fi
-if [[ "$qa_profile" == "finn_learning_memory_fixture_cleanup" && ( "$manifest_id" != "none" || -n "$manifest_bundle_path" || "$allow_fixture_actions" != "true" || "$allow_safe_fixture_execution" != "false" || ! "$run_label" =~ ^qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}$ ) ]]; then
+if [[ "$qa_profile" == "finn_learning_memory_fixture_cleanup" && ( "$manifest_id" != "none" || -n "$manifest_bundle_path" || "$allow_fixture_actions" != "true" || "$allow_safe_fixture_execution" != "false" || ! "$run_label" =~ ^(qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}|recover-47550419069-1-14e69857)$ ) ]]; then
   usage
 fi
 if [[ "$qa_profile" == "finn_advice_paper_result_journey" && ( "$manifest_id" != "none" || -n "$manifest_bundle_path" || "$allow_fixture_actions" != "true" || "$allow_safe_fixture_execution" != "true" ) ]]; then

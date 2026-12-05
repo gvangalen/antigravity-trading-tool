@@ -21,6 +21,9 @@ from backend.scripts import probe_protected_score2_stale_paper as fixture
 MARKER = "finn_learning_memory_qa_v1"
 DIAGNOSTIC_ORIGIN = "d414c8733fdce7d69f94dc36e7987b9b8c473a8b"
 DIAGNOSTIC_NAMESPACE_PREFIX = "qa-47539302704-1-d414c873-"
+RECOVERY_LABEL = "recover-47550419069-1-14e69857"
+RECOVERY_ORIGIN = "14e698578efba581e10eb151454d57ec600be421"
+RECOVERY_NAMESPACE_PREFIX = "qa-47550419069-1-14e69857-"
 NOTE = "Ik houd graag een kasbuffer aan."
 QUESTION = NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
 NEGATIVE_OPINION = "Voor mij is BTC te duur."
@@ -92,6 +95,40 @@ def _fixture_origin_sha(namespace: str, current_sha: str, bound: int) -> str:
                 or origin[:8] != namespace.split("-")[3]):
             raise RuntimeError("learning_memory_fixture_unsafe")
         return origin
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+def _resolve_exact_recovery(label: str, current_sha: str, *, action: str) -> str | None:
+    """Resolve one old run on the protected host; never export its nonce."""
+    if label != RECOVERY_LABEL:
+        return label
+    bound = _bound(RECOVERY_NAMESPACE_PREFIX + "00000000", current_sha, action=action)
+    conn = fixture._connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT email,ai_preferences FROM users
+                           WHERE ai_preferences->>'qa_namespace' LIKE %s
+                              OR email LIKE %s""",
+                        (RECOVERY_NAMESPACE_PREFIX + "%",
+                         "learning-memory-" + RECOVERY_NAMESPACE_PREFIX + "%"))
+            rows = cur.fetchall()
+        if not rows:
+            if action == "audit":
+                return None
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        if len(rows) != 1:
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        email, prefs = rows[0]
+        namespace = (prefs or {}).get("qa_namespace")
+        if (not isinstance(namespace, str)
+                or not NAMESPACE.fullmatch(namespace)
+                or not namespace.startswith(RECOVERY_NAMESPACE_PREFIX)
+                or email != f"learning-memory-{namespace}@tradamind.example"
+                or _fixture_origin_sha(namespace, current_sha, bound) != RECOVERY_ORIGIN):
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        return namespace
     finally:
         conn.rollback()
         conn.close()
@@ -236,6 +273,28 @@ def _remove_exact_legacy_score(conn, state: dict) -> None:
             raise RuntimeError("learning_memory_fixture_unsafe")
 
 
+def _exact_score_cleanup_eligible(conn, state: dict) -> bool:
+    """Read-only preview; cleanup repeats every check under row locks."""
+    if (state.get("safe") is not False or state.get("runs") != 6
+            or state.get("context") != NOTE or state.get("items") != [(NOTE, "active")]
+            or state.get("proposals") != 1 or state.get("candidates") != 1
+            or state.get("failed_guards") != ["side_tables"]
+            or state.get("nonempty_side_tables") != ["daily_scores"]):
+        return False
+    with conn.cursor() as cur:
+        cur.execute("""SELECT d.id,d.symbol,d.report_date,d.market_id,m.asset_symbol
+                       FROM daily_scores d LEFT JOIN trading_markets m ON m.id=d.market_id
+                       WHERE d.user_id=%s""", (state["child"],))
+        rows = cur.fetchall()
+    if len(rows) != 1:
+        return False
+    score_id, symbol, report_date, market_id, market_asset = rows[0]
+    return (type(score_id) is int and score_id > 0
+            and str(symbol or "").upper() == "BTC"
+            and report_date == date(2026, 12, 5)
+            and (market_id is None or market_asset == "BTC"))
+
+
 def _cleanup(namespace: str, release_sha: str, bound: int,
              *, allow_exact_score: bool = False) -> bool:
     # The user FK cascades FINN runtime and memory rows. Any unexpected FK or
@@ -243,8 +302,11 @@ def _cleanup(namespace: str, release_sha: str, bound: int,
     conn = fixture._connection()
     try:
         state = _state(namespace, release_sha, bound, conn=conn)
-        if (allow_exact_score and namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
-                and release_sha == DIAGNOSTIC_ORIGIN and state.get("exists")):
+        if (allow_exact_score and state.get("exists") and (
+                (namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
+                 and release_sha == DIAGNOSTIC_ORIGIN)
+                or (namespace.startswith(RECOVERY_NAMESPACE_PREFIX)
+                    and release_sha == RECOVERY_ORIGIN))):
             _remove_exact_legacy_score(conn, state)
             state = _state(namespace, release_sha, bound, conn=conn)
         if not state["exists"] or not state["safe"]:
@@ -588,17 +650,27 @@ def _paper_read_diagnostic(conn, child: int) -> dict:
 
 
 def audit(namespace: str, release_sha: str) -> dict:
+    namespace = _resolve_exact_recovery(namespace, release_sha, action="audit")
+    if namespace is None:
+        return {"state": "NO_RETAINED_FIXTURE", "safe_to_cleanup": True}
     bound = _bound(namespace, release_sha, action="audit")
     fixture_sha = _fixture_origin_sha(namespace, release_sha, bound)
-    if (namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
-            and fixture_sha == DIAGNOSTIC_ORIGIN):
+    if ((namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
+         and fixture_sha == DIAGNOSTIC_ORIGIN)
+            or (namespace.startswith(RECOVERY_NAMESPACE_PREFIX)
+                and fixture_sha == RECOVERY_ORIGIN)):
         conn = fixture._connection()
         try:
             state = _state(namespace, fixture_sha, bound, conn=conn)
             diagnostic = (_paper_read_diagnostic(conn, state["child"])
                           if state["exists"] else {"turn": "no_fixture"})
+            score_safe = (namespace.startswith(RECOVERY_NAMESPACE_PREFIX)
+                          and state["exists"]
+                          and _exact_score_cleanup_eligible(conn, state))
             result = {"state": "QUARANTINED_INACTIVE" if state["exists"]
-                      else "NO_RETAINED_FIXTURE", "safe_to_cleanup": state["safe"],
+                      else "NO_RETAINED_FIXTURE",
+                      "safe_to_cleanup": bool(state["safe"] or score_safe),
+                      "exact_score_cleanup": bool(score_safe),
                       "failed_guards": state.get("failed_guards", []),
                       "nonempty_side_tables": state.get("nonempty_side_tables", []),
                       "paper_read": diagnostic}
@@ -612,10 +684,15 @@ def audit(namespace: str, release_sha: str) -> dict:
 
 
 def cleanup(namespace: str, release_sha: str) -> dict:
+    namespace = _resolve_exact_recovery(namespace, release_sha, action="cleanup")
+    if namespace is None:
+        raise RuntimeError("learning_memory_fixture_unsafe")
     bound = _bound(namespace, release_sha, action="cleanup")
     fixture_sha = _fixture_origin_sha(namespace, release_sha, bound)
-    if (namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
-            and fixture_sha == DIAGNOSTIC_ORIGIN):
+    if ((namespace.startswith(DIAGNOSTIC_NAMESPACE_PREFIX)
+         and fixture_sha == DIAGNOSTIC_ORIGIN)
+            or (namespace.startswith(RECOVERY_NAMESPACE_PREFIX)
+                and fixture_sha == RECOVERY_ORIGIN)):
         _cleanup(namespace, fixture_sha, bound, allow_exact_score=True)
     else:
         _cleanup(namespace, fixture_sha, bound)

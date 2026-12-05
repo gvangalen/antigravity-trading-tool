@@ -302,6 +302,103 @@ def test_diagnostic_scope_is_one_failed_run_only():
     assert probe.DIAGNOSTIC_ORIGIN.startswith("d414c873")
 
 
+def test_new_recovery_alias_resolves_one_exact_origin_without_export(monkeypatch):
+    namespace = probe.RECOVERY_NAMESPACE_PREFIX + "1234abcd"
+    monkeypatch.setenv("FINN_QA_USER_ID", "42")
+    monkeypatch.setenv("FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "0")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+    rows = [(f"learning-memory-{namespace}@tradamind.example",
+             {"qa_namespace": namespace})]
+    queries = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, sql, params):
+            queries.append((sql, params))
+        def fetchall(self):
+            return rows
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    monkeypatch.setattr(probe, "_fixture_origin_sha", lambda ns, sha, owner:
+                        probe.RECOVERY_ORIGIN if (ns, owner) == (namespace, 42) else None)
+    assert probe._resolve_exact_recovery(probe.RECOVERY_LABEL, "c" * 40,
+                                         action="audit") == namespace
+    assert queries[0][1] == (probe.RECOVERY_NAMESPACE_PREFIX + "%",
+                             "learning-memory-" + probe.RECOVERY_NAMESPACE_PREFIX + "%")
+    rows.append(rows[0])
+    with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+        probe._resolve_exact_recovery(probe.RECOVERY_LABEL, "c" * 40, action="audit")
+    rows.clear()
+    assert probe._resolve_exact_recovery(probe.RECOVERY_LABEL, "c" * 40,
+                                         action="audit") is None
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "1")
+    with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+        probe._resolve_exact_recovery(probe.RECOVERY_LABEL, "c" * 40,
+                                      action="cleanup")
+
+
+def test_new_recovery_alias_rejects_sibling_and_wrong_origin(monkeypatch):
+    namespace = probe.RECOVERY_NAMESPACE_PREFIX + "1234abcd"
+    monkeypatch.setenv("FINN_QA_USER_ID", "42")
+    monkeypatch.setenv("FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "0")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+    rows = [(f"learning-memory-{namespace}@tradamind.example",
+             {"qa_namespace": namespace})]
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, *_):
+            pass
+        def fetchall(self):
+            return rows
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    monkeypatch.setattr(probe, "_fixture_origin_sha", lambda *_: "f" * 40)
+    with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+        probe._resolve_exact_recovery(probe.RECOVERY_LABEL, "c" * 40, action="audit")
+    rows[:] = [(f"learning-memory-{namespace}@tradamind.example",
+                {"qa_namespace": "qa-47550419070-1-14e69857-1234abcd"})]
+    with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+        probe._resolve_exact_recovery(probe.RECOVERY_LABEL, "c" * 40, action="audit")
+
+
+def test_new_recovery_cleanup_rechecks_exact_origin_and_score_guard(monkeypatch):
+    namespace = probe.RECOVERY_NAMESPACE_PREFIX + "1234abcd"
+    observed = []
+    monkeypatch.setattr(probe, "_resolve_exact_recovery", lambda label, sha, action:
+                        namespace if label == probe.RECOVERY_LABEL else label)
+    monkeypatch.setattr(probe, "_bound", lambda ns, sha, action: 42)
+    monkeypatch.setattr(probe, "_fixture_origin_sha", lambda ns, sha, owner:
+                        probe.RECOVERY_ORIGIN)
+    monkeypatch.setattr(probe, "_cleanup", lambda ns, sha, owner, **kw:
+                        observed.append((ns, sha, owner, kw)))
+    assert probe.cleanup(probe.RECOVERY_LABEL, "c" * 40) == {
+        "state": "CLEANED", "cleanup_verified": True}
+    assert observed == [(namespace, probe.RECOVERY_ORIGIN, 42,
+                         {"allow_exact_score": True})]
+
+
 def test_exact_score_recovery_requires_single_expected_child_row():
     state = {"safe": False, "runs": 6, "context": probe.NOTE,
              "items": [(probe.NOTE, "active")], "proposals": 1,
@@ -348,6 +445,35 @@ def test_exact_score_recovery_requires_single_expected_child_row():
         assert not any(sql.startswith("DELETE") for sql, _ in statements)
 
 
+def test_new_recovery_score_preview_fails_closed_without_deleting():
+    state = {"safe": False, "runs": 6, "context": probe.NOTE,
+             "items": [(probe.NOTE, "active")], "proposals": 1,
+             "candidates": 1, "failed_guards": ["side_tables"],
+             "nonempty_side_tables": ["daily_scores"], "child": 99}
+    rows = [(501, "BTC", date(2026, 12, 5), None, None)]
+    statements = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, sql, params):
+            statements.append((sql, params))
+        def fetchall(self):
+            return rows
+
+    assert probe._exact_score_cleanup_eligible(SimpleNamespace(cursor=Cursor), state)
+    assert len(statements) == 1 and statements[0][1] == (99,)
+    assert not any("DELETE" in sql or "UPDATE" in sql for sql, _ in statements)
+    for bad_rows in ([], rows * 2, [(501, "ETH", date(2026, 12, 5), None, None)],
+                     [(501, "BTC", date(2026, 12, 4), None, None)],
+                     [(501, "BTC", date(2026, 12, 5), 3, "ETH")]):
+        rows[:] = bad_rows
+        assert not probe._exact_score_cleanup_eligible(SimpleNamespace(cursor=Cursor), state)
+    rows[:] = [(501, "BTC", date(2026, 12, 5), None, None)]
+    assert not probe._exact_score_cleanup_eligible(SimpleNamespace(cursor=Cursor),
+                                                   {**state, "failed_guards": ["run_count"]})
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]
