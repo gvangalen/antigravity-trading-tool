@@ -2621,6 +2621,7 @@ class FinnResponsesFrontDoor:
         self,
         *,
         message: str,
+        verified_memory_candidate_text: str | None = None,
         instructions: str,
         conversation_context: Mapping[str, object],
         verified_asset: str | None,
@@ -4445,6 +4446,32 @@ class FinnResponsesFrontDoor:
                     response_id_reusable=False,
                 ),
                 selected, previous_response, locale=locale,
+            )
+        if (verified_memory_candidate_text == message.strip()
+                and not pending_operation and not imperative_operation
+                and not explicit_create_request and not independent_read_tool
+                and not conversation_context.get("open_proposal_id")):
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=(),
+                    draft_intent="new", target_reference="verified_memory_candidate",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+                verified_memory_candidate_text=verified_memory_candidate_text,
+            )
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text="Ik heb jouw woorden als bewerkbare profielaanvulling voorbereid. Pas ze zo nodig aan; ik bewaar ze pas na jouw bevestiging.",
+                    response_id=f"verified-memory-candidate-{self.run_id}",
+                    tool_trace=({"name": "verified_memory_candidate",
+                                 "status": "completed",
+                                 "result": {"operation_id": contract.operation_id}},),
+                    response_id_reusable=False,
+                ), selected, previous_response, locale=locale,
             )
         chat_preference = chat_preference_candidate(message)
         if (chat_preference and not pending_operation and not imperative_operation

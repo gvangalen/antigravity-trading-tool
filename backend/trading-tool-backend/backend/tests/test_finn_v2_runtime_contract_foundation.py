@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from unittest.mock import AsyncMock, patch
 from datetime import datetime, timezone
@@ -28,6 +29,7 @@ from backend.domain.finn_v2_runtime_contract import (
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
 from backend.infrastructure.repositories.finn_v2_runtime_contract_repository import FinnV2RuntimeContractRepository
 from backend.services.finn_v2_run_service import FinnV2RunService, _verified_closed_review_evidence
+from backend.services.finn_memory_nomination_service import MemoryNomination
 
 
 @pytest.mark.parametrize("scope,operation", [
@@ -159,6 +161,53 @@ def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation(message, 
         verifier_ran=False, locale="nl",
     ))
     assert "memory_offer" not in service.runs.update_status.await_args.kwargs["response_json"]
+
+
+@pytest.mark.parametrize("source_matches,verified,expected_offer", [
+    (True, True, True), (False, True, False), (True, False, False),
+])
+def test_model_nominated_memory_requires_same_owner_run_message_and_verified_read(
+    source_matches, verified, expected_offer,
+):
+    message = "Ik voel me prettiger met een ruime kasbuffer. Wat vind je van mijn BTC-plan?"
+    preference = "Ik voel me prettiger met een ruime kasbuffer."
+    run = SimpleNamespace(
+        id="nomination-turn", conversation_id="conversation-1", trace_id="trace-1",
+        user_id=7, status="planned", message=message, client_context_json={},
+    )
+    service = FinnV2RunService.__new__(FinnV2RunService)
+    service.session = SimpleNamespace()
+    service.runs = SimpleNamespace(
+        get_by_id_for_user=AsyncMock(return_value=run), update_status=AsyncMock(),
+    )
+    service.runtime_contracts = SimpleNamespace(
+        get_for_run=AsyncMock(return_value=SimpleNamespace(state_json={
+            "responses_exchange": {"answer_kind": "free_text", "tool_trace": [], "turn_contract": {}},
+        })),
+        record_verified_setup_subject=AsyncMock(),
+        materialize_terminal=AsyncMock(return_value=SimpleNamespace(terminal_projection_json={})),
+    )
+    service.traces = SimpleNamespace(append_event=AsyncMock())
+    service.conversations = SimpleNamespace(set_responses_cursor=AsyncMock())
+    service._trace_payload = lambda *_args, **_kwargs: {}
+    service._commit_session_if_possible = AsyncMock()
+    source_hash = hashlib.sha256(message.encode("utf-8")).hexdigest()
+    nomination = MemoryNomination(
+        preference, source_hash if source_matches else "0" * 64,
+        0, len(preference), "portfolio_style",
+    )
+    with patch("backend.services.finn_memory_candidate_service.FinnMemoryCandidateService.offer",
+               new=AsyncMock(return_value={"id": "offer-1", "version": 1,
+                                         "text": preference})) as offer:
+        asyncio.run(service.complete_responses_read(
+            run_id=run.id, user_id=7, response_id="verified-nomination",
+            answer=FinnResponsesVerifiedAnswer("completed", "Je plan is opgeslagen.", None, ()),
+            locale="nl", nominated_memory=nomination, verifier_ran=verified,
+        ))
+    response = service.runs.update_status.await_args.kwargs["response_json"]
+    assert response["content"] == "Je plan is opgeslagen."
+    assert bool(response.get("memory_offer")) is expected_offer
+    assert offer.await_count == int(expected_offer)
 
 
 def test_read_only_bot_turn_keeps_the_owner_verified_setup_for_next_score_question():

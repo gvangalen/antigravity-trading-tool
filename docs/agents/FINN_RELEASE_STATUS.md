@@ -4,18 +4,74 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN chatvoorkeur als bevestigd geheugen (5 december 2026)
+
+Phase: `CANDIDATE_CI_PENDING`. Product
+[PR #1551](https://github.com/gvangalen/antigravity-trading-tool/pull/1551),
+kandidaatbranch `codex/finn-conversation-memory-learning-20261205`, is gebaseerd op de
+onafhankelijk afgetekende live release `188d64b0c2a72a3657c3ee4c58d58af8840d8702`.
+Deze nieuwe wijziging staat nog niet live. De aparte protected QA-uitbreiding
+staat in [PR #1550](https://github.com/gvangalen/antigravity-trading-tool/pull/1550)
+en is nog niet uitgevoerd. De vorige afgebakende geheugenreis
+is op die SHA geaccepteerd in [QA-run 47562421901](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47562421901).
+
+Een aanvullende Responses-aanroep mag bij één expliciete, volledige
+voorkeurzin in een gewone leesbeurt alleen de letterlijke zin nomineren.
+De server vergelijkt de nominatie opnieuw met het opgeslagen gebruikersbericht.
+De gebruiker krijgt daarna een afzonderlijk bewerkbaar profielvoorstel;
+opslaan vereist de bestaande bevestiging. De kandidaat is aan eigenaar,
+bronbeurt, gesprek en versie gebonden. Marktmeningen, actievragen en verborgen
+opdrachten worden afgewezen. De extra aanroep heeft een limiet van tien
+pogingen per eigenaar per dag, een tijdslimiet van drie seconden en staat in
+de deployconfiguratie standaard uit tot na onafhankelijke live acceptatie.
+De herkenning dekt bewust een beperkte reeks Nederlandse voorkeurzinnen;
+dit is geen opslag van willekeurige chatinhoud.
+
+Lokaal is met een echte provider en geïsoleerde PostgreSQL/Redis/FastAPI-worker
+de nieuwe kasbuffervoorkeur aangeboden, via een apart append-voorstel
+bevestigd en na idempotente herhaling in een nieuw gesprek teruggelezen.
+Dezelfde lokale route liet een botactie zonder onthoudaanbod. De polling- en
+SSE-envelop van de aanbodbeurt waren gelijk. Security en Architecture vonden
+na de herstelbatch geen codeblocker; onafhankelijke QA-codebeoordeling vond
+geen bevestigingsblocker. De volledige backendtest slaagde met **6.343 passed,
+9 skipped**; frontend typecheck, i18n, command-/voorstel-/setuptests, build
+en high-audit zijn groen (de audit meldt één matige productiedependency).
+De lokale actiecontractmatrix voltooide **18/18** contracten zonder order of
+Live-aanroep (artifact SHA-256
+`9e5f5ce55ab909ad3d49e820f072baccb950458d897c2a280abaaf479e24fe59`);
+de adaptertests **28/28**, Smart DCA-bevestiging/replay en kalender-DCA-
+bevestiging/replay in dezelfde gate slaagden. De echte-provider
+ontwikkelset slaagde **20/20** zonder fout (artifact SHA-256
+`993c336b2597fee1902fa7cd6d470c2083276208fa90a5da00d5ab6236c07c00`).
+De echte-provider regressie slaagde **109/109**, alle selector-, entity- en
+polarityscores 1,0, nul provider-/schema-/parse-/validatie-/timeoutfouten
+(artifact SHA-256
+`09573ce6afe24cd1d478cf89d4fc7b29d93fdacb837779ade9df9e11d3a160c1`).
+Onafhankelijke beschermde QA
+en zichtbare browseracceptatie zijn voor deze kandidaat nog niet uitgevoerd.
+De bestaande koppeling van expliciete FINN-advieskeuze aan een latere gesloten
+Paper-trade blijft een herleidbare gebeurtenisketen, geen bewijs dat het advies
+de trade of het resultaat veroorzaakte; automatisch nieuwe lessen uit PnL
+opslaan maakt geen deel uit van deze kandidaat.
+
 ## FINN persoonlijk geheugen: extra voorkeuren en coachvragen (5 december 2026)
 
-Phase: `LIVE_QA_PENDING_AFTER_PARITY`. Product
+Phase: `ACCEPTED_BOUNDED`. Onafhankelijke beschermde QA op finale publieke
+SHA `188d64b0c2a72a3657c3ee4c58d58af8840d8702` slaagde in
+[workflow 47562421901](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47562421901)
+(gesaniteerd artifact SHA-256
+`542c6c6fc42f6547e5c9f9c5debbce4720ee20769391a87842d86fd9e110566d`).
+Product
 [PR #1548](https://github.com/gvangalen/antigravity-trading-tool/pull/1548)
 is na 5/5 PR-CI gemerged als `3ca8792732b4691ff1468d1fae69dfc1fbb6617b`.
 De afzonderlijke protected QA-uitbreiding
 [PR #1547](https://github.com/gvangalen/antigravity-trading-tool/pull/1547)
 is na 5/5 PR-CI en onafhankelijke Security-herreview gemerged als
-`e0dbe3fcea5f59978495877b9a081e3367cfcaf9`. De laatste main-CI,
-Auto Deploy en publieke SHA-pariteit worden vóór de officiële QA-handoff
-geverifieerd. De definitieve runtime-identiteit komt uit de publieke
-backend/frontend en Git, niet uit deze statuscommit.
+`e0dbe3fcea5f59978495877b9a081e3367cfcaf9`. De laatste main-CI
+47561526845 en Auto Deploy 47562109999 slaagden; publieke backend en
+frontend rapporteerden dezelfde finale SHA met HTTP 200. De definitieve
+runtime-identiteit komt uit de publieke backend/frontend en Git, niet uit
+deze statuscommit.
 De vorige onafhankelijke protected `finn_learning_memory_journey` is op die
 basis **ACCEPTED voor zijn afgebakende scope**: voorkeurvoorstel, afzonderlijke
 bevestiging, teruglezen in een nieuwe chat, bewerken/intrekken en een voltooide

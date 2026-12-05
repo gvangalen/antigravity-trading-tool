@@ -7,6 +7,7 @@ import re
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 import asyncio
+import hashlib
 from dataclasses import replace
 from decimal import Decimal
 from time import monotonic
@@ -40,6 +41,9 @@ from backend.services.finn_v2_lifecycle_budget import (
     remaining_lifecycle_seconds,
     reset_lifecycle_deadline,
     set_lifecycle_deadline,
+)
+from backend.services.finn_memory_nomination_service import (
+    FinnMemoryNominationService, MemoryNomination, eligible_for_nomination, validate_nomination,
 )
 from backend.schemas.finn_v2_schema import AgentRunStatusEnvelope, PolicyDecision, VerifiedResponse
 from backend.schemas.finn_v2_orchestrator_schema import LifecyclePhaseOutcome
@@ -2844,6 +2848,7 @@ class FinnV2RunService:
         minimal_source_boundary: bool = False,
         verifier_ran: bool = True,
         reasoning_source: str = "responses_tool_loop",
+        nominated_memory: MemoryNomination | None = None,
     ) -> None:
         """Publish a verified free-chat read through the same polling/SSE model."""
         run = await self.runs.get_by_id_for_user(run_id=run_id, user_id=user_id)
@@ -2920,6 +2925,17 @@ class FinnV2RunService:
             from backend.domain.finn_trader_profile_action_contract import mixed_chat_preference_candidate
 
             memory_offer = mixed_chat_preference_candidate(run.message)
+            if (not memory_offer and nominated_memory is not None
+                    and run.status in {"planned", "reasoning", "verifying"}
+                    and hashlib.sha256(run.message.encode("utf-8")).hexdigest()
+                    == nominated_memory.source_message_hash):
+                verified_nomination = validate_nomination(
+                    run.message, start=nominated_memory.start,
+                    end=nominated_memory.end, text=nominated_memory.text,
+                    category=nominated_memory.category,
+                )
+                if verified_nomination == nominated_memory.text:
+                    memory_offer = verified_nomination
             if memory_offer:
                 from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
                 candidate = await FinnMemoryCandidateService(self.session).offer(
@@ -3094,6 +3110,21 @@ class FinnV2RunService:
             conversation_id = run.conversation_id
             message = message_override or run.message
             user = await session.get(User, user_id)
+            verified_memory_candidate_text = None
+            candidate_context = run.client_context_json or {}
+            if candidate_context.get("memory_candidate_id") is not None:
+                from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+                try:
+                    verified_memory_candidate_text = await FinnMemoryCandidateService(
+                        session,
+                    ).validate_acceptance(
+                        user_id=user_id, conversation_id=conversation_id,
+                        candidate_id=candidate_context["memory_candidate_id"],
+                        version=candidate_context.get("memory_candidate_version"),
+                        message=run.message,
+                    )
+                except ValueError as exc:
+                    raise RuntimeContractConflictError("memory_candidate_unavailable") from exc
             context = await orchestrator._load_continuation_context(
                 conversation_id=conversation_id, user_id=user_id, run_id=run_id,
                 message=message,
@@ -4104,6 +4135,7 @@ class FinnV2RunService:
             user_id=user_id, run_id=run_id, model_led_coach=True,
         ).run(
             message=message,
+            verified_memory_candidate_text=verified_memory_candidate_text,
             clarification_name=smart_dca_clarification_name,
             workspace_hints=dict(getattr(run, "workspace_hints_json", None) or {}),
             corrected_guided_operation_id=corrected_guided_operation_id,
@@ -6559,6 +6591,22 @@ class FinnV2RunService:
                         else:
                             answer = None
                     if answer is not None:
+                        nominated_memory = None
+                        if (
+                            answer.status == "completed"
+                            and prepared.response.answer_kind == "free_text"
+                            and not _simple_coach_experiment_enabled()
+                            and not (_raw_coach_experiment_enabled() and minimal_read_used)
+                        ):
+                            from backend.domain.finn_trader_profile_action_contract import (
+                                chat_preference_candidate, mixed_chat_preference_candidate,
+                            )
+                            if (not chat_preference_candidate(run_message)
+                                    and not mixed_chat_preference_candidate(run_message)
+                                    and eligible_for_nomination(run_message)):
+                                nominated_memory = await FinnMemoryNominationService(
+                                    openai_client.async_client,
+                                ).nominate(run_message, user_id=user_id)
                         async with async_session_factory() as session:
                             if (
                                 answer.status == "clarification_required"
@@ -6604,6 +6652,7 @@ class FinnV2RunService:
                                     "owner_scoped_account_projection"
                                     if prepared.response.account_source_projection else "responses_tool_loop"
                                 ),
+                                nominated_memory=nominated_memory,
                             )
                         return
 

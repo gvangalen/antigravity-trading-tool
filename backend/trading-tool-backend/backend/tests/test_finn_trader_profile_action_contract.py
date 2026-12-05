@@ -172,6 +172,31 @@ def test_ordinary_chat_preference_uses_existing_confirmable_profile_contract(mon
     assert "bevestiging" in result.response.text
 
 
+def test_verified_general_memory_candidate_uses_append_proposal(monkeypatch):
+    from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
+    from backend.services.finn_v2_responses_loop import FinnResponsesLoop
+
+    async def unexpected_model_call(*_args, **_kwargs):
+        raise AssertionError("A validated candidate must use the sealed proposal contract")
+
+    monkeypatch.setattr(FinnResponsesLoop, "run", unexpected_model_call)
+    note = "Ik voel me prettiger met een ruime kasbuffer."
+    result = asyncio.run(FinnResponsesFrontDoor(
+        client=object(), session=object(), user_id=7, run_id="general-memory",
+    ).run(
+        message=note, verified_memory_candidate_text=note, instructions="",
+        conversation_context={}, verified_asset=None,
+    ))
+    selected = result.proposal_analysis
+    assert selected is not None
+    assert selected.request_plan.operation_id == "save_trader_profile"
+    assert selected.request_plan.operation_state["collected_inputs"]["profile_fields"] == {
+        "trader_context": note,
+    }
+    assert selected.request_plan.operation_state["explicit_profile_note_addition"] is True
+    assert result.response.tool_trace[0]["name"] == "verified_memory_candidate"
+
+
 def test_confirmed_chat_preference_is_recalled_from_saved_profile():
     from backend.services.finn_v2_tool_adapters.profile_tool_adapter import ProfileToolAdapter
 
