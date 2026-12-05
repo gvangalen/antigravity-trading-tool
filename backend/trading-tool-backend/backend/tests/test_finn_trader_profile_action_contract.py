@@ -61,6 +61,35 @@ def test_ordinary_chat_preference_uses_existing_confirmable_profile_contract(mon
     assert "bevestiging" in result.response.text
 
 
+def test_confirmed_chat_preference_is_recalled_from_saved_profile():
+    from backend.services.finn_v2_tool_adapters.profile_tool_adapter import ProfileToolAdapter
+
+    user = SimpleNamespace(ai_preferences={"trader_context": "Ik test alleen met Paper."})
+
+    class Session:
+        async def execute(self, statement):
+            assert statement._for_update_arg is not None
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: user))
+
+        async def flush(self):
+            pass
+
+    note = chat_preference_candidate("Ik wil vooral BTC/USDT swingtraden.")
+    asyncio.run(UserRepository(Session()).update_ai_preferences(
+        390, {"trader_context": note}, commit=False, append_trader_context=True,
+    ))
+
+    class Users:
+        async def get_by_id(self, user_id):
+            assert user_id == 390
+            return user
+
+    adapter = ProfileToolAdapter(object())
+    adapter.users = Users()
+    readback = asyncio.run(adapter.execute(user_id=390))["data"]
+    assert readback.trader_context == "Ik test alleen met Paper.\nIk wil vooral BTC/USDT swingtraden."
+
+
 from backend.domain.finn_v2_operation_registry import FinnV2OperationRegistry
 from backend.services.finn_v2_action_adapter_registry import FinnV2ActionAdapterRegistry
 from backend.services.finn_v2_operation_state_service import FinnV2OperationStateService

@@ -322,6 +322,10 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
     if facts.action_polarity != "read" and "?" not in message:
         return None
     entities = set(facts.explicit_entities)
+    if ("bot" in entities and entities <= {"bot", "bot_status"}
+            and re.search(r"\b(?:status|actief|active|paused|gepauzeerd|paper|live)\b",
+                          message, re.I)):
+        return "get_saved_bots"
     if entities & {"setup", "strategy", "plan", "bot"}:
         return None
     if entities == {"profile"}:
@@ -333,6 +337,11 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
         return "get_my_profile_and_risk_style"
     if entities == {"portfolio"}:
         return "get_portfolio_and_exposure"
+    if entities == {"scores"} or (not entities
+            and re.search(r"\b(?:score\w*|benchmark\w*)\b", message, re.I)
+            and (re.search(r"\b(?:mijn|my|mein\w*)\b", message, re.I)
+                 or mentioned_catalog_symbols(message))):
+        return "get_current_asset_scores"
     if not mentioned_catalog_symbols(message):
         return None
     if re.search(r"\b(?:historisch\w*|geschiedenis|historical|history)\b", message, re.I):
@@ -6347,18 +6356,25 @@ class FinnResponsesFrontDoor:
                         "asset": asset, "quote_currency": quote,
                     })
                 if (personal_context_reads and not read_context and call.operation_id is None
-                        and 0 < len(call.read_tools) <= 2
+                        and (0 < len(call.read_tools) <= 2
+                             or call.name == "get_active_plan_and_strategy")
                         and not (call.name == "get_current_asset_scores"
                                  and mentioned_assets and len(score_scopes) > 1)):
                     # The exact read has now received its owner/pair bindings
                     # and all mandatory evidence scopes. Only at this point
                     # can optional personal context be safely appended.
                     primary_reads = call.read_tools
+                    supplemental = (
+                        tuple(tool for tool in personal_context_reads
+                              if tool in {"read_profile", "read_portfolio", "read_confirmed_lessons"})
+                        if call.name == "get_active_plan_and_strategy"
+                        else personal_context_reads
+                    )
                     call = replace(
                         call,
-                        read_tools=tuple(dict.fromkeys((*primary_reads, *personal_context_reads))),
+                        read_tools=tuple(dict.fromkeys((*primary_reads, *supplemental))),
                         primary_read_tools=primary_reads,
-                        personal_context_reads=personal_context_reads,
+                        personal_context_reads=supplemental,
                     )
                 if call.name == "get_current_asset_scores" and mentioned_assets and len(score_scopes) > 1:
                     score_reads = [await self.reads(replace(

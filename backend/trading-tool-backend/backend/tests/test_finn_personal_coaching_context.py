@@ -118,6 +118,87 @@ def test_specific_portfolio_read_keeps_its_tool_and_adds_selected_personal_sourc
     assert result.response.text == "Ik bekijk je plan en profiel."
 
 
+@pytest.mark.parametrize("message", [
+    "Wat is mijn BTC-score?",
+    "Wat is mijn benchmark voor BTC/USDT?",
+    "Wat is mijn BTC/USDT-benchmark?",
+])
+def test_personal_score_question_keeps_exact_score_read_before_memory(message):
+    class FakeResponses:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                SimpleNamespace(id="score", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_current_asset_scores", arguments='{"asset":"BTC"}'),
+                ]),
+                SimpleNamespace(id="answer", status="completed", output_text="Ik lees je BTC-score.", output=[]),
+            ]
+
+        async def create(self, **kwargs):
+            self.requests.append(kwargs)
+            return self.responses.pop(0)
+
+    fake = FakeResponses()
+    calls = []
+
+    async def captured(_self, call):
+        calls.append(call)
+        return {"status": "completed", "results": []}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=fake), session=object(), user_id=7,
+        run_id="personal-score", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+    with patch.object(FinnResponsesReadExecutor, "__call__", captured):
+        asyncio.run(front.run(message=message, instructions="Use the score read.",
+                              conversation_context={}, verified_asset=None))
+    assert fake.requests[0]["tool_choice"] == {
+        "type": "function", "name": "get_current_asset_scores",
+    }
+    assert calls[0].primary_read_tools == ("read_active_asset", "read_asset_scores")
+    assert "read_profile" in calls[0].read_tools
+
+
+def test_personal_bot_status_keeps_saved_bot_read_before_memory():
+    class FakeResponses:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                SimpleNamespace(id="bots", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_saved_bots", arguments="{}"),
+                ]),
+                SimpleNamespace(id="answer", status="completed", output_text="Ik lees je Paper-bot.", output=[]),
+            ]
+
+        async def create(self, **kwargs):
+            self.requests.append(kwargs)
+            return self.responses.pop(0)
+
+    fake = FakeResponses()
+    calls = []
+
+    async def captured(_self, call):
+        calls.append(call)
+        return {"status": "completed", "results": []}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=fake), session=object(), user_id=7,
+        run_id="personal-bot-status", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+    with patch.object(FinnResponsesReadExecutor, "__call__", captured):
+        asyncio.run(front.run(message="Wat is de status van mijn Paper-bot?",
+                              instructions="Use the saved bot read.",
+                              conversation_context={}, verified_asset=None))
+    assert fake.requests[0]["tool_choice"] == {"type": "function", "name": "get_saved_bots"}
+    assert calls[0].primary_read_tools == ("read_portfolio",)
+    assert "read_profile" in calls[0].read_tools
+
+
+
 def test_asset_setup_improvement_keeps_exact_plan_read_as_first_tool():
     class FakeResponses:
         def __init__(self):
@@ -141,17 +222,26 @@ def test_asset_setup_improvement_keeps_exact_plan_read_as_first_tool():
     )
     front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
 
-    async def read(_call):
+    calls = []
+
+    async def read(_self, call):
+        calls.append(call)
         return {"status": "partial", "results": []}
 
-    front.reads = read
-    asyncio.run(front.run(
-        message="Hoe kan ik mijn BTC-setup verbeteren?", instructions="Answer from saved facts.",
-        conversation_context={}, verified_asset=None,
-    ))
+    with patch.object(FinnResponsesReadExecutor, "__call__", read):
+        asyncio.run(front.run(
+            message="Hoe kan ik mijn BTC-setup verbeteren?", instructions="Answer from saved facts.",
+            conversation_context={}, verified_asset=None,
+        ))
     assert fake.requests[0]["tool_choice"] == {
         "type": "function", "name": "get_active_plan_and_strategy",
     }
+    assert calls[0].primary_read_tools == (
+        "read_active_setup", "read_linked_strategy", "read_asset_scores",
+        "read_market_snapshot", "read_linked_bot", "read_bot_status",
+    )
+    assert "read_profile" in calls[0].read_tools
+    assert "read_saved_setup_inventory" not in calls[0].personal_context_reads
 
 
 def test_supplemental_personal_sources_do_not_broaden_primary_portfolio():
