@@ -227,8 +227,16 @@ def test_paper_coach_read_requires_one_complete_typed_tool_result():
 
 
 def test_natural_preference_probe_has_no_financial_request():
-    from backend.domain.finn_trader_profile_action_contract import chat_preference_candidate
+    from backend.domain.finn_trader_profile_action_contract import (
+        chat_preference_candidate, mixed_chat_preference_candidate,
+    )
     assert chat_preference_candidate(probe.NOTE) == probe.NOTE
+    assert chat_preference_candidate(probe.CURRENT_NOTE) is None
+    assert mixed_chat_preference_candidate(probe.CURRENT_QUESTION) is None
+    assert probe.CURRENT_QUESTION.startswith(probe.CURRENT_NOTE + " ")
+    assert "BTC-plan?" in probe.CURRENT_QUESTION
+    assert probe.NEGATIVE_BOT_ACTION.startswith(probe.CURRENT_NOTE + " ")
+    assert "Herstart mijn bot." in probe.NEGATIVE_BOT_ACTION
     assert chat_preference_candidate(probe.NEGATIVE_OPINION) is None
     assert chat_preference_candidate(probe.NEGATIVE_INSTRUCTION) is None
     assert "Paper-trade" in probe.PAPER_COACH_QUESTION
@@ -242,6 +250,31 @@ def test_negative_preference_requires_completed_verified_read():
                     {"verifier_status": "failed"}, {"verifier_status": None},
                     {"memory_offer": probe.NOTE}, {"proposal_id": "unexpected"}):
         assert not probe._negative_read_passed({**turn, **changed})
+
+
+def test_negative_bot_action_requires_terminal_answer_without_offer_or_proposal():
+    turn = {"status": "completed", "verifier_status": "not_run",
+            "content": "Ik kan je bot niet herstarten.",
+            "memory_offer": None, "proposal_id": None}
+    assert probe._negative_action_passed(turn)
+    for changed in ({"status": "unavailable"}, {"status": "clarification_required"},
+                    {"verifier_status": "failed"}, {"content": ""},
+                    {"memory_offer": probe.CURRENT_NOTE}, {"proposal_id": "unexpected"}):
+        assert not probe._negative_action_passed({**turn, **changed})
+
+
+def test_nomination_rollout_is_process_local_and_restored(monkeypatch):
+    key = "FINN_MEMORY_NOMINATION_ROLLOUT"
+    monkeypatch.delenv(key, raising=False)
+    with probe._nomination_rollout():
+        assert os.environ[key] == "all"
+    assert key not in os.environ
+    monkeypatch.setenv(key, "off")
+    with pytest.raises(RuntimeError, match="test_abort"):
+        with probe._nomination_rollout():
+            assert os.environ[key] == "all"
+            raise RuntimeError("test_abort")
+    assert os.environ[key] == "off"
 
 
 def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
