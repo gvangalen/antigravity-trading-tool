@@ -103,11 +103,17 @@ def test_verified_read_losing_to_cancel_is_a_benign_terminal_race():
     service.runs.get_by_id_for_user.assert_awaited_once_with(run_id="run-contract-1", user_id=7)
 
 
-def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation():
+@pytest.mark.parametrize("message,preference", [
+    ("Ik wil rustig vermogen opbouwen. Hoe staat mijn portefeuille ervoor?",
+     "Ik wil rustig vermogen opbouwen."),
+    ("Ik ben voorzichtig met risico. Wat vind je van mijn BTC-plan?",
+     "Ik ben voorzichtig met risico."),
+])
+def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation(message, preference):
     run = SimpleNamespace(
         id="mixed-turn", conversation_id="conversation-1", trace_id="trace-1",
         user_id=7, status="planned",
-        message="Ik wil rustig vermogen opbouwen. Hoe staat mijn portefeuille ervoor?",
+        message=message,
         client_context_json={},
     )
     service = FinnV2RunService.__new__(FinnV2RunService)
@@ -128,7 +134,7 @@ def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation():
     service._commit_session_if_possible = AsyncMock()
     with patch("backend.services.finn_memory_candidate_service.FinnMemoryCandidateService.offer",
                new=AsyncMock(return_value={"id": "offer-1", "version": 1,
-                                          "text": "Ik wil rustig vermogen opbouwen."})):
+                                          "text": preference})) as offer:
         asyncio.run(service.complete_responses_read(
             run_id=run.id, user_id=7, response_id="verified-mixed",
             answer=FinnResponsesVerifiedAnswer(
@@ -136,11 +142,12 @@ def test_verified_mixed_chat_answer_keeps_a_separate_memory_invitation():
             ),
             locale="nl",
         ))
+    assert offer.await_args.kwargs["candidate_text"] == preference
     response = service.runs.update_status.await_args.kwargs["response_json"]
     assert response["content"] == "Je totale Paper-kas is €100."
     assert response["proposal_id"] is None
     assert response["confirmation_required"] is False
-    assert response["memory_offer"] == "Ik wil rustig vermogen opbouwen."
+    assert response["memory_offer"] == preference
     assert response["memory_offer_id"] == "offer-1"
     assert response["memory_offer_version"] == 1
     assert VerifiedResponse.parse_obj(response).memory_offer == response["memory_offer"]

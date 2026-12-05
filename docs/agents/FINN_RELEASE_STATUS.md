@@ -4,6 +4,61 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN persoonlijk geheugen: extra voorkeuren en coachvragen (5 december 2026)
+
+Phase: `BUILD_GATES_PASSED`. Branch `codex/finn-memory-generalization-20261205`
+op publieke basis `79aafc4d74575db3773bb9754dfb4842a30b8d6b`.
+De vorige onafhankelijke protected `finn_learning_memory_journey` is op die
+basis **ACCEPTED voor zijn afgebakende scope**: voorkeurvoorstel, afzonderlijke
+bevestiging, teruglezen in een nieuwe chat, bewerken/intrekken en een voltooide
+Paper-reviewread. Zie [QA-run 47554968363](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47554968363),
+gesaniteerd artifact SHA-256
+`88b18916711f7ce44cc2b8c6ab1c68f093c17f4d6eac45245cd18f3408d43368`.
+De fixture is opgeruimd; nul Live-calls. Zichtbare browserbediening en publieke
+HTTP polling/SSE waren in deze run niet gemeten.
+
+Deze nieuwe lokale batch vergroot alleen de begrensde herkenning van letterlijk
+uitgesproken voorkeuren over risico, kasbuffer, spreiding, charttijdvak,
+assetmix en kapitaalbehoud. Een voorkeur blijft een bewerkbaar voorstel via
+`save_trader_profile`; opslaan vereist afzonderlijke bevestiging. Bij één
+voorkeurzin gevolgd door één ondersteunde, enkelvoudige leesvraag komt het
+onthoudaanbod na het antwoord.
+Twee extra
+persoonlijke coachvraagvormen (`wat betekent`, `welke volgende stap`) gebruiken
+de bestaande eigenaargebonden aanvullende context; een vraag over de laatste
+Paper-trade behoudt de specifieke reviewread als primaire bron. De eerste
+vrije zinsparser is na een Security-bevinding geheel verwijderd; misbruikzinnen
+over verlies weglaten, botcontrole overslaan en BTC-paren gelijkstellen zijn
+negatieve regressies. Gemengde vragen gebruiken uitsluitend vijf volledig
+begrensde leesvraagvormen; ook de bestaande beschermde profielvraag is daarin
+opgenomen. Onafhankelijke Security- en QA-codebeoordeling van de herziene
+diff: geen blocker; Architecture: geen nieuwe opslag- of actiegrens.
+
+Gerichte suites: **282 passed**; finale volledige backendtest **6.306 passed,
+9 skipped**. Frontendbron is ongewijzigd; lokale
+typecheck, i18n-lint, i18n- en commandtests, build en high-audit slaagden
+(één bestaande matige Next.js-melding). De lokale volledige actiecontractmatrix
+heeft **18/18** contracten via echte API, worker, PostgreSQL, Redis en Responses
+doorlopen (artifact SHA-256
+`f9915fbf9c8f46b3ed456e718948b1d4619b8e1da2beace571049243549f0925`);
+adaptertests **28/28**, Smart DCA- en kalender-DCA-confirmatie/replay slaagden.
+Drie extra echte lokale workerbeurten eindigden completed met gelijke
+polling/SSE-projectie: losse risicovoorkeur → confirmbaar profielvoorstel;
+risicovoorkeur plus portefeuillevraag → antwoord en afzonderlijk onthoudaanbod;
+Paper-trade/doelvraag → voltooide primaire reviewread. De lokale synthetische
+gebruiker had geen gesloten trade. Echte-provider ontwikkeling **20/20** met
+alle selector-/entity-/polarityscores 1,0 en nul provider-, schema-, timeout-,
+parse- of validatiefouten (artifact SHA-256
+`7c4fc22f435d77fe4861646d026a230c3fd0d7e5c3b91185d25dbfdfaedbd142`).
+De eerste providerregressie had één timeout op 109 gevallen en telt niet als
+groene gate. De volledige herhaling slaagde **109/109**, alle selector-,
+entity- en polarityscores 1,0, nul provider-, schema-, timeout-, parse- of
+validatiefouten (artifact SHA-256
+`a3b5239029868c5a6e2ae142101ccb265175217f5a736d8ac6e2903d30a955fa`).
+Deze code is nog niet live; onafhankelijke protected QA moet de nieuwe
+voorkeur en de specifieke Paper-reviewroute toetsen. Zichtbare browserbediening
+en publieke HTTP-pariteit blijven afzonderlijke acceptatiegrenzen.
+
 ## FINN persoonlijk geheugen: Paper-reviewherstel (5 december 2026)
 
 Phase: `LIVE_QA_PENDING`. Productbranch

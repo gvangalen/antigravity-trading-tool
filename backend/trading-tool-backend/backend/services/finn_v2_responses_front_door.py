@@ -433,6 +433,8 @@ def _personal_context_preflight_request(
     coaching_question = bool(re.search(
         r"\b(?:past|passend|verbeter\w*|advies|advis\w*|aanrad\w*|"
         r"beoordeel\w*|coach\w*|recommend\w*|improv\w*|suitab\w*|"
+        r"wat\s+betekent|wat\s+(?:kan|zou)\s+ik\s+leren|"
+        r"welke\s+(?:volgende\s+)?stap|"
         r"wat\s+(?:vind|denk)\s+(?:je|jij)\s+van|"
         r"hoe\s+kijk\s+je|what\s+should\s+i|wat\s+(?:kan|zou|moet)\s+ik)\b",
         message, re.I,
