@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `BUILD_VALIDATED_PENDING_DEPLOY`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `READY_FOR_INDEPENDENT_QA_AFTER_FINAL_SHA_PARITY`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
@@ -36,11 +36,32 @@ had één afzonderlijke Smart-DCA-antwoordinconsistentie bij de EUR/USDT-vraag;
 de Smart-DCA-confirmatieroute slaagde bij gerichte herhaling, maar dit is geen
 bewijs dat die antwoordvariatie is opgelost.
 
-De PR is nog niet live. Merge, main-CI, Auto Deploy, publieke exacte-SHA-pariteit
-en onafhankelijke geauthenticeerde live QA van chatvoorkeur, geheugenbeheer,
-persoonlijke context en Paper-uitkomst zijn nog nodig. De RSI-release hieronder
-heeft alleen een gescopeerd positief live verdict; haar stale- en Smart-DCA-
-grenzen blijven apart open.
+De product-PR is gemerged als `a394fa42f344057e4b367629c96e4fb2c81008e6`;
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47510187245)
+had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47510787133)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarna HTTP 200 en exact deze product-SHA.
+Het afzonderlijke QA-only [PR #1525](https://github.com/gvangalen/antigravity-trading-tool/pull/1525)
+voegde een beschermde, niet-financiële geheugenlevenscyclus toe: aanbod,
+voorstel, bevestiging, replay, nieuw gesprek, edit, intrekking en exacte
+audit/cleanup. Onafhankelijke Security-herreview vond na een cross-SHA-
+recoveryfix geen blocker; 174 gerichte QA-/runnertests en
+[PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47510881619)
+waren groen. Deze PR is gemerged als
+`c77eacb0e44c84d51534f6f0094aca7760ce43ac`;
+[main-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47511473183)
+had vijf groene jobs en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47511980179)
+slaagde. GitHub main, publieke backend en frontend rapporteerden daarna HTTP
+200 en exact deze QA-only merge-SHA. Deze statuswijziging creëert opnieuw een
+documentgebonden SHA; Build verifieert de laatste main-CI, Auto Deploy en
+publieke SHA-pariteit vóór de onafhankelijke live QA.
+
+De beschermde geheugenproef is nog niet uitgevoerd. Zichtbare browserknoppen,
+brede persoonlijke contextselectie en de volledige advies→Paper-aankoop→
+gesloten trade→bevestigde les-keten worden niet door dat profiel bewezen en
+blijven afzonderlijke acceptatiescopes. De RSI-release hieronder heeft alleen
+een gescopeerd positief live verdict; haar stale- en Smart-DCA-grenzen blijven
+apart open.
 
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
