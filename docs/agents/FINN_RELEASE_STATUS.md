@@ -6,14 +6,21 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN chatvoorkeur als bevestigd geheugen (5 december 2026)
 
-Phase: `CANDIDATE_CI_PENDING`. Product
+Phase: `LIVE_QA_PENDING_AFTER_PARITY`. Product
 [PR #1551](https://github.com/gvangalen/antigravity-trading-tool/pull/1551),
-kandidaatbranch `codex/finn-conversation-memory-learning-20261205`, is gebaseerd op de
-onafhankelijk afgetekende live release `188d64b0c2a72a3657c3ee4c58d58af8840d8702`.
-Deze nieuwe wijziging staat nog niet live. De aparte protected QA-uitbreiding
-staat in [PR #1550](https://github.com/gvangalen/antigravity-trading-tool/pull/1550)
-en is nog niet uitgevoerd. De vorige afgebakende geheugenreis
-is op die SHA geaccepteerd in [QA-run 47562421901](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47562421901).
+kandidaatbranch `codex/finn-conversation-memory-learning-20261205`, is na
+5/5 PR-CI en onafhankelijke Security-/Architecture-/QA-codebeoordeling
+gemerged als `3743abfe426d651097a2d6a1a5da86b7b69d5a98`.
+De complete main-CI 47566886479 (5/5) en Auto Deploy 47567553804
+slaagden voor die productcommit. De aparte protected QA-uitbreiding
+[PR #1550](https://github.com/gvangalen/antigravity-trading-tool/pull/1550)
+is na 5/5 PR-CI en Security-herbeoordeling gemerged als
+`ba7cbc03c74d27d1ba9aa3f0b9fe9410261c4c51`.
+Na deze statusupdate worden de laatste main-CI, Auto Deploy en exacte publieke
+backend-/frontend-SHA-pariteit opnieuw gecontroleerd. De officiële protected
+QA-proef is nog niet uitgevoerd. De vorige afgebakende geheugenreis
+is op SHA `188d64b0c2a72a3657c3ee4c58d58af8840d8702` geaccepteerd in
+[QA-run 47562421901](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47562421901).
 
 Een aanvullende Responses-aanroep mag bij één expliciete, volledige
 voorkeurzin in een gewone leesbeurt alleen de letterlijke zin nomineren.
