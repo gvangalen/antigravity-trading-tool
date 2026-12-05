@@ -8,6 +8,7 @@ until the complete expected shape has been checked under a lock.
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from datetime import date
 import json
 import os
@@ -295,6 +296,33 @@ def _exact_score_cleanup_eligible(conn, state: dict) -> bool:
             and (market_id is None or market_asset == "BTC"))
 
 
+@contextmanager
+def _child_review_rollout(child: int):
+    """Enable review reads only for this child in the isolated QA subprocess."""
+    if type(child) is not int or child <= 0:
+        raise RuntimeError("learning_memory_fixture_unsafe")
+    keys = ("FINN_TRADE_REVIEW_ROLLOUT", "FINN_TRADE_REVIEW_USER_IDS")
+    prior = {key: os.environ.get(key) for key in keys}
+    try:
+        os.environ["FINN_TRADE_REVIEW_ROLLOUT"] = "allowlist"
+        os.environ["FINN_TRADE_REVIEW_USER_IDS"] = str(child)
+        yield
+    finally:
+        for key, value in prior.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def _paper_owner_ready(state: dict, child: int) -> bool:
+    return (state.get("exists") is True and state.get("safe") is True
+            and state.get("child") == child and state.get("runs") == 5
+            and state.get("context") == NOTE
+            and state.get("items") == [(NOTE, "active")]
+            and state.get("proposals") == 1 and state.get("candidates") == 1)
+
+
 def _cleanup(namespace: str, release_sha: str, bound: int,
              *, allow_exact_score: bool = False) -> bool:
     # The user FK cascades FINN runtime and memory rows. Any unexpected FK or
@@ -517,7 +545,11 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                 or "kasbuffer" not in later["content"].casefold()):
             raise RuntimeError("learning_memory_persist_failed")
         stage = "paper_read"
-        paper = await _turn(child, PAPER_COACH_QUESTION, verify_paper_read=True)
+        paper_owner = _state(namespace, release_sha, bound)
+        if not _paper_owner_ready(paper_owner, child):
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        with _child_review_rollout(child):
+            paper = await _turn(child, PAPER_COACH_QUESTION, verify_paper_read=True)
         if (paper["status"] != "completed" or not paper["paper_read_verified"]
                 or paper["proposal_id"] or paper["memory_offer"]):
             raise RuntimeError("learning_memory_paper_read_missing")
