@@ -4,9 +4,36 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## Huidige leerketen en volgende acceptatie (5 december 2026)
+
+De productcode voor een bevestigde chatvoorkeur, relevante persoonlijke
+contextselectie en een expliciet vastgelegde FINN-keuze gekoppeld aan een
+handmatige Paper-trade staat live. De onafhankelijke beschermde Paper-keten
+`finn_advice_paper_result_journey` is op publieke SHA
+`836ec24db6b58481636c748dd41049fee45e01d2` **ACCEPTED voor haar
+server-side scope**: advies vastgelegd, expliciete keuze, Paper-koop en -verkoop,
+gekoppelde gesloten review, bevestigde les, isolatie van BTC/USDT tegenover
+BTC/EUR, exacte fixture-cleanup en nul Live-aanroepen. Zie [QA-run
+47527787474](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47527787474)
+(gesaniteerd artifact SHA-256
+`7436af14af412602a79e3497224a070fd584b972619d5113bec4c16cac03dbe9`).
+De gewone browserflow blijft afzonderlijk **UNTESTED** omdat de bereikbare
+Codex-browser op een adminaccount stond en het bedoelde Paper-testaccount niet
+beschikbaar was.
+
+Build werkt in `codex/finn-advice-outcome-analysis-20261205` aan de laatste
+analyse-aansluiting: de AI-tradereview ontvangt een eigenaar-/paar-/ordergebonden
+adviesfragment en gebruikerskeuze als bewijs, koppelt die aan de latere
+Paper-uitkomst zonder causale claim, en vraagt pas na een bewerkbaar voorstel om
+lesbevestiging. Een bestaande analyse wordt gericht opnieuw opgevraagd als zij
+het later gekoppelde adviesbewijs nog niet citeert. Deze aanvulling is op dit
+moment een **lokale kandidaat, geen live geaccepteerd gedrag**. Zij veronderstelt
+geen automatisch afgeleide voorkeur uit iedere chat en bewijst niet dat FINN's
+advies de trade-uitkomst veroorzaakte.
+
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `LIVE_QA_NOT_ACCEPTED_PAPER_BUY_FIX_CANDIDATE`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_ACCEPTED_SERVER_LEARNING_ANALYSIS_CANDIDATE`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen

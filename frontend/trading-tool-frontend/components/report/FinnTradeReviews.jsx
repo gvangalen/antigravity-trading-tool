@@ -9,6 +9,7 @@ import BybitDerivativeReviews from './BybitDerivativeReviews';
 import PaperExitEvidence from '../bot/PaperExitEvidence';
 import { formatTradeReviewDate } from '@/lib/report/tradeReviewDate.mjs';
 import { visiblePlanFields } from '@/lib/report/tradeReviewPlanFields.mjs';
+import { analysisNeedsAdviceRefresh } from '@/lib/report/tradeReviewAdvice.mjs';
 
 const number = (value) => Number(value) || 0;
 
@@ -49,6 +50,7 @@ function evidenceLabels(ids, review, copy, locale, timeZone) {
     if (id === 'plan:snapshot') return copy.plan;
     if (id === 'entry_decision:source_plan') return copy.entryDecisionEvidence;
     if (id === 'paper_exit:decision') return copy.paperExitDecisionEvidence;
+    if (id === 'finn_advice:choice') return copy.finnAdviceChoiceEvidence;
     if (id === 'screenshot:user-upload') return copy.screenshotTitle;
     if (id === 'chart:binance-eur') return copy.chartTitle;
     if (id === 'closure:user-confirmed') return copy.userConfirmedClosure;
@@ -127,8 +129,9 @@ function ReviewDetail({ review, onClose, onSaved, copy, locale, timeZone }) {
   const [imageUrl, setImageUrl] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
-  const [analysis, setAnalysis] = useState(currentAnalysis(review.analysis_json));
-  const [analysisStatus, setAnalysisStatus] = useState(review.analysis_status === 'ready' && !currentAnalysis(review.analysis_json) ? 'pending' : review.analysis_status);
+  const [analysis, setAnalysis] = useState(analysisNeedsAdviceRefresh(review) ? null : currentAnalysis(review.analysis_json));
+  const [analysisStatus, setAnalysisStatus] = useState(review.analysis_status === 'ready' && (!currentAnalysis(review.analysis_json) || analysisNeedsAdviceRefresh(review)) ? 'pending' : review.analysis_status);
+  const automaticAnalysisAttempt = useRef(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
   const [messages, setMessages] = useState([]);
@@ -183,12 +186,16 @@ function ReviewDetail({ review, onClose, onSaved, copy, locale, timeZone }) {
   }, [review.id, chartState]);
 
   useEffect(() => {
-    setAnalysis(currentAnalysis(review.analysis_json));
-    setAnalysisStatus(review.analysis_status === 'ready' && !currentAnalysis(review.analysis_json) ? 'pending' : review.analysis_status);
-  }, [review.analysis_json, review.analysis_status]);
+    const refresh = analysisNeedsAdviceRefresh(review);
+    setAnalysis(refresh ? null : currentAnalysis(review.analysis_json));
+    setAnalysisStatus(review.analysis_status === 'ready' && (!currentAnalysis(review.analysis_json) || refresh) ? 'pending' : review.analysis_status);
+  }, [review.analysis_json, review.analysis_status, review.finn_advice_outcome]);
 
   useEffect(() => {
-    if (review.analysis_status !== 'ready' || currentAnalysis(review.analysis_json)) return undefined;
+    if (review.analysis_status !== 'ready' || (currentAnalysis(review.analysis_json) && !analysisNeedsAdviceRefresh(review))) return undefined;
+    const attemptKey = `${review.id}:${review.finn_advice_outcome?.decided_at || 'format'}`;
+    if (automaticAnalysisAttempt.current === attemptKey) return undefined;
+    automaticAnalysisAttempt.current = attemptKey;
     let active = true;
     analyzeFinnTradeReview(review.id).then((result) => {
       if (!active) return;
@@ -197,7 +204,7 @@ function ReviewDetail({ review, onClose, onSaved, copy, locale, timeZone }) {
       if (result.status === 'unavailable' || result.status === 'failed') setAiError('');
     }).catch(() => { if (active) setAiError(copy.aiError); });
     return () => { active = false; };
-  }, [review.id]);
+  }, [review.id, review.analysis_json, review.analysis_status, review.finn_advice_outcome]);
 
   useEffect(() => {
     setLessonText(review.lesson?.status === 'active' ? review.lesson.lesson_text : '');
@@ -215,7 +222,8 @@ function ReviewDetail({ review, onClose, onSaved, copy, locale, timeZone }) {
             setHasOlderMessages(rows.length === 100);
           }).catch(() => setAiError(copy.aiHistoryError));
         }
-        const freshAnalysis = currentAnalysis(fresh.analysis_json);
+        const refresh = analysisNeedsAdviceRefresh(fresh);
+        const freshAnalysis = refresh ? null : currentAnalysis(fresh.analysis_json);
         setAnalysis(freshAnalysis);
         setAnalysisStatus(fresh.analysis_status === 'ready' && !freshAnalysis ? 'pending' : fresh.analysis_status);
       }).catch(() => {});

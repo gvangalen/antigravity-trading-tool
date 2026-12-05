@@ -28,6 +28,39 @@ DEFAULT_REFLECTION_TIME_ZONE = "Europe/Amsterdam"
 TERMINAL_ORDER_STATUSES = {"filled", "partial", "cancelled", "rejected", "error", "failed"}
 
 
+_ADVICE_OUTCOME_SQL = """
+(SELECT jsonb_build_object(
+                        'choice',d.choice,'decided_at',d.decided_at,
+                        'advice_excerpt',d.advice_snapshot,
+                        'trading_pair',tm.asset_symbol || '/' || tm.quote_currency)
+                    FROM bot_ledger l
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    JOIN trading_markets tm ON tm.id=o.market_id
+                    JOIN finn_advice_trade_links x ON x.user_id=o.user_id
+                      AND x.order_id=o.id AND x.market_id=o.market_id
+                    JOIN finn_advice_decisions d ON d.id=x.decision_id
+                      AND d.user_id=x.user_id AND d.market_id=x.market_id
+                    WHERE l.id=finn_trade_reviews.opening_ledger_id
+                      AND l.user_id=:user_id AND l.bot_id=finn_trade_reviews.bot_id
+                      AND l.entry_type='execute' AND l.symbol=finn_trade_reviews.symbol
+                      AND (l.market_id IS NULL OR l.market_id=o.market_id)
+                      AND o.bot_id=finn_trade_reviews.bot_id
+                      AND o.symbol=finn_trade_reviews.symbol
+                      AND o.side='buy' AND o.status='filled'
+                      AND o.execution_environment='paper'
+                      AND finn_trade_reviews.execution_environment='paper'
+                      AND tm.asset_symbol=finn_trade_reviews.symbol
+                      AND d.trading_pair=tm.asset_symbol || '/' || tm.quote_currency
+                      AND d.choice IN ('consider','depart')
+                      -- Decisions retain their validated source after old chat runs expire.
+                      -- Legacy bot_orders.created_at is timestamp without time zone in UTC.
+                      AND d.decided_at <= (o.created_at AT TIME ZONE 'UTC')
+                      AND d.decided_at <= finn_trade_reviews.entry_at
+                      AND finn_trade_reviews.entry_at < finn_trade_reviews.exit_at
+                    LIMIT 1)
+"""
+
+
 def _decimal(value: Any) -> Decimal:
     try:
         number = Decimal(str(value))
@@ -641,7 +674,7 @@ class FinnTradeReviewService:
                 "generated_at": generated_at, "status": "complete"}
 
     async def get_review(self, user_id: int, review_id: int) -> dict:
-        result = await self.session.execute(text("""
+        review_query = """
             SELECT id, bot_id, symbol, execution_environment, execution_sources, opening_ledger_id,
                    closing_ledger_id, entry_at, exit_at, entry_qty, entry_value_eur,
                    exit_value_eur, entry_price_eur, exit_price_eur,
@@ -666,6 +699,7 @@ class FinnTradeReviewService:
                     JOIN bot_decisions d ON d.id=o.decision_id AND d.user_id=l.user_id
                     WHERE l.id=finn_trade_reviews.opening_ledger_id AND l.user_id=:user_id
                    ) AS entry_decision_evidence,
+                   {advice_outcome_sql} AS finn_advice_outcome,
                    (SELECT a.identity_basis FROM finn_exchange_review_attestations a
                     WHERE a.user_id=:user_id AND a.review_id=:id) AS attestation_identity_basis,
                    (SELECT a.same_account_confirmed FROM finn_exchange_review_attestations a
@@ -688,7 +722,8 @@ class FinnTradeReviewService:
                     FROM finn_trade_review_lessons l
                     WHERE l.user_id=:user_id AND l.review_id=:id) AS lesson
             FROM finn_trade_reviews WHERE id=:id AND user_id=:user_id
-        """), {"id": review_id, "user_id": user_id})
+        """.replace("{advice_outcome_sql}", _ADVICE_OUTCOME_SQL)
+        result = await self.session.execute(text(review_query), {"id": review_id, "user_id": user_id})
         row = result.fetchone()
         if row is None:
             raise HTTPException(404, "Trade-review niet gevonden")

@@ -7,7 +7,9 @@ from decimal import Decimal
 import pytest
 from fastapi import HTTPException
 
-from backend.services.finn_trade_analysis_service import evidence_context, validate_analysis
+from backend.services.finn_trade_analysis_service import (
+    _linked_advice_missing_from_analysis, evidence_context, validate_analysis,
+)
 from backend.services.finn_trade_analysis_service import FinnTradeAnalysisService
 from backend.services.finn_trade_review_service import FinnTradeReviewService
 from backend.services.finn_trade_chart_service import historical_eur_chart
@@ -36,6 +38,96 @@ def test_entry_decision_source_levels_have_separate_ai_citation():
     assert {"plan:snapshot", "entry_decision:source_plan"} <= allowed
     assert context["plan"]["data"] == {"stop_loss": {"price": 305.65}}
     assert context["entry_decision_source_plan"]["data"]["source_levels"]["stop_loss"] == 342
+
+
+def test_closed_paper_advice_choice_is_bounded_analysis_evidence():
+    review = {
+        "id": 12, "symbol": "BTC", "execution_environment": "paper",
+        "entry_at": datetime(2026, 12, 1, tzinfo=timezone.utc),
+        "exit_at": datetime(2026, 12, 2, tzinfo=timezone.utc),
+        "entry_value_eur": Decimal("5"), "exit_value_eur": Decimal("5.10"),
+        "pnl_eur_before_fees": Decimal("0.10"),
+        "fills": [{"ledger_id": 1, "side": "buy", "at": "2026-12-01T10:00:00+00:00",
+                   "qty": 0.00005, "cash_eur": -5, "price_eur": 100000}],
+        "finn_advice_outcome": {
+            "choice": "consider", "trading_pair": "BTC/EUR",
+            "decided_at": "2026-12-01T10:00:00+00:00",
+            "advice_excerpt": "Vergelijk je eigen instapvoorwaarden met het plan.",
+        },
+    }
+    context, allowed = evidence_context(review)
+    assert context["finn_advice_choice"] == {
+        "id": "finn_advice:choice",
+        "user_choice": "Ik neem het FINN-advies mee in mijn eigen afweging",
+        "trading_pair": "BTC/EUR", "decided_at": "2026-12-01T10:00:00+00:00",
+        "advice_excerpt_untrusted": "Vergelijk je eigen instapvoorwaarden met het plan.",
+        "authority": "bounded excerpt and explicit user choice linked to this closed Paper trade; no full-advice or causal claim",
+    }
+    assert "finn_advice:choice" in allowed
+    analysis = _analysis("Je registreerde een keuze vóór de Paper-trade.")
+    analysis["observations"][0]["evidence_ids"] = ["finn_advice:choice"]
+    assert validate_analysis(analysis, allowed, context)["observations"][0]["evidence_ids"] == ["finn_advice:choice"]
+    analysis["observations"][0]["evidence_ids"] = ["fill:1"]
+    with pytest.raises(ValueError, match="Linked FINN advice choice was not assessed"):
+        validate_analysis(analysis, allowed, context)
+
+    review["finn_advice_outcome"] = {**review["finn_advice_outcome"], "choice": "other"}
+    missing, missing_allowed = evidence_context(review)
+    assert missing["finn_advice_choice"] is None
+    assert "finn_advice:choice" not in missing_allowed
+    analysis["observations"][0]["evidence_ids"] = ["finn_advice:choice"]
+    with pytest.raises(ValueError):
+        validate_analysis(analysis, missing_allowed)
+
+
+def test_ready_review_with_new_advice_link_requests_selective_reanalysis():
+    now = datetime.now(timezone.utc)
+    review = {
+        "id": 4, "symbol": "BTC", "execution_environment": "paper",
+        "entry_at": now, "exit_at": now, "entry_value_eur": Decimal("5"),
+        "exit_value_eur": Decimal("5.10"), "pnl_eur_before_fees": Decimal("0.10"),
+        "fills": [], "candles_status": "unavailable", "has_screenshot": False,
+        "analysis_status": "ready", "analysis_updated_at": now,
+        "analysis_json": {"format_version": 5, "observations": [
+            {"evidence_ids": ["fill:1"]}]},
+        "analysis_reason": None, "input_revision": 0,
+        "finn_advice_outcome": {"choice": "consider", "trading_pair": "BTC/EUR",
+                                "decided_at": now.isoformat()},
+    }
+    assert _linked_advice_missing_from_analysis(review)
+
+    async def exercise():
+        class Session:
+            def __init__(self):
+                self.claim = None
+
+            async def execute(self, query, params=None):
+                if "pg_advisory_xact_lock" in str(query):
+                    return _Result()
+                assert "UPDATE finn_trade_reviews SET analysis_status='running'" in str(query)
+                self.claim = params
+                return _Result(None)
+
+            async def rollback(self):
+                pass
+
+        session = Session()
+        service = FinnTradeAnalysisService(session)
+        service.reviews.get_review = lambda *_: asyncio.sleep(0, result=review)
+        service._prior_confirmed_lessons = lambda *_: asyncio.sleep(0, result=[])
+        service._trader_profile_context = lambda *_: asyncio.sleep(0, result={})
+        await service.analyze(77, 4)
+        assert session.claim["linked_advice_missing"] is True
+        assert session.claim["cached_analysis_updated_at"] == now
+
+        review["analysis_json"]["observations"][0]["evidence_ids"] = ["finn_advice:choice"]
+        assert not _linked_advice_missing_from_analysis(review)
+        session.claim = None
+        result = await service.analyze(77, 4)
+        assert result["status"] == "ready"
+        assert session.claim is None
+
+    asyncio.run(exercise())
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:
