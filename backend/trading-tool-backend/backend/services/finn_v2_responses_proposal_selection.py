@@ -181,6 +181,7 @@ class FinnResponsesProposalSelection:
         read_context: Sequence[Mapping[str, Any]] = (),
         verified_parent_setup: Mapping[str, object] | None = None,
         verified_target_inputs: Mapping[str, object] | None = None,
+        verified_memory_candidate_text: str | None = None,
     ) -> RequestAnalysisResult:
         if call.operation_id is None:
             raise ValueError("proposal_operation_required")
@@ -218,6 +219,9 @@ class FinnResponsesProposalSelection:
             # Never persist a model paraphrase as a user preference. The
             # proposal contains the user's exact bounded statement.
             inputs["profile_fields"] = {"trader_context": chat_preference}
+        elif (call.target_reference == "verified_memory_candidate"
+              and verified_memory_candidate_text == message.strip()):
+            inputs["profile_fields"] = {"trader_context": verified_memory_candidate_text}
         elif onboarding_profile_answer:
             answer = str(message or "").strip()
             # Only the user's new words may enter this proposal. The model
@@ -624,7 +628,10 @@ class FinnResponsesProposalSelection:
         operation_state = state.dict()
         if is_onboarding_profile_intro or onboarding_profile_answer:
             operation_state["onboarding_profile_discovery"] = True
-        if explicit_profile_note or chat_preference:
+        if explicit_profile_note or chat_preference or (
+            call.target_reference == "verified_memory_candidate"
+            and verified_memory_candidate_text == message.strip()
+        ):
             operation_state["explicit_profile_note_addition"] = True
         if awaiting_instrument and not replacement_asset and "symbol" in state.missing_required_inputs:
             # Ask for the new ticker before any remaining setup fields. The

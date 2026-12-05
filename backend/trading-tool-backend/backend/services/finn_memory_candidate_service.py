@@ -20,13 +20,60 @@ class FinnMemoryCandidateService:
         if not value or len(value) > 240:
             return None
         digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        # Serialize offers for one owner and bind the invitation to the exact
+        # current run. A second model result on retry cannot create a second
+        # candidate for that run.
+        owner = (await self.session.execute(text("""
+            SELECT ai_preferences FROM users WHERE id=:user_id FOR UPDATE
+        """), {"user_id": user_id})).mappings().one_or_none()
+        if owner is None:
+            return None
+        source = (await self.session.execute(text("""
+            SELECT conversation_id,status FROM finn_v2_runs
+            WHERE id=:source_run_id AND user_id=:user_id
+        """), {"source_run_id": source_run_id, "user_id": user_id})).mappings().one_or_none()
+        if (source is None or source["conversation_id"] != conversation_id
+                or source["status"] not in {"planned", "reasoning", "verifying"}):
+            return None
+        from backend.services.trader_profile_service import normalize_trader_context
+        profile_text = normalize_trader_context((owner["ai_preferences"] or {}).get("trader_context"))
+        if any(line.strip().casefold() == value.casefold() for line in profile_text.splitlines()):
+            return None
+        existing_item = (await self.session.execute(text("""
+            SELECT 1 FROM finn_memory_items
+            WHERE user_id=:user_id AND status='active'
+              AND LOWER(saved_text)=LOWER(:candidate_text) LIMIT 1
+        """), {"user_id": user_id, "candidate_text": value})).scalar_one_or_none()
+        if existing_item is not None:
+            return None
+        existing = (await self.session.execute(text("""
+            SELECT id,candidate_text,version,status,expires_at
+            FROM finn_memory_candidates
+            WHERE user_id=:user_id AND source_run_id=:source_run_id
+            ORDER BY created_at ASC LIMIT 1
+        """), {"user_id": user_id,
+                "source_run_id": source_run_id})).mappings().one_or_none()
+        if existing is not None:
+            if (existing["candidate_text"] != value or existing["status"] != "offered"
+                    or existing["expires_at"] <= datetime.now(timezone.utc)):
+                return None
+            return {"id": existing["id"], "text": value, "version": existing["version"]}
+        recent_count = (await self.session.execute(text("""
+            SELECT COUNT(*) FROM finn_memory_candidates
+            WHERE user_id=:user_id AND created_at>=NOW()-INTERVAL '1 day'
+        """), {"user_id": user_id})).scalar_one()
+        if recent_count >= 10:
+            return None
+        candidate_id = "finn-memory-" + hashlib.sha256(
+            f"{user_id}:{source_run_id}".encode("utf-8")
+        ).hexdigest()[:32]
         result = await self.session.execute(text("""
             INSERT INTO finn_memory_candidates
               (id,user_id,source_run_id,conversation_id,candidate_text,text_hash)
             VALUES (:id,:user_id,:source_run_id,:conversation_id,:candidate_text,:text_hash)
-            ON CONFLICT (user_id,source_run_id,text_hash) DO NOTHING
+            ON CONFLICT DO NOTHING
             RETURNING id,candidate_text,version,status,expires_at
-        """), {"id": f"finn-memory-{uuid.uuid4().hex}", "user_id": user_id,
+        """), {"id": candidate_id, "user_id": user_id,
                 "source_run_id": source_run_id, "conversation_id": conversation_id,
                 "candidate_text": value, "text_hash": digest})
         row = result.mappings().one_or_none()
@@ -34,17 +81,18 @@ class FinnMemoryCandidateService:
             result = await self.session.execute(text("""
                 SELECT id,candidate_text,version,status,expires_at
                 FROM finn_memory_candidates
-                WHERE user_id=:user_id AND source_run_id=:source_run_id
+                WHERE id=:id AND user_id=:user_id AND source_run_id=:source_run_id
                   AND text_hash=:text_hash
-            """), {"user_id": user_id, "source_run_id": source_run_id,
-                    "text_hash": digest})
+            """), {"id": candidate_id, "user_id": user_id,
+                    "source_run_id": source_run_id, "text_hash": digest})
             row = result.mappings().one_or_none()
-        if row is None or row["status"] != "offered" or row["expires_at"] <= datetime.now(timezone.utc):
+        if (row is None or row["candidate_text"] != value or row["status"] != "offered"
+                or row["expires_at"] <= datetime.now(timezone.utc)):
             return None
         return {"id": row["id"], "text": row["candidate_text"], "version": row["version"]}
 
     async def validate_acceptance(self, *, user_id: int, conversation_id: str,
-                                  candidate_id: str, version: int, message: str) -> None:
+                                  candidate_id: str, version: int, message: str) -> str:
         result = await self.session.execute(text("""
             SELECT candidate_text,version,status,expires_at
             FROM finn_memory_candidates
@@ -56,6 +104,7 @@ class FinnMemoryCandidateService:
                 or row["expires_at"] <= datetime.now(timezone.utc)
                 or row["candidate_text"] != message.strip()):
             raise ValueError("memory_candidate_unavailable")
+        return row["candidate_text"]
 
     async def preflight_execution(self, *, user_id: int, proposal_run_id: str,
                                   saved_note: str, context_update_mode: str) -> None:
