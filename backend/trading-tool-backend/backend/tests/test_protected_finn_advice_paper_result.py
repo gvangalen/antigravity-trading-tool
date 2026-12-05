@@ -150,6 +150,35 @@ def test_exact_run_audit_categories_are_fixed_and_value_free():
     assert probe._snapshot_audit_categories(**state) == ["decision_link"]
 
 
+def test_null_execution_market_requires_exact_failed_run_order_and_advice_lineage():
+    namespace = probe.EXACT_BUY_FAILURE_PREFIX + "d44e1da7"
+    state = {
+        "bots": [(7, 31, "manual", False, False, 10, 0)],
+        "orders": [(101, 7, 31, "buy", "filled", "paper")],
+        "ledger": [(7, 31, "paper_initial_funding", 10, 0, None, 500),
+                   (7, None, "execute", -5, 0.00005, 101, 501)],
+        "decisions": [(900, 31, "consider", "run")],
+        "links": [(900, 101, 31)],
+    }
+    assert probe._exact_null_ledger_market_lineage(namespace, **state)
+    assert not probe._exact_null_ledger_market_lineage(NAMESPACE, **state)
+    assert not probe._exact_null_ledger_market_lineage(
+        probe.EXACT_BUY_FAILURE_PREFIX + "aaaaaaaa", **state)
+    changes = (
+        {"orders": [(101, 7, 32, "buy", "filled", "paper")]},
+        {"orders": [(101, 8, 31, "buy", "filled", "paper")]},
+        {"orders": [(101, 7, 31, "sell", "filled", "paper")]},
+        {"ledger": [state["ledger"][0], (7, None, "execute", -5, 0.00005, 102, 501)]},
+        {"decisions": [(900, 32, "consider", "run")]},
+        {"links": [(900, 102, 31)]},
+        {"links": [(901, 101, 31)]},
+        {"links": []},
+    )
+    for changed in changes:
+        assert not probe._exact_null_ledger_market_lineage(namespace,
+                                                            **{**state, **changed})
+
+
 def test_exact_run_diagnosis_is_only_projected_for_bound_failed_run(monkeypatch):
     monkeypatch.setattr(probe, "_bound", lambda *_args, **_kwargs: 42)
     monkeypatch.setattr(probe, "_origin", lambda *_args: SHA)
@@ -168,8 +197,15 @@ def test_exact_run_diagnosis_is_only_projected_for_bound_failed_run(monkeypatch)
     assert "failed_checks" not in other and "buy_observation" not in other
 
 
-def test_exact_audit_snapshot_handles_naive_order_timestamp(monkeypatch):
-    namespace = probe.EXACT_BUY_FAILURE_PREFIX + "d44e1da7"
+@pytest.mark.parametrize("namespace,execution_market,portfolio_cash,expected_safe,expected_failed,market_state", [
+    (probe.EXACT_BUY_FAILURE_NAMESPACE, 31, 9, False, ["portfolio_scope"], "exact"),
+    (probe.EXACT_BUY_FAILURE_NAMESPACE, None, 5, True, [], "legacy_null_exact_link"),
+    (probe.EXACT_BUY_FAILURE_PREFIX + "aaaaaaaa", None, 5, False,
+     ["execution_ledger"], "null_unverified"),
+])
+def test_exact_audit_snapshot_handles_naive_order_timestamp(
+        monkeypatch, namespace, execution_market, portfolio_cash, expected_safe,
+        expected_failed, market_state):
     origin = "8e148aee" + "a" * 32
     now = datetime.now(timezone.utc)
     completed = now - timedelta(minutes=3)
@@ -213,9 +249,9 @@ def test_exact_audit_snapshot_handles_naive_order_timestamp(monkeypatch):
                 return [(101, 7, 31, "buy", "filled", "paper")]
             if "FROM bot_ledger WHERE" in query:
                 return [(7, 31, "paper_initial_funding", 10, 0, None, 500),
-                        (7, 31, "execute", -5, 0.00005, 101, 501)]
+                        (7, execution_market, "execute", -5, 0.00005, 101, 501)]
             if "FROM bot_portfolios" in query:
-                return [(7, "BTC", 9, 0.00005)]
+                return [(7, "BTC", portfolio_cash, 0.00005)]
             if "FROM finn_advice_decisions WHERE" in query:
                 return [(900, 31, "consider", "run")]
             if "FROM finn_advice_trade_links" in query:
@@ -238,9 +274,10 @@ def test_exact_audit_snapshot_handles_naive_order_timestamp(monkeypatch):
 
     monkeypatch.setattr(probe.fixture, "_connection", Conn)
     state = probe._snapshot(namespace, origin, 42, diagnose=True)
-    assert state["exists"] is True and state["safe"] is False
-    assert state["audit_categories"] == ["portfolio_scope"]
+    assert state["exists"] is True and state["safe"] is expected_safe
+    assert state["audit_categories"] == expected_failed
     assert state["buy_observation"]["choice_chronology"] is True
+    assert state["buy_observation"]["execution_market_state"] == market_state
 
 
 def test_cross_sha_recovery_reads_locked_origin(monkeypatch):
