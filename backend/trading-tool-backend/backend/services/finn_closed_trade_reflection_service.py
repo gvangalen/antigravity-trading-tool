@@ -85,6 +85,49 @@ class FinnClosedTradeReflectionService:
                                     AND c.confirmed=TRUE)
                     ORDER BY e.completed_at DESC, e.id DESC LIMIT 1
                    ) AS finn_bot_origin,
+                   (SELECT jsonb_build_object(
+                        'proposal_id',p.id,'run_id',p.run_id,
+                        'executed_at',e.completed_at,
+                        'trading_pair',tm.asset_symbol || '/' || tm.quote_currency)
+                    FROM bot_ledger l
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    JOIN trading_markets tm ON tm.id=o.market_id
+                    JOIN finn_v2_executions e ON e.user_id=r.user_id
+                       AND e.operation_type='create_bot' AND e.status='succeeded'
+                       AND e.result_json->>'id'=r.bot_id::text
+                       AND e.result_json->>'is_live'='false'
+                       AND e.result_json->'bot'->>'market_id'=o.market_id::text
+                       AND e.result_json->'bot'->>'trading_pair'=tm.asset_symbol || '/' || tm.quote_currency
+                    JOIN finn_v2_proposals p ON p.id=e.proposal_id AND p.user_id=r.user_id
+                       AND p.run_id=e.run_id AND p.operation_type='create_bot'
+                    JOIN finn_v2_confirmations c ON c.proposal_id=p.id AND c.user_id=r.user_id
+                       AND c.confirmed=TRUE
+                    JOIN finn_v2_runs fr ON fr.id=p.run_id AND fr.user_id=r.user_id
+                       AND fr.status='completed' AND fr.interaction_mode='CREATE_PROPOSAL'
+                       AND fr.response_json->>'proposal_id'=p.id
+                       AND fr.response_json->>'confirmation_required'='true'
+                    WHERE l.id=r.opening_ledger_id AND l.user_id=r.user_id
+                      AND l.bot_id=r.bot_id AND o.bot_id=r.bot_id
+                      AND r.execution_environment='paper' AND tm.asset_symbol=r.symbol
+                      AND fr.completed_at <= e.completed_at AND p.created_at <= c.created_at
+                      AND c.created_at <= e.completed_at
+                      AND e.completed_at <= r.entry_at AND r.entry_at < r.exit_at
+                    ORDER BY e.completed_at DESC, c.created_at DESC LIMIT 1
+                   ) AS finn_proposal_outcome,
+                   (SELECT jsonb_build_object(
+                        'decision_id',d.id,'source_run_id',d.source_run_id,
+                        'choice',d.choice,'decided_at',d.decided_at,
+                        'trading_pair',d.trading_pair)
+                    FROM bot_ledger l
+                    JOIN finn_advice_trade_links x ON x.user_id=l.user_id AND x.order_id=l.order_id
+                    JOIN finn_advice_decisions d ON d.user_id=x.user_id AND d.id=x.decision_id
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    WHERE l.id=r.opening_ledger_id AND l.user_id=r.user_id
+                      AND l.bot_id=r.bot_id AND o.bot_id=r.bot_id
+                      AND r.execution_environment='paper' AND o.market_id=d.market_id
+                      AND d.choice IN ('consider','depart')
+                      AND d.decided_at <= r.entry_at AND r.entry_at < r.exit_at
+                   ) AS finn_advice_outcome,
                    EXISTS (SELECT 1 FROM finn_trade_review_screenshots s
                            WHERE s.user_id=:user_id AND s.review_id=r.id) AS has_screenshot,
                    fills
@@ -158,6 +201,49 @@ class FinnClosedTradeReflectionService:
                                     AND c.confirmed=TRUE)
                     ORDER BY e.completed_at DESC, e.id DESC LIMIT 1
                    ) AS finn_bot_origin,
+                   (SELECT jsonb_build_object(
+                        'proposal_id',p.id,'run_id',p.run_id,
+                        'executed_at',e.completed_at,
+                        'trading_pair',tm.asset_symbol || '/' || tm.quote_currency)
+                    FROM bot_ledger l
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    JOIN trading_markets tm ON tm.id=o.market_id
+                    JOIN finn_v2_executions e ON e.user_id=r.user_id
+                       AND e.operation_type='create_bot' AND e.status='succeeded'
+                       AND e.result_json->>'id'=r.bot_id::text
+                       AND e.result_json->>'is_live'='false'
+                       AND e.result_json->'bot'->>'market_id'=o.market_id::text
+                       AND e.result_json->'bot'->>'trading_pair'=tm.asset_symbol || '/' || tm.quote_currency
+                    JOIN finn_v2_proposals p ON p.id=e.proposal_id AND p.user_id=r.user_id
+                       AND p.run_id=e.run_id AND p.operation_type='create_bot'
+                    JOIN finn_v2_confirmations c ON c.proposal_id=p.id AND c.user_id=r.user_id
+                       AND c.confirmed=TRUE
+                    JOIN finn_v2_runs fr ON fr.id=p.run_id AND fr.user_id=r.user_id
+                       AND fr.status='completed' AND fr.interaction_mode='CREATE_PROPOSAL'
+                       AND fr.response_json->>'proposal_id'=p.id
+                       AND fr.response_json->>'confirmation_required'='true'
+                    WHERE l.id=r.opening_ledger_id AND l.user_id=r.user_id
+                      AND l.bot_id=r.bot_id AND o.bot_id=r.bot_id
+                      AND r.execution_environment='paper' AND tm.asset_symbol=r.symbol
+                      AND fr.completed_at <= e.completed_at AND p.created_at <= c.created_at
+                      AND c.created_at <= e.completed_at
+                      AND e.completed_at <= r.entry_at AND r.entry_at < r.exit_at
+                    ORDER BY e.completed_at DESC, c.created_at DESC LIMIT 1
+                   ) AS finn_proposal_outcome,
+                   (SELECT jsonb_build_object(
+                        'decision_id',d.id,'source_run_id',d.source_run_id,
+                        'choice',d.choice,'decided_at',d.decided_at,
+                        'trading_pair',d.trading_pair)
+                    FROM bot_ledger l
+                    JOIN finn_advice_trade_links x ON x.user_id=l.user_id AND x.order_id=l.order_id
+                    JOIN finn_advice_decisions d ON d.user_id=x.user_id AND d.id=x.decision_id
+                    JOIN bot_orders o ON o.id=l.order_id AND o.user_id=l.user_id
+                    WHERE l.id=r.opening_ledger_id AND l.user_id=r.user_id
+                      AND l.bot_id=r.bot_id AND o.bot_id=r.bot_id
+                      AND r.execution_environment='paper' AND o.market_id=d.market_id
+                      AND d.choice IN ('consider','depart')
+                      AND d.decided_at <= r.entry_at AND r.entry_at < r.exit_at
+                   ) AS finn_advice_outcome,
                    EXISTS (SELECT 1 FROM finn_trade_review_screenshots s
                            WHERE s.user_id=:user_id AND s.review_id=r.id) AS has_screenshot,
                    fills
@@ -295,6 +381,35 @@ class FinnClosedTradeReflectionService:
             finn_origin = None
         if finn_origin:
             evidence_ids.append("finn:confirmed_bot_configuration")
+        # A confirmation row's created_at is token issuance, not the user's
+        # decision time. Expose only the confirmed flag proven by the query;
+        # do not invent advice causality or a confirmation timestamp.
+        proposal_outcome = row.get("finn_proposal_outcome")
+        if not (isinstance(proposal_outcome, dict)
+                and all(isinstance(proposal_outcome.get(key), str) and proposal_outcome[key]
+                        for key in ("proposal_id", "run_id", "trading_pair"))
+                and all(isinstance(proposal_outcome.get(key), (str, datetime))
+                        for key in ("executed_at",))
+                and re.fullmatch(r"[A-Z0-9._-]{2,20}/[A-Z]{2,12}",
+                                 proposal_outcome["trading_pair"])
+                and proposal_outcome["trading_pair"].split("/", 1)[0] == str(row.get("symbol") or "").upper()
+                and str(row.get("execution_environment") or "").lower() == "paper"):
+            proposal_outcome = None
+        if proposal_outcome:
+            evidence_ids.append("finn:confirmed_proposal_outcome")
+        advice_outcome = row.get("finn_advice_outcome")
+        if not (isinstance(advice_outcome, dict)
+                and all(isinstance(advice_outcome.get(key), str) and advice_outcome[key]
+                        for key in ("decision_id", "source_run_id", "choice", "trading_pair"))
+                and advice_outcome["choice"] in {"consider", "depart"}
+                and isinstance(advice_outcome.get("decided_at"), (str, datetime))
+                and re.fullmatch(r"[A-Z0-9._-]{2,20}/[A-Z]{2,12}",
+                                 advice_outcome["trading_pair"])
+                and advice_outcome["trading_pair"].split("/", 1)[0] == str(row.get("symbol") or "").upper()
+                and str(row.get("execution_environment") or "").lower() == "paper"):
+            advice_outcome = None
+        if advice_outcome:
+            evidence_ids.append("finn:explicit_advice_decision_and_paper_order")
         return {
             "review_id": int(row["id"]), "review_url": REVIEW_PATH.format(review_id=int(row["id"])),
             "symbol": re.sub(r"[^A-Z0-9._-]", "", str(row["symbol"]).upper())[:24],
@@ -336,6 +451,21 @@ class FinnClosedTradeReflectionService:
                 "configured_at": str(finn_origin["completed_at"]),
                 "source": "confirmed_bot_configuration_not_trade_advice",
             } if finn_origin else None),
+            "finn_proposal_outcome": ({
+                "proposal_id": proposal_outcome["proposal_id"],
+                "run_id": proposal_outcome["run_id"],
+                "executed_at": str(proposal_outcome["executed_at"]),
+                "trading_pair": proposal_outcome["trading_pair"],
+                "source": "confirmed_configuration_proposal_and_closed_paper_trade_not_advice_effect",
+            } if proposal_outcome else None),
+            "finn_advice_outcome": ({
+                "decision_id": advice_outcome["decision_id"],
+                "source_run_id": advice_outcome["source_run_id"],
+                "choice": advice_outcome["choice"],
+                "decided_at": str(advice_outcome["decided_at"]),
+                "trading_pair": advice_outcome["trading_pair"],
+                "source": "explicit_user_choice_exact_paper_order_closed_trade_not_advice_effect",
+            } if advice_outcome else None),
             "analysis_status": str(row["analysis_status"]),
             "chart_status": str(row["candles_status"]),
             "has_screenshot": bool(row.get("has_screenshot")),

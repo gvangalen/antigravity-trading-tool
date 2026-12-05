@@ -136,6 +136,58 @@ def test_finn_bot_configuration_is_a_provenance_link_not_advice_success():
     assert "finn:confirmed_bot_configuration" not in projected["evidence_ids"]
 
 
+def test_confirmed_configuration_proposal_links_only_exact_paper_pair_and_opening_order():
+    at = datetime(2026, 10, 14, tzinfo=timezone.utc)
+    outcome = {
+        "proposal_id": "proposal-1", "run_id": "run-1",
+        "executed_at": at, "trading_pair": "BTC/USDT",
+    }
+    row = {**ROW, "finn_proposal_outcome": outcome}
+    service = FinnClosedTradeReflectionService(Session({7: {81: row}}))
+    safe = asyncio.run(service.review(7, 81))["review"]
+    assert safe["finn_proposal_outcome"]["source"] == (
+        "confirmed_configuration_proposal_and_closed_paper_trade_not_advice_effect")
+    assert "confirmed_at" not in safe["finn_proposal_outcome"]
+    assert "finn:confirmed_proposal_outcome" in safe["evidence_ids"]
+    query = next(sql for sql, _ in service.session.queries if "AS finn_proposal_outcome" in sql)
+    for boundary in (
+        "l.id=r.opening_ledger_id", "o.user_id=l.user_id", "tm.id=o.market_id",
+        "e.user_id=r.user_id", "p.user_id=r.user_id", "c.user_id=r.user_id",
+        "fr.user_id=r.user_id", "fr.response_json->>'proposal_id'=p.id",
+        "fr.response_json->>'confirmation_required'='true'",
+        "fr.status='completed'", "fr.interaction_mode='CREATE_PROPOSAL'",
+        "fr.completed_at <= e.completed_at",
+        "l.bot_id=r.bot_id", "o.bot_id=r.bot_id",
+        "c.confirmed=TRUE", "e.status='succeeded'",
+        "e.result_json->'bot'->>'market_id'=o.market_id::text",
+        "e.result_json->'bot'->>'trading_pair'=tm.asset_symbol || '/' || tm.quote_currency",
+        "r.execution_environment='paper'", "e.completed_at <= r.entry_at",
+        "r.entry_at < r.exit_at",
+    ):
+        assert boundary in query
+    class Decisions:
+        async def get_bot_history(self, *_):
+            return []
+
+    adapter = object.__new__(ReviewToolAdapter)
+    adapter.repository = EmptyLatestDecisions()
+    adapter.bot_service = Decisions()
+    adapter.sources = FinnV2InformationSourceRegistry()
+    adapter.closed_trades = FinnClosedTradeReflectionService(Session({7: {81: row}}))
+    evidence = asyncio.run(adapter.execute(user_id=7, review_id=81))["data"]
+    assert evidence.closed_trades[0].finn_proposal_outcome.trading_pair == "BTC/USDT"
+    assert "geen bewijs dat een coachadvies de trade veroorzaakte" in evidence.items[0]
+    for changed in (
+        {"trading_pair": "ETH/USDT"}, {"proposal_id": ""},
+    ):
+        projected = FinnClosedTradeReflectionService._safe_row(
+            {**row, "finn_proposal_outcome": {**outcome, **changed}})
+        assert projected["finn_proposal_outcome"] is None
+    projected = FinnClosedTradeReflectionService._safe_row({
+        **row, "execution_environment": "live"})
+    assert projected["finn_proposal_outcome"] is None
+
+
 def test_legacy_plan_without_order_time_provenance_is_not_plan_evidence():
     legacy = {**ROW, "plan_snapshot": {"entry": "historical"},
               "plan_provenance": None, "has_plan": True}

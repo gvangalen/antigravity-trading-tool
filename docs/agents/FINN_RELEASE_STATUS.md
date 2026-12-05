@@ -4,9 +4,47 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
+
+Phase: `BUILD_VALIDATED_PENDING_DEPLOY`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
+voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
+wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
+of intrekken. Geselecteerde persoonlijke coachvragen krijgen eigenaargebonden
+profiel-, portefeuille-, setup- en bevestigde tradelescontext. Een expliciete
+keuze bij een geverifieerd FINN-antwoord over één exact handelspaar kan door de
+gebruiker aan een latere handmatige Paper-aankoop worden gekoppeld. De review
+van een volledig gesloten trade toont die aantoonbare relatie met de uitkomst;
+een les vereist vervolgens nog steeds gebruikersbevestiging. Dit bewijst geen
+oorzakelijk effect van FINN-advies en is geen automatische extractie van alle
+voorkeuren of gegarandeerde contextselectie bij iedere denkbare coachvraag.
+
+Op productcodehead `4b11a2550c7d2e10be5804b2dc5f756ce3503110` waren de
+volledige lokale backendtest **6.170 passed, 8 skipped** en de gerichte tests
+na de laatste kleine aanpassingen groen. De frontend had 127 groene
+commandtests, i18n-controle, typecheck en productiebuild. De migratie is
+tweemaal op geïsoleerde PostgreSQL toegepast; profielwijziging, geheugenitem-
+edit en rollback zijn gecontroleerd. De gewijzigde `save_trader_profile`-actie
+slaagde in de geïsoleerde lokale workerketen 1/1 (artifact-SHA-256
+`9f3ea7320a3123db80c9f6516294ae79c423685fa54b6f72301c4e538f520cd9`).
+Onafhankelijke QA-, Security- en Architecture-codeherreviews vonden geen
+blocker. [PR-CI](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47506959041)
+had vijf groene jobs. De [handmatige echte-providerproef](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47507241223)
+had 20/20 development- en 109/109 regression-operationmatches, 88 geverifieerde
+providerantwoorden en schone parse/validatie. De algemene lokale matrixwrapper
+had één afzonderlijke Smart-DCA-antwoordinconsistentie bij de EUR/USDT-vraag;
+de Smart-DCA-confirmatieroute slaagde bij gerichte herhaling, maar dit is geen
+bewijs dat die antwoordvariatie is opgelost.
+
+De PR is nog niet live. Merge, main-CI, Auto Deploy, publieke exacte-SHA-pariteit
+en onafhankelijke geauthenticeerde live QA van chatvoorkeur, geheugenbeheer,
+persoonlijke context en Paper-uitkomst zijn nog nodig. De RSI-release hieronder
+heeft alleen een gescopeerd positief live verdict; haar stale- en Smart-DCA-
+grenzen blijven apart open.
+
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
-Phase: `LIVE_BUILD_VERIFIED_QA_PENDING`. De feedklik uit PR #1520 staat op de publieke
+Phase: `LIVE_QA_PARTIAL`. De feedklik uit PR #1520 staat op de publieke
 release `dd4f751c9845a68e1176e92b55974012fdccb6df` en is door
 onafhankelijke browser-QA geaccepteerd: een ongelezen rapportkaart opent het
 bewerkbare FINN-gesprek, een tweede kaart opent het rapport, en beide blijven
@@ -42,7 +80,18 @@ slaagde. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarna HTTP 200 en exact deze merge-SHA.
 Deze status-only wijziging maakt nog één nieuwe SHA; Build verifieert de
 laatste main-CI, Auto Deploy en publieke SHA-pariteit vóór de onafhankelijke
-live QA. Het live RSI-verdict ontbreekt nog.
+live QA. Onafhankelijke read-only QA op de publieke SHA
+`e940b7471e0f4a3c3b7308ad075b9ec13216e2c4` bevestigde de verse
+exacte-paarweergave: backend en frontend HTTP 200 met exact die SHA;
+BTC/USDT-RSI 12,14 en BTC/EUR-RSI 13,94, elk met bronmoment 5 december 2026
+11:20 CET en label Actueel. Een aparte Binance-berekening met 400 dagkaarsen
+en de laatste getimestampte trade gaf 12,12 respectievelijk 13,92; het
+verschil van 0,02 past bij de later bewegende koers. De paren en benchmarks
+bleven gescheiden. Er was geen accountwrite of order. Dit verdict geldt
+**alleen voor de verse read-only RSI-weergave**. De >15-minuten-stale-indicatie,
+uitsluiting van verlopen RSI uit de benchmark, Smart-DCA-bijdrage en FINN-
+leesroute zijn niet live geaccepteerd en blijven open voor een afzonderlijke
+veilige QA-proef.
 
 ## Feedactie en gecontroleerde crypto-RSI (4 december 2026)
 

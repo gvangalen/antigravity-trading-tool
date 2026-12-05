@@ -143,6 +143,20 @@ REQUIRED_FINN_V2_COLUMNS = (
     RequiredColumn("strategies", "canonical_name", "varchar", True),
     RequiredColumn("strategies", "symbol", "varchar", True),
     RequiredColumn("strategies", "timeframe", "varchar", True),
+    RequiredColumn("finn_memory_candidates", "id", "text", False),
+    RequiredColumn("finn_memory_candidates", "user_id", "int4", False),
+    RequiredColumn("finn_memory_candidates", "source_run_id", "text", False),
+    RequiredColumn("finn_memory_candidates", "status", "text", False),
+    RequiredColumn("finn_memory_items", "id", "text", False),
+    RequiredColumn("finn_memory_items", "user_id", "int4", False),
+    RequiredColumn("finn_memory_items", "saved_text", "text", False),
+    RequiredColumn("finn_memory_items", "status", "text", False),
+    RequiredColumn("finn_advice_decisions", "id", "text", False),
+    RequiredColumn("finn_advice_decisions", "user_id", "int4", False),
+    RequiredColumn("finn_advice_decisions", "market_id", "int8", False),
+    RequiredColumn("finn_advice_trade_links", "user_id", "int4", False),
+    RequiredColumn("finn_advice_trade_links", "decision_id", "text", False),
+    RequiredColumn("finn_advice_trade_links", "order_id", "int4", False),
 )
 
 REQUIRED_FINN_V2_CONSTRAINTS = (
@@ -151,12 +165,20 @@ REQUIRED_FINN_V2_CONSTRAINTS = (
     RequiredConstraint("finn_v2_runtime_contracts", "FOREIGN KEY", "run_id"),
     RequiredConstraint("finn_v2_runtime_contracts", "FOREIGN KEY", "conversation_id"),
     RequiredConstraint("finn_v2_runtime_contracts", "FOREIGN KEY", "user_id"),
+    RequiredConstraint("finn_memory_candidates", "PRIMARY KEY", "id"),
+    RequiredConstraint("finn_memory_items", "PRIMARY KEY", "id"),
+    RequiredConstraint("finn_advice_decisions", "PRIMARY KEY", "id"),
+    RequiredConstraint("finn_advice_trade_links", "FOREIGN KEY", "decision_id"),
+    RequiredConstraint("finn_advice_trade_links", "FOREIGN KEY", "order_id"),
 )
 
 REQUIRED_FINN_V2_INDEXES = (
     RequiredIndex("finn_v2_runtime_contracts", "idx_finn_v2_runtime_contract_conversation"),
     RequiredIndex("finn_v2_runtime_contracts", "idx_finn_v2_runtime_contract_trace"),
     RequiredIndex("finn_v2_runtime_contracts", "idx_finn_v2_runtime_contract_user"),
+    RequiredIndex("finn_memory_candidates", "ix_finn_memory_candidates_owner_status"),
+    RequiredIndex("finn_memory_items", "ix_finn_memory_items_owner_active"),
+    RequiredIndex("finn_advice_decisions", "ix_finn_advice_decisions_owner_market"),
 )
 
 

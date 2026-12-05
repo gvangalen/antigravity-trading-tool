@@ -115,6 +115,17 @@ export function mapBackendSessionMessages(messages = []) {
         role: message.role === "user" ? "user" : "assistant",
         text: message.content,
         isComplete: true,
+        ...(message.role === "assistant" && typeof message.memory_offer === "string"
+          ? { memoryOffer: message.memory_offer,
+              memoryOfferId: message.memory_offer_id,
+              memoryOfferVersion: message.memory_offer_version } : {}),
+        ...(message.role === "assistant" && message.advice_capture
+          ? { adviceCapture: message.advice_capture } : {}),
+        ...(message.role === "assistant" && message.advice_decision
+          ? { adviceRecorded: message.advice_decision.choice,
+              adviceDecisionId: message.advice_decision.id } : {}),
+        ...(message.role === "assistant" && message.run_id
+          ? { state: { run_id: message.run_id, run_status: "completed" } } : {}),
       };
       const guided = message.role === "assistant" ? message.guided_draft : null;
       if (guided?.requested_slot && Array.isArray(guided.missing_inputs)
@@ -151,6 +162,7 @@ export function mapBackendSessionMessages(messages = []) {
         canConfirm: !confirmationSuspended,
         confirmationSuspended,
         state: {
+          run_id: pending.run_id,
           run_status: "completed",
           setup_draft: isSetup ? draft : null,
           action_draft: !isSetup && isDraftCard ? draft : null,

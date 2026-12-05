@@ -34,7 +34,9 @@ from backend.services.finn_v2_responses_proposal_selection import (
     FinnResponsesProposalSelection, onboarding_profile_intro, onboarding_profile_declined,
     onboarding_profile_guided_reply,
 )
-from backend.domain.finn_trader_profile_action_contract import explicit_profile_note_addition
+from backend.domain.finn_trader_profile_action_contract import (
+    chat_preference_candidate, explicit_profile_note_addition,
+)
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCall
 from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
@@ -307,6 +309,10 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
     A prior proposal or answer is useful for elliptical follow-ups, but it must
     not narrow the tools available for a new owner-scoped question.
     """
+    if _saved_smart_dca_coach_question(message):
+        # A scoreband or bot is one part of this saved setup assessment. Keep
+        # the exact Smart DCA plan read rather than a score-only/bot-only read.
+        return None
     if (facts.action_polarity == "read" and facts.explicit_plan_subject
             and {"setup", "strategy", "bot"}.issubset(set(facts.explicit_entities))
             and re.match(r"^\s*(?:toon|show|zeige)\b", message, re.I)
@@ -320,6 +326,10 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
     if facts.action_polarity != "read" and "?" not in message:
         return None
     entities = set(facts.explicit_entities)
+    if ("bot" in entities and entities <= {"bot", "bot_status"}
+            and re.search(r"\b(?:status|actief|active|paused|gepauzeerd|paper|live)\b",
+                          message, re.I)):
+        return "get_saved_bots"
     if entities & {"setup", "strategy", "plan", "bot"}:
         return None
     if entities == {"profile"}:
@@ -331,6 +341,11 @@ def _standalone_read_subject(message: str, facts: Any) -> str | None:
         return "get_my_profile_and_risk_style"
     if entities == {"portfolio"}:
         return "get_portfolio_and_exposure"
+    if entities == {"scores"} or (not entities
+            and re.search(r"\b(?:score\w*|benchmark\w*)\b", message, re.I)
+            and (re.search(r"\b(?:mijn|my|mein\w*)\b", message, re.I)
+                 or mentioned_catalog_symbols(message))):
+        return "get_current_asset_scores"
     if not mentioned_catalog_symbols(message):
         return None
     if re.search(r"\b(?:historisch\w*|geschiedenis|historical|history)\b", message, re.I):
@@ -416,10 +431,18 @@ def _personal_context_preflight_request(
     coaching_question = bool(re.search(
         r"\b(?:past|passend|verbeter\w*|advies|advis\w*|aanrad\w*|"
         r"beoordeel\w*|coach\w*|recommend\w*|improv\w*|suitab\w*|"
+        r"wat\s+(?:vind|denk)\s+(?:je|jij)\s+van|"
         r"hoe\s+kijk\s+je|what\s+should\s+i|wat\s+(?:kan|zou|moet)\s+ik)\b",
         message, re.I,
     ))
-    return personal_language and coaching_question
+    # A user asking about their own saved object or named market is already
+    # asking in the context of their account, even without an advice verb.
+    # The exact read selected downstream remains mandatory; this only adds
+    # owner-bound profile and plan context, never a market fact.
+    account_subject = bool(set(explicit_entities) & {
+        "portfolio", "plan", "setup", "strategy", "bot", "scores", "watchlist",
+    }) or bool(mentioned_catalog_symbols(message))
+    return personal_language and (coaching_question or account_subject)
 
 
 def _personal_context_supplemental_reads(
@@ -445,8 +468,10 @@ def _personal_context_supplemental_reads(
         reads.append("read_portfolio")
     if entities & {"plan", "setup", "strategy", "bot"} or mentioned_catalog_symbols(message):
         reads.append("read_saved_setup_inventory")
-    if re.search(r"\b(?:trades?|reflectie\w*|lesson\w*|lessen|geleerd|learned)\b", message, re.I):
-        reads.append("read_confirmed_lessons")
+    # A confirmed personal lesson can affect any account-specific coaching
+    # answer. The read is bounded and owner/asset scoped by the executor; an
+    # unconfirmed reflection never enters this evidence stream.
+    reads.append("read_confirmed_lessons")
     return tuple(reads)
 
 
@@ -4384,6 +4409,35 @@ class FinnResponsesFrontDoor:
                 ),
                 selected, previous_response, locale=locale,
             )
+        chat_preference = chat_preference_candidate(message)
+        if (chat_preference and not pending_operation and not imperative_operation
+                and not explicit_create_request and not independent_read_tool
+                and not conversation_context.get("open_proposal_id")):
+            contract = self.proposals.registry.require_supported("save_trader_profile")
+            selected = self.proposals.from_call(
+                call=FinnResponsesToolCall(
+                    name=catalog.proposal_tool_for_operation(contract.operation_id),
+                    operation_id=contract.operation_id, inputs={}, read_tools=(),
+                    required_inputs=contract.required_inputs, missing_inputs=(),
+                    draft_intent="new", target_reference="user_chat_preference",
+                ),
+                message=message, conversation_context=conversation_context,
+                verified_asset=verified_asset,
+            )
+            return FinnResponsesFrontDoorResult(
+                FinnResponsesResult(
+                    text={
+                        "en": "That sounds useful for future coaching. I prepared your exact words as a profile addition. You can revise them before saving. I will remember them only if you confirm.",
+                        "de": "Das kann für künftiges Coaching hilfreich sein. Ich habe deine Worte als Profilergänzung vorbereitet. Du kannst sie vor dem Speichern ändern. Erst nach deiner Bestätigung merke ich sie mir.",
+                    }.get(locale.split("-")[0].lower(),
+                          "Dat kan helpen bij volgende gesprekken. Ik heb jouw woorden als profielaanvulling voorbereid. Je kunt ze vóór opslaan aanpassen. Ik onthoud dit pas na jouw bevestiging."),
+                    response_id=f"verified-chat-preference-{self.run_id}",
+                    tool_trace=({"name": "verified_chat_preference_candidate",
+                                 "status": "completed",
+                                 "result": {"operation_id": contract.operation_id}},),
+                    response_id_reusable=False,
+                ), selected, previous_response, locale=locale,
+            )
         if (
             imperative_operation == "save_trader_profile"
             and not pending_operation
@@ -6307,19 +6361,27 @@ class FinnResponsesFrontDoor:
                         "setup_id": recent_smart_dca_target[0],
                         "asset": asset, "quote_currency": quote,
                     })
-                if (personal_context_reads and not read_context and call.operation_id is None
-                        and 0 < len(call.read_tools) <= 2
+                if (personal_context_reads and not selected_plan_review
+                        and not read_context and call.operation_id is None
+                        and (0 < len(call.read_tools) <= 2
+                             or call.name == "get_active_plan_and_strategy")
                         and not (call.name == "get_current_asset_scores"
                                  and mentioned_assets and len(score_scopes) > 1)):
                     # The exact read has now received its owner/pair bindings
                     # and all mandatory evidence scopes. Only at this point
                     # can optional personal context be safely appended.
                     primary_reads = call.read_tools
+                    supplemental = (
+                        tuple(tool for tool in personal_context_reads
+                              if tool in {"read_profile", "read_portfolio", "read_confirmed_lessons"})
+                        if call.name == "get_active_plan_and_strategy"
+                        else personal_context_reads
+                    )
                     call = replace(
                         call,
-                        read_tools=tuple(dict.fromkeys((*primary_reads, *personal_context_reads))),
+                        read_tools=tuple(dict.fromkeys((*primary_reads, *supplemental))),
                         primary_read_tools=primary_reads,
-                        personal_context_reads=personal_context_reads,
+                        personal_context_reads=supplemental,
                     )
                 if call.name == "get_current_asset_scores" and mentioned_assets and len(score_scopes) > 1:
                     score_reads = [await self.reads(replace(

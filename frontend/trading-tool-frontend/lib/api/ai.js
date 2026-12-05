@@ -19,6 +19,40 @@ export const fetchFinnV2Run = (runId) => {
   });
 };
 
+export const recordFinnAdviceDecision = (payload) => fetchAuth(
+  '/api/assistant/v2/advice-decisions',
+  { method: 'POST', body: JSON.stringify(payload) },
+);
+
+export const deleteFinnAdviceDecision = (decisionId) => fetchAuth(
+  `/api/assistant/v2/advice-decisions/${encodeURIComponent(decisionId)}`,
+  { method: 'DELETE' },
+);
+
+export const listPaperEligibleFinnAdvice = (marketId) => fetchAuth(
+  `/api/assistant/v2/advice-decisions/paper-eligible?market_id=${encodeURIComponent(marketId)}`,
+  { method: 'GET', signal: AbortSignal.timeout(8000) },
+);
+
+export const dismissFinnMemoryCandidate = (candidateId, version) => fetchAuth(
+  `/api/assistant/v2/memory-candidates/${encodeURIComponent(candidateId)}/dismiss`,
+  { method: 'POST', body: JSON.stringify({ version }) },
+);
+
+export const listFinnMemoryItems = (offset = 0) => fetchAuth(
+  `/api/assistant/v2/memory-items?offset=${encodeURIComponent(offset)}`, { method: 'GET' },
+);
+
+export const editFinnMemoryItem = (itemId, version, text) => fetchAuth(
+  `/api/assistant/v2/memory-items/${encodeURIComponent(itemId)}`,
+  { method: 'PATCH', body: JSON.stringify({ version, text }) },
+);
+
+export const withdrawFinnMemoryItem = (itemId, version) => fetchAuth(
+  `/api/assistant/v2/memory-items/${encodeURIComponent(itemId)}?version=${encodeURIComponent(version)}`,
+  { method: 'DELETE' },
+);
+
 export const cancelFinnV2Run = (runId) => fetchAuth(
   `/api/assistant/v2/runs/${encodeURIComponent(runId)}/cancel`,
   { method: 'POST', body: JSON.stringify({}), signal: AbortSignal.timeout(8000) },

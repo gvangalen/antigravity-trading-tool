@@ -28,6 +28,20 @@ RUNTIME_CONTRACT_METADATA = {
     ("finn_v2_runtime_contracts", "terminal_projection_json"): ("jsonb", "jsonb", "YES", None),
     ("finn_v2_runtime_contracts", "created_at"): ("timestamp with time zone", "timestamptz", "NO", "now()"),
     ("finn_v2_runtime_contracts", "updated_at"): ("timestamp with time zone", "timestamptz", "NO", "now()"),
+    ("finn_memory_candidates", "id"): ("text", "text", "NO", None),
+    ("finn_memory_candidates", "user_id"): ("integer", "int4", "NO", None),
+    ("finn_memory_candidates", "source_run_id"): ("text", "text", "NO", None),
+    ("finn_memory_candidates", "status"): ("text", "text", "NO", "'offered'::text"),
+    ("finn_memory_items", "id"): ("text", "text", "NO", None),
+    ("finn_memory_items", "user_id"): ("integer", "int4", "NO", None),
+    ("finn_memory_items", "saved_text"): ("text", "text", "NO", None),
+    ("finn_memory_items", "status"): ("text", "text", "NO", "'active'::text"),
+    ("finn_advice_decisions", "id"): ("text", "text", "NO", None),
+    ("finn_advice_decisions", "user_id"): ("integer", "int4", "NO", None),
+    ("finn_advice_decisions", "market_id"): ("bigint", "int8", "NO", None),
+    ("finn_advice_trade_links", "user_id"): ("integer", "int4", "NO", None),
+    ("finn_advice_trade_links", "decision_id"): ("text", "text", "NO", None),
+    ("finn_advice_trade_links", "order_id"): ("integer", "int4", "NO", None),
 }
 
 

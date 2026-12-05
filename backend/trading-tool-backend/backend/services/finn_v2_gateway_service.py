@@ -93,6 +93,21 @@ class FinnV2GatewayService:
             )
             return existing
 
+        candidate_id = (request.client_context or {}).get("memory_candidate_id")
+        if candidate_id is not None:
+            from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+            candidate_version = (request.client_context or {}).get("memory_candidate_version")
+            if not isinstance(candidate_id, str) or not isinstance(candidate_version, int):
+                raise HTTPException(status_code=409, detail="memory_candidate_unavailable")
+            try:
+                await FinnMemoryCandidateService(self.session).validate_acceptance(
+                    user_id=user_id, conversation_id=conversation.id,
+                    candidate_id=candidate_id, version=candidate_version,
+                    message=request.message,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail="memory_candidate_unavailable") from exc
+
         bind = getattr(self.session, "bind", None)
         if getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
             await self.session.execute(

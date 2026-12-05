@@ -1273,7 +1273,9 @@ class FinnResponsesLoop:
                         tool_timeout = (
                             max(self.tool_timeout_seconds, 18.0)
                             if (personal_context_reads and not trace and call.read_tools
-                                and len(call.read_tools) <= 2 and call.operation_id is None) or (
+                                and call.operation_id is None
+                                and (len(call.read_tools) <= 2
+                                     or call.name == "get_active_plan_and_strategy")) or (
                                 call.evaluation_operation_id) or call.name in {
                                 "get_personal_asset_outlook", "get_personal_coaching_context",
                             }

@@ -3,6 +3,16 @@ import test from "node:test";
 import { inactiveProposalIds, isFinnProposalCorrection, mapBackendSessionMessages, retireEarlierFinnProposalCards, retireFinnProposalCards, setupDraftFrequencyLabel, setupDraftFromProposal, tradeSetupReviewComplete, suspendedProposalIds, suspendFinnProposalCards, verifiedPaperBotStrategy } from "../lib/finnProposalCardState.mjs";
 import { conversationQuestionChoices, hasConfirmableDraft } from "../lib/finnDraftConversation.mjs";
 
+test("a restored verified answer keeps a separate memory invitation", () => {
+  const [message] = mapBackendSessionMessages([{ role: "assistant",
+    content: "Je portefeuille is als volgt verdeeld.",
+    memory_offer: "Ik wil rustig vermogen opbouwen.",
+  }]);
+  assert.equal(message.text, "Je portefeuille is als volgt verdeeld.");
+  assert.equal(message.memoryOffer, "Ik wil rustig vermogen opbouwen.");
+  assert.equal(hasConfirmableDraft(message), false);
+});
+
 test("a restored guided question keeps its server-approved reply choices", () => {
   const [message] = mapBackendSessionMessages([{ role: "assistant", content: "Kies 1D of 4H.",
     guided_draft: { operation_id: "create_setup", requested_slot: "timeframe",

@@ -2907,6 +2907,29 @@ class FinnV2RunService:
                 **({"local_model_only_experiment": True} if model_only_experiment else {}),
             },
         }
+        if (status == "completed" and verifier_ran and not model_only_experiment
+                and run.conversation_id):
+            from backend.services.finn_advice_learning_service import COACH_REQUEST_RE, FinnAdviceLearningService
+            if (COACH_REQUEST_RE.search(run.message)
+                    and FinnAdviceLearningService.exact_pair(run.message, answer.text)):
+                advice_capture = await FinnAdviceLearningService(self.session).capture_for_answer(
+                    message=run.message, answer=answer.text,
+                )
+                if advice_capture:
+                    response_json["advice_capture"] = advice_capture
+            from backend.domain.finn_trader_profile_action_contract import mixed_chat_preference_candidate
+
+            memory_offer = mixed_chat_preference_candidate(run.message)
+            if memory_offer:
+                from backend.services.finn_memory_candidate_service import FinnMemoryCandidateService
+                candidate = await FinnMemoryCandidateService(self.session).offer(
+                    user_id=user_id, source_run_id=run_id,
+                    conversation_id=run.conversation_id, candidate_text=memory_offer,
+                )
+                if candidate:
+                    response_json["memory_offer"] = candidate["text"]
+                    response_json["memory_offer_id"] = candidate["id"]
+                    response_json["memory_offer_version"] = candidate["version"]
         if previous_response:
             await self.runtime_contracts.record_previous_response_reference(
                 run_id=run_id,
@@ -6823,6 +6846,22 @@ class FinnV2RunService:
         now = datetime.now(timezone.utc)
         message_cutoff = now - timedelta(days=message_days)
         trace_cutoff = now - timedelta(days=trace_days)
+        # Candidate text is duplicated in the profile only after explicit
+        # confirmation. Offers and bounded answer snapshots follow chat text
+        # retention; durable user-confirmed profile/lesson data has its own
+        # separate edit and withdrawal controls.
+        from sqlalchemy import text
+        candidate_retention = await self.session.execute(text("""
+            UPDATE finn_memory_candidates
+            SET candidate_text='[redacted]',status='expired',updated_at=NOW(),
+                version=version+1
+            WHERE status='offered' AND (created_at < :cutoff OR expires_at <= NOW())
+        """), {"cutoff": message_cutoff})
+        advice_retention = await self.session.execute(text("""
+            UPDATE finn_advice_decisions
+            SET advice_snapshot='[redacted]'
+            WHERE decided_at < :cutoff AND advice_snapshot <> '[redacted]'
+        """), {"cutoff": message_cutoff})
         redacted = await self.runs.redact_messages_older_than(message_cutoff)
         deleted = await self.runs.delete_traces_older_than(trace_cutoff)
         tool_retention = await self.tools.apply_retention()
@@ -6830,7 +6869,10 @@ class FinnV2RunService:
             "FINN V2 retention cleanup completed.",
             extra={"message_redacted": redacted, "traces_deleted": deleted, **tool_retention},
         )
-        return {"messages_redacted": redacted, "traces_deleted": deleted, **tool_retention}
+        return {"messages_redacted": redacted, "traces_deleted": deleted,
+                "memory_candidates_expired": candidate_retention.rowcount,
+                "advice_snapshots_redacted": advice_retention.rowcount,
+                **tool_retention}
 
     async def envelope_from_run(self, run) -> AgentRunStatusEnvelope:
         response_payload = dict(run.response_json or {})

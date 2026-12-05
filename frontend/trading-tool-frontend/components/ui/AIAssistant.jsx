@@ -2,7 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
-import { cancelFinnV2Proposal, cancelFinnV2Run, confirmAndExecuteFinnV2Proposal, getAssistantPreferences, getFinnV2Conversations, getFinnV2ConversationDetail, updateAssistantPreferences, assistantChatStream, abortAssistantChatStream, fetchFinnV2Proposal, fetchFinnV2Run, fetchFinnManualTradePlans, waitForFinnV2TerminalSse } from "@/lib/api/ai";
+import { cancelFinnV2Proposal, cancelFinnV2Run, confirmAndExecuteFinnV2Proposal, getAssistantPreferences, getFinnV2Conversations, getFinnV2ConversationDetail, updateAssistantPreferences, assistantChatStream, abortAssistantChatStream, fetchFinnV2Proposal, fetchFinnV2Run, fetchFinnManualTradePlans, waitForFinnV2TerminalSse, recordFinnAdviceDecision, deleteFinnAdviceDecision, dismissFinnMemoryCandidate, listFinnMemoryItems, editFinnMemoryItem, withdrawFinnMemoryItem } from "@/lib/api/ai";
 import { Send, Shield, Loader2, X, Bot, ListChecks, CheckCircle2, Plus, Search, SlidersHorizontal, History, Maximize2, Minimize2, Square, Copy, Check } from "lucide-react";
 import { useAsset } from "@/app/providers/AssetProvider";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -487,6 +487,12 @@ function AIAssistantContent({
   const [showComposerMenu, setShowComposerMenu] = useState(false);
   const [manualCommandRequest, setManualCommandRequest] = useState(null);
   const [showSessionMenu, setShowSessionMenu] = useState(false);
+  const [showMemoryPanel, setShowMemoryPanel] = useState(false);
+  const [memoryItems, setMemoryItems] = useState([]);
+  const [memoryDrafts, setMemoryDrafts] = useState({});
+  const [memoryBusyId, setMemoryBusyId] = useState(null);
+  const [memoryOffset, setMemoryOffset] = useState(0);
+  const [memoryHasMore, setMemoryHasMore] = useState(false);
   const [savedManualTradePlans, setSavedManualTradePlans] = useState({ ownerId: null, items: [] });
   const [chatAssetOverride, setChatAssetOverride] = useState(null);
   const [activeFinnSessionId, setActiveFinnSessionId] = useState(null);
@@ -497,6 +503,70 @@ function AIAssistantContent({
     : [];
 
   useEffect(() => { setSavedManualTradePlans({ ownerId: null, items: [] }); }, [user?.id]);
+
+  useEffect(() => {
+    setShowMemoryPanel(false);
+    setMemoryItems([]);
+    setMemoryDrafts({});
+    setMemoryOffset(0);
+    setMemoryHasMore(false);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!isOpen || !showMemoryPanel || !user?.id) return;
+    let cancelled = false;
+    listFinnMemoryItems().then((result) => {
+      if (!cancelled) {
+        const items = Array.isArray(result?.items) ? result.items : [];
+        setMemoryItems(items);
+        setMemoryDrafts(Object.fromEntries(items.map((item) => [item.id, item.saved_text])));
+        setMemoryOffset(items.length);
+        setMemoryHasMore(Boolean(result?.has_more));
+      }
+    }).catch(() => {
+      if (!cancelled) showSnackbar("Onthouden voorkeuren laden lukte niet.", "warning");
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, showMemoryPanel, user?.id]);
+
+  const loadMoreMemory = async () => {
+    if (!memoryHasMore || memoryBusyId) return;
+    try {
+      const result = await listFinnMemoryItems(memoryOffset);
+      const items = Array.isArray(result?.items) ? result.items : [];
+      setMemoryItems((current) => [...current, ...items]);
+      setMemoryDrafts((current) => ({ ...current,
+        ...Object.fromEntries(items.map((item) => [item.id, item.saved_text])) }));
+      setMemoryOffset((current) => current + items.length);
+      setMemoryHasMore(Boolean(result?.has_more));
+    } catch {
+      showSnackbar("Meer voorkeuren laden lukte niet.", "warning");
+    }
+  };
+
+  const changeSavedMemory = async (item, withdraw = false) => {
+    if (memoryBusyId) return;
+    const value = String(memoryDrafts[item.id] || "").trim();
+    if (!withdraw && (!value || value.length > 1000)) {
+      showSnackbar("Houd deze voorkeur tussen 1 en 1000 tekens.", "warning");
+      return;
+    }
+    setMemoryBusyId(item.id);
+    try {
+      const updated = withdraw
+        ? await withdrawFinnMemoryItem(item.id, item.version)
+        : await editFinnMemoryItem(item.id, item.version, value);
+      setMemoryItems((current) => withdraw
+        ? current.filter((entry) => entry.id !== item.id)
+        : current.map((entry) => entry.id === item.id
+          ? { ...entry, saved_text: updated.text, version: updated.version } : entry));
+      showSnackbar(withdraw ? "Voorkeur verwijderd." : "Voorkeur bijgewerkt.", "success");
+    } catch {
+      showSnackbar("Deze voorkeur kon niet worden bijgewerkt. Open de lijst opnieuw.", "warning");
+    } finally {
+      setMemoryBusyId(null);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen || !showSessionMenu || !user?.id) return;
@@ -1254,6 +1324,11 @@ function AIAssistantContent({
           ? {
               ...message,
               text: terminalText,
+              memoryOffer: run?.status === "completed" && typeof verified?.memory_offer === "string"
+                ? verified.memory_offer : null,
+              memoryOfferId: run?.status === "completed" ? verified?.memory_offer_id : null,
+              memoryOfferVersion: run?.status === "completed" ? verified?.memory_offer_version : null,
+              adviceCapture: run?.status === "completed" ? verified?.advice_capture : null,
               intent: String(run?.mode || "unavailable").toLowerCase(),
               flow: run?.status === "completed" ? "finn_v2_visible" : "finn_v2_visible_terminal_failed",
               state: {
@@ -1490,7 +1565,7 @@ function AIAssistantContent({
     }
   }
 
-  async function handleChat(directQuery, isSilent = false, overrideContext = null, retryMessageIndex = null, skipWatchlistGuidance = false) {
+  async function handleChat(directQuery, isSilent = false, overrideContext = null, retryMessageIndex = null, skipWatchlistGuidance = false, memoryCandidate = null) {
     if (loading || activeStreamIdRef.current) return;
     const enteredQuery = directQuery !== undefined ? directQuery : activeQuery;
     const nextQuery = !isSilent ? affirmativeJourneyReply(enteredQuery, messagesRef.current) || enteredQuery : enteredQuery;
@@ -1562,6 +1637,7 @@ function AIAssistantContent({
       isComplete: false,
       streamId,
       retryQuery: nextQuery,
+      memoryCandidateId: memoryCandidate?.id || null,
     }]);
 
     try {
@@ -1608,6 +1684,10 @@ function AIAssistantContent({
         originalCommandQuery: commandRequest?.query || "",
       });
       requestContext.time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      if (memoryCandidate?.id && Number.isInteger(memoryCandidate?.version)) {
+        requestContext.memory_candidate_id = memoryCandidate.id;
+        requestContext.memory_candidate_version = memoryCandidate.version;
+      }
       const analyticsSessionId = getAssistantSessionId(user?.id || "anonymous");
       const chatSessionId = forceNewFinnConversationRef.current
         ? "new"
@@ -1872,8 +1952,10 @@ function AIAssistantContent({
         };
       }));
       showSnackbar(at("draftCards.cancelledToast", "Voorstel geannuleerd"), "info");
+      return true;
     } catch (error) {
       showSnackbar(at("draftCards.cancelFailed", "Dit voorstel kon niet worden geannuleerd."), "error");
+      return false;
     } finally {
       setExecutingAction(false);
     }
@@ -1948,6 +2030,9 @@ function AIAssistantContent({
           await persistActiveFinnSessionId(confirmedConversationId);
         }
         const operationId = execution.operation_type || displayContext.operation_id || "";
+        const executedMemoryCandidateId = operationId === "save_trader_profile"
+          ? messagesRef.current.find((message) => message?.state?.run_id === displayContext.run_id)?.memoryCandidateId
+          : null;
         const suppliedInputs = displayContext.supplied_inputs || {};
         const canonicalEntity = execution.action_result?.canonical_entity || {};
         const operationLabel = operationId === "save_trader_profile" ? "Traderprofiel" : operationId === "create_manual_trade_plan" ? "Handmatig tradeplan" : operationId.includes("bot") ? "Paper-bot" : operationId.includes("strategy") ? "Strategie" : operationId.includes("setup") ? "Setup" : operationId.includes("indicator_configuration") ? "Indicator" : operationId.startsWith("watchlist_") ? "Watchlist" : "Actie";
@@ -1994,6 +2079,9 @@ function AIAssistantContent({
         if (replacementFollowup) pendingWatchlistReplacementRef.current = null;
         setMessages((prev) => {
           const updated = prev.map((message) => {
+          if (executedMemoryCandidateId && message.memoryOfferId === executedMemoryCandidateId) {
+            return { ...message, memoryOfferDismissed: true };
+          }
           const ownsProposal = (message.actions || []).some((candidate) => candidate?.proposal_id === action.proposal_id);
           if (!ownsProposal) return message;
           return {
@@ -2467,6 +2555,13 @@ function AIAssistantContent({
           </dl>
           <div className="mt-4 flex gap-2">
             <button type="button" onClick={() => void handleExecuteAction(actionOnly[0])} disabled={!rows.length || loading || executingAction || message.confirmationSuspended} className={actionButtonStyles({ variant: "primary", className: "rounded-xl px-4 py-2.5 text-xs" })}>{at("draftCards.traderProfileSave", "Profiel opslaan")}</button>
+            {typeof fields.trader_context === "string" && fields.trader_context.trim() && <button type="button" onClick={async () => {
+              if (!actionOnly[0]?.proposal_id) return;
+              if (!await handleCancelDraft(messages.indexOf(message))) return;
+              await startNewFinnConversation();
+              updateQuery(fields.trader_context);
+              composerInputRef.current?.focus();
+            }} disabled={loading || executingAction || message.confirmationSuspended} className="rounded-xl border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 dark:border-blue-800 dark:text-blue-300">{at("draftCards.traderProfileEdit", "Aanpassen")}</button>}
             <button type="button" onClick={() => void handleCancelDraft(messages.indexOf(message))} disabled={executingAction} className="rounded-xl px-3 py-2 text-xs text-slate-600 dark:text-slate-300">{at("draftCards.cancel", "Annuleren")}</button>
           </div>
         </div>
@@ -2885,6 +2980,11 @@ function AIAssistantContent({
         <div className="flex items-center gap-1">
           {isSimpleFinnModal ? (
             <>
+              <button type="button" onClick={() => { setShowSessionMenu(false); setShowMemoryPanel((value) => !value); }}
+                aria-label={at("draftCards.savedMemoryLabel")} aria-expanded={showMemoryPanel}
+                className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900">
+                {at("draftCards.memoryButton")}
+              </button>
               <button type="button" onClick={() => setShowSessionMenu((current) => !current)}
                 aria-label={uiText.backendSessions} aria-expanded={showSessionMenu}
                 className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900">
@@ -2915,6 +3015,27 @@ function AIAssistantContent({
       </div>
 
       <div className="flex-1 overflow-y-auto no-scrollbar scroll-smooth" ref={scrollRef}>
+
+        {showMemoryPanel && isSimpleFinnModal && (
+          <section aria-label={at("draftCards.savedMemoryLabel")} className="m-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <h3 className="text-sm font-bold">{at("draftCards.savedMemoryTitle")}</h3>
+            <p className="mb-3 text-xs text-slate-500">{at("draftCards.savedMemoryHelp")}</p>
+            {memoryItems.length === 0 && <p className="text-sm text-slate-500">{at("draftCards.savedMemoryEmpty")}</p>}
+            {memoryItems.map((item) => (
+              <div key={item.id} className="mb-3 flex flex-wrap items-center gap-2">
+                <input aria-label={at("draftCards.savedMemoryEdit")} value={memoryDrafts[item.id] ?? item.saved_text}
+                  maxLength={1000} onChange={(event) => setMemoryDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
+                  className="min-w-40 flex-1 rounded border border-slate-300 px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900" />
+                <button type="button" disabled={Boolean(memoryBusyId) || (memoryDrafts[item.id] ?? item.saved_text) === item.saved_text}
+                  onClick={() => void changeSavedMemory(item)} className="text-xs font-semibold text-blue-600 disabled:opacity-40">{at("draftCards.savedMemorySave")}</button>
+                <button type="button" disabled={Boolean(memoryBusyId)} onClick={() => void changeSavedMemory(item, true)}
+                  className="text-xs font-semibold text-slate-600 disabled:opacity-40">{at("draftCards.savedMemoryRemove")}</button>
+              </div>
+            ))}
+            {memoryHasMore && <button type="button" onClick={() => void loadMoreMemory()}
+              className="text-xs font-semibold text-blue-600">{at("draftCards.savedMemoryMore")}</button>}
+          </section>
+        )}
 
 
 
@@ -3022,6 +3143,70 @@ function AIAssistantContent({
                       : <React.Fragment key={index}>{part.text}</React.Fragment>)
                     : m.text}
                 </p>
+                {m.role === "assistant" && m.isComplete !== false && m.memoryOffer && m.memoryOfferId && !m.memoryOfferDismissed && !m.isError && (
+                  <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/20">
+                    <p className="text-slate-700 dark:text-slate-200">{at("draftCards.memoryOfferPrompt", "Wil je dat FINN deze voorkeur onthoudt? Je kunt het voorstel daarna aanpassen of afwijzen.")}</p>
+                    <p className="mt-1 font-medium text-slate-900 dark:text-white">{m.memoryOffer}</p>
+                    <button type="button" disabled={loading || executingAction}
+                      onClick={() => handleChat(m.memoryOffer, false, {}, null, false,
+                        { id: m.memoryOfferId, version: m.memoryOfferVersion })}
+                      className="mt-2 text-sm font-semibold text-blue-700 hover:underline disabled:opacity-60 dark:text-blue-300">
+                      {at("draftCards.memoryOfferAction", "Maak onthoudvoorstel")}
+                    </button>
+                    <button type="button" disabled={loading || executingAction}
+                      onClick={async () => {
+                        try {
+                          await dismissFinnMemoryCandidate(m.memoryOfferId, m.memoryOfferVersion);
+                          setMessages((current) => current.map((item) => item?.memoryOfferId === m.memoryOfferId
+                            ? { ...item, memoryOfferDismissed: true } : item));
+                        } catch {
+                          showSnackbar("Dit onthoudvoorstel is niet meer beschikbaar.", "warning");
+                        }
+                      }}
+                      className="ml-4 text-sm font-semibold text-slate-500 hover:underline disabled:opacity-60 dark:text-slate-300">
+                      {at("draftCards.memoryDecline")}
+                    </button>
+                  </div>
+                )}
+                {m.role === "assistant" && m.isComplete !== false && m.adviceCapture?.market_id && m.state?.run_id && !m.adviceRecorded && !m.isError && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-slate-600 dark:text-slate-300">{at("draftCards.adviceChoiceQuestion", "", { pair: m.adviceCapture.trading_pair })}</span>
+                    {[["consider", at("draftCards.adviceConsider")], ["depart", at("draftCards.adviceDepart")], ["skip", at("draftCards.adviceSkip")]].map(([choice, label]) => (
+                      <button key={choice} type="button" disabled={loading || executingAction}
+                        onClick={async () => {
+                          try {
+                            const recorded = await recordFinnAdviceDecision({
+                              source_run_id: m.state.run_id, market_id: m.adviceCapture.market_id,
+                              choice, idempotency_key: `finn-advice-${m.state.run_id}`,
+                            });
+                            setMessages((current) => current.map((item) => item?.state?.run_id === m.state.run_id
+                              ? { ...item, adviceRecorded: choice, adviceDecisionId: recorded.id,
+                                  adviceCapture: null } : item));
+                          } catch {
+                            showSnackbar("Deze keuze kon niet worden vastgelegd. Probeer het opnieuw.", "warning");
+                          }
+                        }}
+                        className="rounded-lg border border-blue-200 px-2.5 py-1.5 font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60 dark:border-blue-900 dark:text-blue-300">
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {m.role === "assistant" && m.adviceRecorded && m.adviceDecisionId && (
+                  <div className="mt-3 text-xs text-slate-500 dark:text-slate-300">
+                    {at("draftCards.adviceChoiceSaved")} {" "}
+                    <button type="button" className="font-semibold text-blue-700 hover:underline dark:text-blue-300"
+                      onClick={async () => {
+                        try {
+                          await deleteFinnAdviceDecision(m.adviceDecisionId);
+                          setMessages((current) => current.map((item) => item?.adviceDecisionId === m.adviceDecisionId
+                            ? { ...item, adviceDecisionId: null, adviceRecorded: null } : item));
+                        } catch {
+                          showSnackbar("Deze keuze kon niet worden verwijderd.", "warning");
+                        }
+                      }}>{at("draftCards.adviceChoiceRemove")}</button>
+                  </div>
+                )}
                 {m.role === "assistant" && m.isComplete !== false && Array.isArray(m.reviewLinks) && m.reviewLinks.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {m.reviewLinks.filter((link) => Number.isSafeInteger(link?.review_id) && link.review_id > 0).slice(0, 5).map((link) => (
