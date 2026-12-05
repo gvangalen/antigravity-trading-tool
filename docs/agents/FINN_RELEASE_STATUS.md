@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `LIVE_QA_NOT_ACCEPTED_PAPER_BUY_QUARANTINED`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_QA_NOT_ACCEPTED_PAPER_BUY_FIX_CANDIDATE`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
@@ -149,6 +149,37 @@ wel vereist. Een nieuwe, exact op de gefaalde QA-run begrensde herstelregel
 moet eerst onafhankelijk worden gereviewd en live alleen-lezen worden getoetst
 voordat die ene fixture kan worden opgeruimd. Tot die tijd blijft zij inactief
 gequarantaineerd. Er is geen tweede financiële proef gestart.
+
+De herstelregel is apart door Security beoordeeld en op publieke SHA
+`c299d2dbc02853357fd0b2c8c428ae16019972ad` getest. De verse, alleen-lezen
+[audit 47525828830](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47525828830)
+vond precies één gevulde Paper-buy, de exacte order-/bot-/besluit-/ledgerbinding,
+een passende keuzechronologie en een historisch lege ledger-`market_id` met
+bewijs van het handelspaar via dezelfde order; `safe_to_cleanup=true` en
+`failed_checks=[]` (rapport-SHA-256
+`c93db002beb2ba6ee3a5d85d7de4d41e97f0aa09c235551d900339466958c400`).
+De exact begrensde [cleanup 47525997778](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47525997778)
+was `CLEANED` met `cleanup_verified=true` (rapport-SHA-256
+`56cab1f9b07f2af36b192ac3fe97c2b7cb49ca8d8ea89f55552057ff74382d56`).
+De [nacontrole 47526154836](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47526154836)
+vond `NO_RETAINED_FIXTURE` (rapport-SHA-256
+`f48e376bc16bab3676ba1d83fa6f6dec6e213d6177d06664fff9572d9a44cac5`).
+Deze drie stappen deden geen financiële of Live-aanroep. De eerste volledige
+advies→Paper→review-proef blijft **NOT_ACCEPTED**; verkoop, gesloten review,
+bevestigde les en negatieve andere-paarherinnering zijn nog niet bereikt.
+
+Build-kandidaat `codex/finn-paper-ledger-market-20261205` bewaart bij een
+nieuwe handmatige Paper-uitvoering de `market_id` van de zojuist opgeslagen,
+eigenaar- en botgebonden order in de uitvoeringsledger. Historische rijen
+worden niet stilzwijgend aangepast. Lokaal: **6.225 backendtests geslaagd,
+8 overgeslagen**, waaronder een persistente SQL-test voor pair-lineage en
+idempotente replay; de gerichte botservice-/QA-tests waren 146/146 groen.
+De echte-providerselector had 20/20 ontwikkeling en 109/109 regressie met
+operation_accuracy 1.0; artifact-SHA-256 respectievelijk
+`d869f354f60bb3af741fb119b9172271a4dc5702129397e9e01ed4f86e7b0884`
+en `92acc293513a2ea6bdf1ed04af8ed9c57bfc385d26c1a06250a726ef03a924f6`.
+Security vond geen blocker in de productwijziging. Dit zijn lokale metingen;
+een nieuwe product-PR, CI, deploy en onafhankelijke live C-proef moeten volgen.
 
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
