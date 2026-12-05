@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `LIVE_QA_PARTIAL_PAPER_OUTCOME_PROFILE_DEPLOY_PENDING`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_QA_NOT_ACCEPTED_PAPER_BUY_QUARANTINED`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
@@ -109,9 +109,19 @@ De QA-only gerichte suite had **181/181** geslaagde tests; Security draaide
 Het profiel is permanent eigenaar- en namespace-gebonden en vereist één
 beperkte handmatige Paper-buy en volledige Paper-sell, zonder exchange keys of
 Live-aanroep; het controleert expliciete keuze, trade-/reviewlineage, bevestigde
-les en negatieve BTC/USDT-herinnering na een BTC/EUR-les. De officiële
-beschermde proef blijft uit tot de laatste main-CI, Auto Deploy en publieke
-SHA-pariteit van deze statusupdate zijn geverifieerd.
+les en negatieve BTC/USDT-herinnering na een BTC/EUR-les. De onafhankelijke
+beschermde proef op publieke SHA `8e148aee76df5d88644b024f92093394557f4e1a`
+is **NOT_ACCEPTED**: [workflow 47519404561](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47519404561)
+eindigde in de koopfase met `advice_paper_runtime_failed`. Het gesaniteerde
+rapport heeft SHA-256 `d2ae6807e2a7b8977184cca7e61e4020ba0929f8df70c31ae3aee7fab6880fb4`;
+het meldt nul Live-aanroepen en een inactief gequarantaineerde fixture.
+De exacte read-only [audit 47519651811](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47519651811)
+vond één Paper-orderrij en `safe_to_cleanup=false` (rapport-SHA-256
+`de46fff26240fdb240384c1e62382c2779d0af24b8f4d1fd09de7c85ab29e03c`).
+Er is geen cleanup of tweede financiële proef gestart. Een QA-only diagnose
+onderzoekt eerst de bestaande guardcategorieën zonder de veiligheidsgrens te
+versoepelen; koopoorzaak, gesloten review en negatieve BTC/USDT-lesread zijn
+nog niet bewezen.
 
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
