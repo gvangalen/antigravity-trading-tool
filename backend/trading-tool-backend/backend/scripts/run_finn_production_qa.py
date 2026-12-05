@@ -99,6 +99,9 @@ ALLOWED_PROFILES = {
     "confirmed_lesson_pair_journey",
     "confirmed_lesson_pair_fixture_audit",
     "confirmed_lesson_pair_fixture_cleanup",
+    "finn_learning_memory_journey",
+    "finn_learning_memory_fixture_audit",
+    "finn_learning_memory_fixture_cleanup",
 }
 SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS = frozenset({
     "portfolio_paper_fx_schema_database_unavailable",
@@ -108,6 +111,14 @@ SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS = frozenset({
     "portfolio_paper_fx_schema_missing_column",
     "portfolio_paper_fx_schema_manifest_forbidden",
 })
+
+
+def learning_memory_recovery_safe(result: dict) -> bool:
+    return (result.get("state") == "NO_RETAINED_FIXTURE"
+            or (result.get("state") == "QUARANTINED_INACTIVE"
+                and result.get("safe_to_cleanup") is True)
+            or (result.get("state") == "CLEANED"
+                and result.get("cleanup_verified") is True))
 SAFE_CLOSED_PAPER_CHAT_ERRORS = frozenset({
     "closed_paper_review_fixture_not_authorized",
     "closed_paper_review_chat_first_turn_failed",
@@ -477,6 +488,11 @@ def profile_error_category(profile: str, error: Exception) -> str:
         from backend.scripts.probe_protected_confirmed_lesson_pairs import FAILURES
         code = str(error)
         return code if code in FAILURES else "lesson_pair_runtime_failed"
+    if profile in {"finn_learning_memory_journey", "finn_learning_memory_fixture_audit",
+                   "finn_learning_memory_fixture_cleanup"}:
+        from backend.scripts.probe_protected_finn_learning_memory import FAILURES
+        code = str(error)
+        return code if code in FAILURES else "learning_memory_runtime_failed"
     if profile == "portfolio_paper_fx_schema":
         code = str(error)
         return (code if code in SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS
@@ -4801,6 +4817,47 @@ def main() -> int:
                     "failed" if report[args.profile].get("result") == "FAIL" else "passed"
                 )
                 report["qa_status"] = "COMPLETED"
+            elif args.profile == "finn_learning_memory_journey":
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_LEARNING_MEMORY") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"):
+                    raise ValueError("learning_memory_not_authorized")
+                from backend.scripts.probe_protected_finn_learning_memory import run as run_memory
+
+                report["protected_profile_attempted"] = True
+                report["qa_status"] = "INCOMPLETE"
+                report["outcome"] = "incomplete"
+                report["safety"]["read_only_profile"] = False
+                report["safety"]["confirmation_calls"] = None
+                report["safety"]["execution_calls"] = None
+                report["safety"]["live_trading_calls"] = None
+                report[args.profile] = run_memory(fixture_namespace or "", args.release_sha)
+                report["safety"]["confirmation_calls"] = report[args.profile].get("confirmations", 0)
+                report["safety"]["execution_calls"] = report[args.profile].get("executions", 0)
+                report["safety"]["live_trading_calls"] = report[args.profile]["live_calls"]
+                report["outcome"] = "passed" if report[args.profile]["result"] == "PASS" else "failed"
+                report["qa_status"] = "COMPLETED"
+            elif args.profile in {"finn_learning_memory_fixture_audit",
+                                       "finn_learning_memory_fixture_cleanup"}:
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"
+                        or (os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") == "1") !=
+                           (args.profile == "finn_learning_memory_fixture_cleanup")):
+                    raise ValueError("learning_memory_not_authorized")
+                from backend.scripts.probe_protected_finn_learning_memory import audit, cleanup
+
+                report["protected_profile_attempted"] = True
+                report["safety"]["read_only_profile"] = (
+                    args.profile == "finn_learning_memory_fixture_audit")
+                report[args.profile] = (
+                    audit(args.run_label, args.release_sha)
+                    if args.profile == "finn_learning_memory_fixture_audit"
+                    else cleanup(args.run_label, args.release_sha))
+                safe = learning_memory_recovery_safe(report[args.profile])
+                report["outcome"] = "passed" if safe else "failed"
+                report["qa_status"] = "COMPLETED" if safe else "INCOMPLETE"
             elif args.profile == "portfolio_paper_fx_schema":
                 if args.manifest_id != "none" or args.manifest_bundle_path:
                     raise ValueError("portfolio_paper_fx_schema_manifest_forbidden")
