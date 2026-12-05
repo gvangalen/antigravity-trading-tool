@@ -236,7 +236,8 @@ def test_negative_preference_requires_completed_verified_read():
 
 def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
     statements = []
-    rows = [("completed", {"verifier_status": "passed", "content": "private answer"},
+    rows = [("run-secret", "conversation-secret", "completed",
+             {"verifier_status": "passed", "content": "private answer"},
              {"responses_exchange": {"tool_trace": [{
                  "name": "get_closed_trade_review", "result": {"results": [
                      {"scope": "read_review_history", "status": "completed", "data": {"secret": "x"}},
@@ -246,6 +247,11 @@ def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
                  ]},
              }]}})]
 
+    tool_rows = [("read_review_history", "completed", True),
+                 ("read_portfolio", "completed", True),
+                 ("read_profile", "completed", True),
+                 ("read_confirmed_lessons", "failed", False)]
+
     class Cursor:
         def __enter__(self):
             return self
@@ -253,8 +259,11 @@ def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
             pass
         def execute(self, sql, params):
             statements.append((sql, params))
+            self.sql = sql
         def fetchall(self):
-            return rows
+            return tool_rows if "FROM finn_v2_tool_calls" in self.sql else rows
+        def fetchone(self):
+            return (0,)
 
     result = probe._paper_read_diagnostic(SimpleNamespace(cursor=Cursor), 99)
     assert result == {"turn": "completed", "verifier": "passed",
@@ -263,15 +272,21 @@ def test_exact_paper_read_diagnostic_is_owner_bound_and_allowlisted():
                       "scope_statuses": {
                           "read_review_history": "completed", "read_portfolio": "completed",
                           "read_profile": "completed", "read_confirmed_lessons": "unavailable",
-                      }}
+                      }, "tool_call_scopes": {
+                          "read_review_history": "completed", "read_portfolio": "completed",
+                          "read_profile": "completed", "read_confirmed_lessons": "failed",
+                      }, "fresh_conversation": True}
     assert statements[0][1] == (99, probe.PAPER_COACH_QUESTION)
     assert "c.user_id=r.user_id" in statements[0][0]
     assert "c.conversation_id=r.conversation_id" in statements[0][0]
+    assert statements[1][1] == (99, "conversation-secret", "run-secret")
+    assert statements[2][1] == (99, "run-secret")
+    assert "FROM finn_v2_tool_calls" in statements[2][0]
     assert "private answer" not in str(result) and "secret" not in str(result)
     rows.clear()
     assert probe._paper_read_diagnostic(SimpleNamespace(cursor=Cursor), 99) == {
         "turn": "missing_or_multiple"}
-    rows.append(("completed", {"verifier_status": []},
+    rows.append(("run-secret", "conversation-secret", "completed", {"verifier_status": []},
                  {"responses_exchange": {"tool_trace": [{
                      "name": "get_closed_trade_review", "result": {"results": [
                          {"scope": "read_review_history", "status": []},
