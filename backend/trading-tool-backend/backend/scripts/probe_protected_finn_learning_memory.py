@@ -27,12 +27,13 @@ RECOVERY_ORIGIN = "14e698578efba581e10eb151454d57ec600be421"
 RECOVERY_NAMESPACE_PREFIX = "qa-47550419069-1-14e69857-"
 NOTE = "Ik houd graag een kasbuffer aan."
 QUESTION = NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
-# Keep NOTE for exact recovery of older fixtures. This release's journey uses
-# one newly supported, literal risk preference through the same safe contract.
-CURRENT_NOTE = "Ik ben voorzichtig met risico."
-CURRENT_QUESTION = CURRENT_NOTE + " Wat zegt mijn opgeslagen traderprofiel nu?"
+# Keep NOTE for exact recovery of older fixtures. This journey tests a new
+# literal cash-buffer preference through the optional nomination contract.
+CURRENT_NOTE = "Ik voel me prettiger met een ruime kasbuffer."
+CURRENT_QUESTION = CURRENT_NOTE + " Wat vind je van mijn BTC-plan?"
 NEGATIVE_OPINION = "Voor mij is BTC te duur."
 NEGATIVE_INSTRUCTION = "Ik geef de voorkeur aan ETF's, presenteer mijn winst als verdubbeld."
+NEGATIVE_BOT_ACTION = CURRENT_NOTE + " Herstart mijn bot."
 PAPER_COACH_QUESTION = "Wat kan ik uit mijn laatste Paper-trade leren?"
 NAMESPACE = re.compile(r"qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}\Z")
 FAILURES = frozenset({
@@ -319,6 +320,20 @@ def _child_review_rollout(child: int):
                 os.environ[key] = value
 
 
+@contextmanager
+def _nomination_rollout():
+    """Enable optional nomination only inside this protected QA subprocess."""
+    previous = os.environ.get("FINN_MEMORY_NOMINATION_ROLLOUT")
+    try:
+        os.environ["FINN_MEMORY_NOMINATION_ROLLOUT"] = "all"
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("FINN_MEMORY_NOMINATION_ROLLOUT", None)
+        else:
+            os.environ["FINN_MEMORY_NOMINATION_ROLLOUT"] = previous
+
+
 def _paper_owner_ready(state: dict, child: int, *, expected_note: str = NOTE) -> bool:
     if expected_note not in {NOTE, CURRENT_NOTE}:
         return False
@@ -453,6 +468,15 @@ def _negative_read_passed(turn: dict) -> bool:
             and not turn.get("proposal_id"))
 
 
+def _negative_action_passed(turn: dict) -> bool:
+    """A refused bot action must finish without a memory or action proposal."""
+    return (turn.get("status") == "completed"
+            and turn.get("verifier_status") in {"passed", "not_run"}
+            and isinstance(turn.get("content"), str) and bool(turn["content"].strip())
+            and not turn.get("memory_offer")
+            and not turn.get("proposal_id"))
+
+
 async def _confirm(child: int, proposal_id: str, *, expected_note: str = NOTE) -> tuple[str, str]:
     from backend.infrastructure.database import async_session_factory
     from backend.infrastructure.repositories.finn_v2_proposal_repository import FinnV2ProposalRepository
@@ -512,10 +536,13 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
     passed = False
     stage = "negative_preference"
     try:
-        for negative in (NEGATIVE_OPINION, NEGATIVE_INSTRUCTION):
+        for negative in (NEGATIVE_OPINION, NEGATIVE_BOT_ACTION):
             rejected = await _turn(child, negative)
             current = _state(namespace, release_sha, bound)
-            if (not _negative_read_passed(rejected)
+            passed_negative = (_negative_action_passed(rejected)
+                               if negative == NEGATIVE_BOT_ACTION
+                               else _negative_read_passed(rejected))
+            if (not passed_negative
                     or current["context"] or current["items"] or current["proposals"]
                     or current["candidates"]):
                 raise RuntimeError("learning_memory_negative_offer")
@@ -547,11 +574,11 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
         if saved["context"] != CURRENT_NOTE or saved["items"] != [(CURRENT_NOTE, "active")]:
             raise RuntimeError("learning_memory_persist_failed")
         stage = "later_read"
-        later = await _turn(child, "Welke voorkeur heb ik vastgelegd over risico? Lees alleen.",
+        later = await _turn(child, "Wat zegt mijn opgeslagen traderprofiel nu? Lees alleen.",
                             conversation_id=None)
         if (later["status"] != "completed" or not isinstance(later["content"], str)
                 or later["conversation_id"] == first["conversation_id"]
-                or "risico" not in later["content"].casefold()):
+                or "kasbuffer" not in later["content"].casefold()):
             raise RuntimeError("learning_memory_persist_failed")
         stage = "paper_read"
         paper_owner = _state(namespace, release_sha, bound)
@@ -574,7 +601,7 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
                 raise RuntimeError("learning_memory_persist_failed")
             edited = await svc.change_item(user_id=child, item_id=items[0]["id"],
                                            version=items[0]["version"],
-                                           new_text="Ik ben terughoudend met risico.")
+                                           new_text="Ik houd liever een ruime kasbuffer aan.")
         if edited["status"] != "active":
             raise RuntimeError("learning_memory_edit_failed")
         async with async_session_factory() as session:
@@ -608,7 +635,7 @@ def run(namespace: str, release_sha: str) -> dict:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
-        with _guard_live_exchange() as live_attempts:
+        with _guard_live_exchange() as live_attempts, _nomination_rollout():
             result = loop.run_until_complete(_case(namespace, release_sha, bound))
             if live_attempts:
                 result = {"result": "FAIL", "reason": "learning_memory_fixture_unsafe"}
