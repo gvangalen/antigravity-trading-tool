@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN 3.0: bevestigd chatgeheugen en Paper-adviesuitkomst (5 december 2026)
 
-Phase: `LIVE_QA_PARTIAL_EXACT_PAIR_REPAIR_IN_BUILD`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
+Phase: `LIVE_QA_PARTIAL_PAPER_OUTCOME_PROFILE_DEPLOY_PENDING`. [PR #1524](https://github.com/gvangalen/antigravity-trading-tool/pull/1524)
 bouwt een begrensde leerketen. FINN biedt een expliciet in gewone chat genoemde
 voorkeur afzonderlijk als bewerkbaar profielvoorstel aan; alleen na bevestiging
 wordt de notitie duurzaam opgeslagen, en de gebruiker kan haar later aanpassen
@@ -82,8 +82,14 @@ development 20/20 met 14 geverifieerde providerantwoorden (SHA-256
 `c8eb784786ccd65da985ec2dddb4c8cc9fb823351873c7dfa97631ce9124321c`),
 regression 109/109 met 74 geverifieerde providerantwoorden (SHA-256
 `a8587bebc85203df706cf7d3000ffdad0ca869c3c4cf61785c462c240ee2ace8`);
-parse en validatie waren schoon. PR-CI, deploy en nieuwe live QA zijn voor
-deze reparatie nog gaande. Claim nog geen
+parse en validatie waren schoon. [PR #1528](https://github.com/gvangalen/antigravity-trading-tool/pull/1528)
+had vijf groene [PR-CI-jobs](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47516215613)
+en is gemerged als `82a89a599e1d5c1f72d28530429fef0004ad92a9`.
+De vijf [main-CI-jobs](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47516860535)
+en [Auto Deploy](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47517392728)
+slaagden. GitHub main, backend health en frontend build-info rapporteerden
+daarna HTTP 200 en exact deze SHA. Nieuwe live QA voor de Paper-resultaatketen
+is nog niet uitgevoerd. Claim nog geen
 algemene exact-paarveiligheid voor alle reviewroutes of vergelijking van twee
 positief genoemde paren. De RSI-release hieronder heeft alleen een gescopeerd
 positief live verdict; haar stale- en Smart-DCA-grenzen blijven apart open.
@@ -94,6 +100,18 @@ paarbinding dus niet positief bewijzen en is vóór enige fixtureactie
 fail-closed buiten gebruik gesteld. De bestaande exact-run audit- en
 cleanuproutes blijven beschikbaar. Het nieuwe Paper-resultaatprofiel in
 PR #1527 is de bedoelde positieve acceptatieproef.
+Deze QA-only [PR #1527](https://github.com/gvangalen/antigravity-trading-tool/pull/1527)
+is na een onafhankelijke Security-herreview en vijf groene
+[PR-CI-jobs](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47516936846)
+gemerged als `8cf1a1d61fdce7960d40ed0da35582adc7fe6460`.
+De QA-only gerichte suite had **181/181** geslaagde tests; Security draaide
+**23/23** gerichte tests op de byte-identieke rebased diff zonder blocker.
+Het profiel is permanent eigenaar- en namespace-gebonden en vereist één
+beperkte handmatige Paper-buy en volledige Paper-sell, zonder exchange keys of
+Live-aanroep; het controleert expliciete keuze, trade-/reviewlineage, bevestigde
+les en negatieve BTC/USDT-herinnering na een BTC/EUR-les. De officiële
+beschermde proef blijft uit tot de laatste main-CI, Auto Deploy en publieke
+SHA-pariteit van deze statusupdate zijn geverifieerd.
 
 ## Exacte-paar-RSI na feedrelease (4 december 2026)
 
