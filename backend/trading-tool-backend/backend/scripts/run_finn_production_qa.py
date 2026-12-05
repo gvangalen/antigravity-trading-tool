@@ -102,6 +102,9 @@ ALLOWED_PROFILES = {
     "finn_learning_memory_journey",
     "finn_learning_memory_fixture_audit",
     "finn_learning_memory_fixture_cleanup",
+    "finn_advice_paper_result_journey",
+    "finn_advice_paper_result_fixture_audit",
+    "finn_advice_paper_result_fixture_cleanup",
 }
 SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS = frozenset({
     "portfolio_paper_fx_schema_database_unavailable",
@@ -493,6 +496,12 @@ def profile_error_category(profile: str, error: Exception) -> str:
         from backend.scripts.probe_protected_finn_learning_memory import FAILURES
         code = str(error)
         return code if code in FAILURES else "learning_memory_runtime_failed"
+    if profile in {"finn_advice_paper_result_journey",
+                   "finn_advice_paper_result_fixture_audit",
+                   "finn_advice_paper_result_fixture_cleanup"}:
+        from backend.scripts.probe_protected_finn_advice_paper_result import ALLOWED_ERRORS
+        code = str(error)
+        return code if code in ALLOWED_ERRORS else "advice_paper_runtime_failed"
     if profile == "portfolio_paper_fx_schema":
         code = str(error)
         return (code if code in SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS
@@ -4856,6 +4865,47 @@ def main() -> int:
                     if args.profile == "finn_learning_memory_fixture_audit"
                     else cleanup(args.run_label, args.release_sha))
                 safe = learning_memory_recovery_safe(report[args.profile])
+                report["outcome"] = "passed" if safe else "failed"
+                report["qa_status"] = "COMPLETED" if safe else "INCOMPLETE"
+            elif args.profile == "finn_advice_paper_result_journey":
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_ADVICE_PAPER_RESULT") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") != "1"):
+                    raise ValueError("advice_paper_not_authorized")
+                from backend.scripts.probe_protected_finn_advice_paper_result import run as run_advice_paper
+
+                report["protected_profile_attempted"] = True
+                report["qa_status"] = "INCOMPLETE"
+                report["outcome"] = "incomplete"
+                report["safety"]["read_only_profile"] = False
+                report["safety"]["execution_calls"] = None
+                report["safety"]["live_trading_calls"] = None
+                report[args.profile] = run_advice_paper(fixture_namespace or "", args.release_sha)
+                report["safety"]["live_trading_calls"] = report[args.profile]["live_calls"]
+                report["outcome"] = "passed" if report[args.profile]["result"] == "PASS" else "failed"
+                report["qa_status"] = "COMPLETED"
+            elif args.profile in {"finn_advice_paper_result_fixture_audit",
+                                       "finn_advice_paper_result_fixture_cleanup"}:
+                if (args.manifest_id != "none" or args.manifest_bundle_path
+                        or os.getenv("FINN_QA_ALLOW_ADVICE_PAPER_RECOVERY") != "1"
+                        or os.getenv("FINN_QA_ALLOW_FIXTURE_EXECUTION") == "1"
+                        or (os.getenv("FINN_QA_ALLOW_FIXTURE_ACTIONS") == "1") !=
+                           (args.profile == "finn_advice_paper_result_fixture_cleanup")):
+                    raise ValueError("advice_paper_not_authorized")
+                from backend.scripts.probe_protected_finn_advice_paper_result import audit, cleanup
+
+                report["protected_profile_attempted"] = True
+                report["safety"]["read_only_profile"] = (
+                    args.profile == "finn_advice_paper_result_fixture_audit")
+                report[args.profile] = (
+                    audit(args.run_label, args.release_sha)
+                    if args.profile == "finn_advice_paper_result_fixture_audit"
+                    else cleanup(args.run_label, args.release_sha))
+                state = report[args.profile]
+                safe = (state.get("safe_to_cleanup") is True
+                        if args.profile == "finn_advice_paper_result_fixture_audit"
+                        else state.get("cleanup_verified") is True)
                 report["outcome"] = "passed" if safe else "failed"
                 report["qa_status"] = "COMPLETED" if safe else "INCOMPLETE"
             elif args.profile == "portfolio_paper_fx_schema":
