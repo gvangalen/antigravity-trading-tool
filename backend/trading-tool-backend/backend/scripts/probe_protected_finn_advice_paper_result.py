@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from backend.scripts import probe_protected_score2_stale_paper as fixture
@@ -101,6 +102,27 @@ def _reviews_match_ledger_ids(reviews: list, ledger: list, side_by_order: dict) 
                        if side_by_order.get(row[5]) == "sell"}
     return all(review[4] in buy_ledger_ids and review[5] in sell_ledger_ids
                and review[4] != review[5] for review in reviews)
+
+
+@contextmanager
+def _guard_manual_exchange(attempts: list):
+    """Block the direct BotService exchange path in this isolated QA process."""
+    from backend.services.exchange_service import ExchangeService
+
+    original_client = ExchangeService.__dict__["get_client"]
+    original_order = ExchangeService.__dict__["create_order"]
+
+    async def blocked(*_args, **_kwargs):
+        attempts.append(True)
+        raise RuntimeError("advice_paper_fixture_unsafe")
+
+    ExchangeService.get_client = staticmethod(blocked)
+    ExchangeService.create_order = staticmethod(blocked)
+    try:
+        yield
+    finally:
+        ExchangeService.get_client = original_client
+        ExchangeService.create_order = original_order
 
 
 def _source() -> int:
@@ -276,7 +298,7 @@ async def _choice(child: int, run_id: str, market_id: int) -> str:
     return decision
 
 
-async def _paper_order(child: int, bot: int, *, side: str,
+async def _paper_order(child: int, bot: int, market_id: int, *, side: str,
                        quantity: float, amount: float, advice_id: str | None = None) -> dict:
     from backend.infrastructure.database import async_session_factory
     from backend.schemas.bot_schema import BotManualOrderSchema
@@ -295,6 +317,8 @@ async def _paper_order(child: int, bot: int, *, side: str,
             idempotency_key=key, advice_decision_id=advice_id)
         preview = await service.preview_manual_order(payload, child)
         if (preview.get("ok") is not True or preview.get("blocked")
+                or preview.get("is_live") is not False
+                or (preview.get("draft") or {}).get("paper_or_live") != "paper"
                 or preview.get("price_currency") != "EUR"
                 or not preview.get("paper_preview_token")
                 or float(preview.get("gross_eur") or 0) > 10):
@@ -303,6 +327,12 @@ async def _paper_order(child: int, bot: int, *, side: str,
         payload.price = float(preview["price"])
         payload.value_eur = float(preview["gross_eur"])
         payload.paper_preview_token = preview["paper_preview_token"]
+        current_bot = await service.repository.get_bot_config(child, bot)
+        if (not current_bot or current_bot.get("is_live") is not False
+                or current_bot.get("mode") != "manual"
+                or current_bot.get("is_active") is not True
+                or current_bot.get("market_id") != market_id):
+            raise RuntimeError("advice_paper_fixture_unsafe")
         result = await service.create_manual_order(payload, child)
         if (result.get("status") != "filled" or result.get("duplicate")
                 or result.get("mode") != "manual"):
@@ -604,14 +634,14 @@ async def _case(namespace: str, origin_sha: str, bound: int,
         decision = await _choice(child, run_id, market_id)
         stage = "buy"
         with _fixture_review_rollout(child):
-            buy = await _paper_order(child, bot, side="buy", quantity=0.00005,
+            buy = await _paper_order(child, bot, market_id, side="buy", quantity=0.00005,
                                      amount=5.0, advice_id=decision)
             _verify_buy(child, bot, market_id, decision, int(buy["order_id"]))
             qty = await _position(child, bot)
             if qty <= 0:
                 raise RuntimeError("advice_paper_buy_failed")
             stage = "sell"
-            await _paper_order(child, bot, side="sell", quantity=qty, amount=5.0)
+            await _paper_order(child, bot, market_id, side="sell", quantity=qty, amount=5.0)
         if abs(await _position(child, bot)) > 1e-8:
             raise RuntimeError("advice_paper_sell_failed")
         stage = "review"
@@ -657,7 +687,7 @@ def run(namespace: str, current_sha: str) -> dict:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
-        with _guard_live_exchange() as live_attempts:
+        with _guard_live_exchange() as live_attempts, _guard_manual_exchange(live_attempts):
             result = loop.run_until_complete(_case(namespace, current_sha, bound,
                                                    live_attempts))
             result["live_calls"] = len(live_attempts)

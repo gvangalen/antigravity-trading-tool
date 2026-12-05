@@ -144,6 +144,22 @@ def test_no_worker_or_shared_market_write_in_probe():
     assert "INSERT INTO market_data" not in source
     assert "UPDATE market_data" not in source
     assert "_guard_live_exchange()" in source
+    assert "_guard_manual_exchange(live_attempts)" in source
+
+
+def test_direct_manual_exchange_paths_are_blocked_and_restored():
+    from backend.services.exchange_service import ExchangeService
+
+    original_client = ExchangeService.__dict__["get_client"]
+    original_order = ExchangeService.__dict__["create_order"]
+    attempts = []
+    with probe._guard_manual_exchange(attempts):
+        for operation in (ExchangeService.get_client, ExchangeService.create_order):
+            with pytest.raises(RuntimeError, match="advice_paper_fixture_unsafe"):
+                asyncio.run(operation())
+    assert attempts == [True, True]
+    assert ExchangeService.__dict__["get_client"] is original_client
+    assert ExchangeService.__dict__["create_order"] is original_order
 
 
 def test_unsafe_preview_never_calls_paper_order(monkeypatch):
@@ -167,7 +183,8 @@ def test_unsafe_preview_never_calls_paper_order(monkeypatch):
         async def preview_manual_order(self, payload, _owner):
             calls.append(("preview", payload.side, payload.advice_decision_id))
             return {"ok": True, "blocked": False, "price_currency": "EUR",
-                    "paper_preview_token": "signed-preview", "gross_eur": 11}
+                    "paper_preview_token": "signed-preview", "gross_eur": 11,
+                    "is_live": False, "draft": {"paper_or_live": "paper"}}
         async def create_manual_order(self, *_):
             calls.append(("execute",))
             return {"status": "filled", "mode": "manual", "order_id": 1}
@@ -175,9 +192,57 @@ def test_unsafe_preview_never_calls_paper_order(monkeypatch):
     monkeypatch.setattr(database, "async_session_factory", Session)
     monkeypatch.setattr(bot_service, "BotService", Service)
     with pytest.raises(RuntimeError, match="advice_paper_preview_failed"):
-        asyncio.run(probe._paper_order(99, 7, side="buy", quantity=0.00005,
+        asyncio.run(probe._paper_order(99, 7, 31, side="buy", quantity=0.00005,
                                        amount=5.0, advice_id="finn-advice-" + "a" * 32))
     assert calls == [("preview", "buy", "finn-advice-" + "a" * 32)]
+
+
+@pytest.mark.parametrize("unsafe", ["live_preview", "live_draft", "live_bot",
+                                    "wrong_market", "inactive_bot"])
+def test_paper_order_rechecks_preview_and_bot_before_execution(monkeypatch, unsafe):
+    from backend.infrastructure import database
+    from backend.services import bot_service
+
+    calls = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_):
+            pass
+
+    class Repository:
+        async def get_bot_config(self, owner, bot):
+            calls.append(("bot_read", owner, bot))
+            return {"is_live": unsafe == "live_bot", "mode": "manual",
+                    "is_active": unsafe != "inactive_bot",
+                    "market_id": 32 if unsafe == "wrong_market" else 31}
+
+    class Service:
+        def __init__(self, _session):
+            self.repository = Repository()
+        async def get_paper_price_eur(self, *_):
+            return {"quote_currency": "EUR", "price_eur": 100000,
+                    "source_observed_at": datetime.now(timezone.utc).isoformat()}
+        async def preview_manual_order(self, *_):
+            return {"ok": True, "blocked": False, "price_currency": "EUR",
+                    "paper_preview_token": "signed-preview", "gross_eur": 5,
+                    "quantity": 0.00005, "price": 100000,
+                    "is_live": unsafe == "live_preview",
+                    "draft": {"paper_or_live": "live" if unsafe == "live_draft" else "paper"}}
+        async def create_manual_order(self, *_):
+            calls.append(("execute",))
+            return {"status": "filled", "mode": "manual", "order_id": 1}
+
+    monkeypatch.setattr(database, "async_session_factory", Session)
+    monkeypatch.setattr(bot_service, "BotService", Service)
+    with pytest.raises(RuntimeError, match=("advice_paper_preview_failed"
+                                            if unsafe in {"live_preview", "live_draft"}
+                                            else "advice_paper_fixture_unsafe")):
+        asyncio.run(probe._paper_order(99, 7, 31, side="buy", quantity=0.00005,
+                                       amount=5.0))
+    assert ("execute",) not in calls
+    assert ("bot_read", 99, 7) in calls if unsafe not in {"live_preview", "live_draft"} else not calls
 
 
 def test_cleanup_rechecks_bot_inactive_before_any_delete(monkeypatch):
