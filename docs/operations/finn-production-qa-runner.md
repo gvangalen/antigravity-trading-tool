@@ -715,6 +715,10 @@ with actions=true and execution=false, followed by another audit for
 `NO_RETAINED_FIXTURE`. Cleanup locks the exact child and requires the owner,
 namespace, release SHA, no keys/trade rows, bounded terminal runs and expected
 memory/proposal rows. Unknown rows or failed deletion roll back.
+For a failed fixture from release X, audit and cleanup may run on later code
+release Y: checkout identity remains Y, while the child's full origin SHA is
+read from its exact marker/namespace/bound-owner record and must match the
+SHA prefix embedded in the prior namespace. A mismatched child is not cleaned.
 
 This profile tests the preference lifecycle and a later profile read. It does
 not prove exact BTC-pair selection, visible browser UI, public polling/SSE, or

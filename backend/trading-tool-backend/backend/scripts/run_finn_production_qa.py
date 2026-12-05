@@ -111,6 +111,14 @@ SAFE_PORTFOLIO_PAPER_FX_SCHEMA_ERRORS = frozenset({
     "portfolio_paper_fx_schema_missing_column",
     "portfolio_paper_fx_schema_manifest_forbidden",
 })
+
+
+def learning_memory_recovery_safe(result: dict) -> bool:
+    return (result.get("state") == "NO_RETAINED_FIXTURE"
+            or (result.get("state") == "QUARANTINED_INACTIVE"
+                and result.get("safe_to_cleanup") is True)
+            or (result.get("state") == "CLEANED"
+                and result.get("cleanup_verified") is True))
 SAFE_CLOSED_PAPER_CHAT_ERRORS = frozenset({
     "closed_paper_review_fixture_not_authorized",
     "closed_paper_review_chat_first_turn_failed",
@@ -4847,8 +4855,9 @@ def main() -> int:
                     audit(args.run_label, args.release_sha)
                     if args.profile == "finn_learning_memory_fixture_audit"
                     else cleanup(args.run_label, args.release_sha))
-                report["outcome"] = "passed"
-                report["qa_status"] = "COMPLETED"
+                safe = learning_memory_recovery_safe(report[args.profile])
+                report["outcome"] = "passed" if safe else "failed"
+                report["qa_status"] = "COMPLETED" if safe else "INCOMPLETE"
             elif args.profile == "portfolio_paper_fx_schema":
                 if args.manifest_id != "none" or args.manifest_bundle_path:
                     raise ValueError("portfolio_paper_fx_schema_manifest_forbidden")

@@ -52,12 +52,42 @@ def _bound(namespace: str, release_sha: str, *, action: str = "run") -> int:
             or os.getenv(flag) != "1" or not value.isdecimal() or int(value) <= 0
             or not NAMESPACE.fullmatch(namespace)
             or not re.fullmatch(r"[0-9a-f]{40}", release_sha)
-            or namespace.split("-")[3] != release_sha[:8]
+            or (action == "run" and namespace.split("-")[3] != release_sha[:8])
             or (actions, execution) != ({"run": (True, False),
                                          "audit": (False, False),
                                          "cleanup": (True, False)}[action])):
         raise RuntimeError("learning_memory_not_authorized")
     return int(value)
+
+
+def _fixture_origin_sha(namespace: str, current_sha: str, bound: int) -> str:
+    """Recover only the exact marked child; current SHA remains checkout identity."""
+    conn = fixture._connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT email,role,is_active,ai_preferences FROM users
+                           WHERE ai_preferences->>'qa_namespace'=%s OR email=%s""",
+                        (namespace, f"learning-memory-{namespace}@tradamind.example"))
+            rows = cur.fetchall()
+        if not rows:
+            return current_sha
+        if len(rows) != 1:
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        email, role, active, prefs = rows[0]
+        origin = (prefs or {}).get("qa_release_sha")
+        if (email != f"learning-memory-{namespace}@tradamind.example"
+                or role != "user" or active is not False
+                or (prefs or {}).get("qa_fixture") != MARKER
+                or (prefs or {}).get("qa_namespace") != namespace
+                or (prefs or {}).get("qa_bound_owner") != bound
+                or not isinstance(origin, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", origin)
+                or origin[:8] != namespace.split("-")[3]):
+            raise RuntimeError("learning_memory_fixture_unsafe")
+        return origin
+    finally:
+        conn.rollback()
+        conn.close()
 
 
 def _seed(namespace: str, release_sha: str, bound: int) -> int:
@@ -96,15 +126,16 @@ def _state(namespace: str, release_sha: str, bound: int, *, conn=None) -> dict:
         conn = fixture._connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("""SELECT id,role,is_active,ai_preferences FROM users
+            cur.execute("""SELECT id,email,role,is_active,ai_preferences FROM users
                            WHERE ai_preferences->>'qa_namespace'=%s FOR UPDATE""", (namespace,))
             rows = cur.fetchall()
             if not rows:
                 return {"exists": False, "safe": True}
             if len(rows) != 1:
                 raise RuntimeError("learning_memory_fixture_unsafe")
-            child, role, active, prefs = rows[0]
-            if (role != "user" or active is not False
+            child, email, role, active, prefs = rows[0]
+            if (email != f"learning-memory-{namespace}@tradamind.example"
+                    or role != "user" or active is not False
                     or (prefs or {}).get("qa_fixture") != MARKER
                     or (prefs or {}).get("qa_bound_owner") != bound
                     or (prefs or {}).get("qa_release_sha") != release_sha):
@@ -236,11 +267,7 @@ async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
     async with async_session_factory() as session:
         proposal = await FinnV2ProposalRepository(session).get_by_id_for_user(
             proposal_id=proposal_id, user_id=child)
-        change = ((proposal.payload_json or {}).get("change") or {}) if proposal else {}
-        if (proposal is None or proposal.operation_type != "save_trader_profile"
-                or change.get("context_update_mode") != "append"
-                or set(change.get("profile_fields") or {}) != {"trader_context"}
-                or (change.get("profile_fields") or {}).get("trader_context") != NOTE):
+        if not _safe_note_proposal(proposal):
             raise RuntimeError("learning_memory_fixture_unsafe")
         token, _ = await FinnV2ConfirmationService(session).issue_confirmation_token(
             proposal_id=proposal_id, user_id=child)
@@ -261,6 +288,22 @@ async def _confirm(child: int, proposal_id: str) -> tuple[str, str]:
             proposal_id=proposal_id, user_id=child,
             idempotency_key=key, expected_payload_hash=digest)
     return first.status, replay.status
+
+
+def _safe_note_proposal(proposal) -> bool:
+    if proposal is None or proposal.operation_type != "save_trader_profile":
+        return False
+    payload = proposal.payload_json or {}
+    if not isinstance(payload, dict):
+        return False
+    change = payload.get("change") or {}
+    if not isinstance(change, dict):
+        return False
+    fields = change.get("profile_fields") or {}
+    return (isinstance(fields, dict)
+            and change.get("context_update_mode") == "append"
+            and set(fields) == {"trader_context"}
+            and fields["trader_context"] == NOTE)
 
 
 async def _case(namespace: str, release_sha: str, bound: int) -> dict:
@@ -360,12 +403,14 @@ def run(namespace: str, release_sha: str) -> dict:
 
 def audit(namespace: str, release_sha: str) -> dict:
     bound = _bound(namespace, release_sha, action="audit")
-    state = _state(namespace, release_sha, bound)
+    fixture_sha = _fixture_origin_sha(namespace, release_sha, bound)
+    state = _state(namespace, fixture_sha, bound)
     return {"state": "QUARANTINED_INACTIVE" if state["exists"] else "NO_RETAINED_FIXTURE",
             "safe_to_cleanup": state["safe"]}
 
 
 def cleanup(namespace: str, release_sha: str) -> dict:
     bound = _bound(namespace, release_sha, action="cleanup")
-    _cleanup(namespace, release_sha, bound)
+    fixture_sha = _fixture_origin_sha(namespace, release_sha, bound)
+    _cleanup(namespace, fixture_sha, bound)
     return {"state": "CLEANED", "cleanup_verified": True}

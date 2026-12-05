@@ -1,8 +1,10 @@
 """Safety gates for the isolated FINN memory QA journey."""
 
 import pytest
+from types import SimpleNamespace
 
 from backend.scripts import probe_protected_finn_learning_memory as probe
+from backend.scripts.run_finn_production_qa import learning_memory_recovery_safe
 
 
 SHA = "a" * 40
@@ -24,8 +26,14 @@ def test_exact_profile_flag_boundary(monkeypatch, action, actions, execution, fl
     with pytest.raises(RuntimeError, match="learning_memory_not_authorized"):
         probe._bound(NAMESPACE, SHA, action=action)
     monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", execution)
+    altered = NAMESPACE.replace("aaaaaaaa", "cccccccc")
+    if action == "run":
+        with pytest.raises(RuntimeError, match="learning_memory_not_authorized"):
+            probe._bound(altered, SHA, action=action)
+    else:
+        assert probe._bound(altered, SHA, action=action) == 42
     with pytest.raises(RuntimeError, match="learning_memory_not_authorized"):
-        probe._bound(NAMESPACE.replace("aaaaaaaa", "cccccccc"), SHA, action=action)
+        probe._bound("not-an-exact-namespace", SHA, action=action)
 
 
 def test_unsafe_trade_row_never_reaches_delete(monkeypatch):
@@ -42,7 +50,8 @@ def test_unsafe_trade_row_never_reaches_delete(monkeypatch):
             assert not sql.lstrip().startswith("DELETE")
         def fetchall(self):
             if "FROM users" in self.sql:
-                return [(99, "user", False, {"qa_fixture": probe.MARKER,
+                return [(99, f"learning-memory-{NAMESPACE}@tradamind.example",
+                        "user", False, {"qa_fixture": probe.MARKER,
                         "qa_namespace": NAMESPACE, "qa_bound_owner": 42,
                         "qa_release_sha": SHA})]
             return []
@@ -65,6 +74,125 @@ def test_unsafe_trade_row_never_reaches_delete(monkeypatch):
         probe._cleanup(NAMESPACE, SHA, 42)
     assert any("bot_orders" in sql for sql in statements)
     assert not any(sql.lstrip().startswith("DELETE") for sql in statements)
+
+
+def test_recovery_on_new_checkout_uses_locked_origin(monkeypatch):
+    current_sha = "c" * 40
+    monkeypatch.setenv("FINN_QA_USER_ID", "42")
+    monkeypatch.setenv("FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "0")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+    assert probe._bound(NAMESPACE, current_sha, action="audit") == 42
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, *_):
+            pass
+        def fetchall(self):
+            return [(f"learning-memory-{NAMESPACE}@tradamind.example", "user", False,
+                     {"qa_fixture": probe.MARKER, "qa_namespace": NAMESPACE,
+                      "qa_bound_owner": 42, "qa_release_sha": SHA})]
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    assert probe._fixture_origin_sha(NAMESPACE, current_sha, 42) == SHA
+    with pytest.raises(RuntimeError, match="learning_memory_not_authorized"):
+        probe._bound(NAMESPACE, current_sha, action="run")
+
+
+def test_audit_and_cleanup_bind_origin_after_new_release(monkeypatch):
+    current_sha = "c" * 40
+    monkeypatch.setenv("FINN_QA_USER_ID", "42")
+    monkeypatch.setenv("FINN_QA_ALLOW_LEARNING_MEMORY_RECOVERY", "1")
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_EXECUTION", "0")
+    observed = []
+    def origin(namespace, current, bound):
+        observed.append(("origin", namespace, current, bound))
+        return SHA
+    def state(namespace, fixture_sha, bound):
+        observed.append(("state", namespace, fixture_sha, bound))
+        return {"exists": True, "safe": True}
+    def cleanup(namespace, fixture_sha, bound):
+        observed.append(("cleanup", namespace, fixture_sha, bound))
+        return True
+    monkeypatch.setattr(probe, "_fixture_origin_sha", origin)
+    monkeypatch.setattr(probe, "_state", state)
+    monkeypatch.setattr(probe, "_cleanup", cleanup)
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "0")
+    assert probe.audit(NAMESPACE, current_sha)["safe_to_cleanup"] is True
+    monkeypatch.setenv("FINN_QA_ALLOW_FIXTURE_ACTIONS", "1")
+    assert probe.cleanup(NAMESPACE, current_sha)["cleanup_verified"] is True
+    assert observed == [
+        ("origin", NAMESPACE, current_sha, 42),
+        ("state", NAMESPACE, SHA, 42),
+        ("origin", NAMESPACE, current_sha, 42),
+        ("cleanup", NAMESPACE, SHA, 42),
+    ]
+
+
+@pytest.mark.parametrize("email,owner,origin", [
+    ("ordinary@example.com", 42, SHA),
+    (f"learning-memory-{NAMESPACE}@tradamind.example", 43, SHA),
+    (f"learning-memory-{NAMESPACE}@tradamind.example", 42, "d" * 40),
+])
+def test_recovery_rejects_spoofed_child(monkeypatch, email, owner, origin):
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            pass
+        def execute(self, *_):
+            pass
+        def fetchall(self):
+            return [(email, "user", False, {"qa_fixture": probe.MARKER,
+                    "qa_namespace": NAMESPACE, "qa_bound_owner": owner,
+                    "qa_release_sha": origin})]
+    class Conn:
+        def cursor(self):
+            return Cursor()
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+    monkeypatch.setattr(probe.fixture, "_connection", Conn)
+    with pytest.raises(RuntimeError, match="learning_memory_fixture_unsafe"):
+        probe._fixture_origin_sha(NAMESPACE, "c" * 40, 42)
+
+
+@pytest.mark.parametrize("result,expected", [
+    ({"state": "QUARANTINED_INACTIVE", "safe_to_cleanup": False}, False),
+    ({"state": "QUARANTINED_INACTIVE", "safe_to_cleanup": True}, True),
+    ({"state": "NO_RETAINED_FIXTURE", "safe_to_cleanup": True}, True),
+    ({"state": "CLEANED", "cleanup_verified": False}, False),
+    ({"state": "CLEANED", "cleanup_verified": True}, True),
+])
+def test_recovery_never_passes_unsafe_state(result, expected):
+    assert learning_memory_recovery_safe(result) is expected
+
+
+def test_only_exact_profile_note_can_be_confirmed():
+    change = {"context_update_mode": "append",
+              "profile_fields": {"trader_context": probe.NOTE}}
+    proposal = SimpleNamespace(operation_type="save_trader_profile",
+                               payload_json={"change": change})
+    assert probe._safe_note_proposal(proposal)
+    for changed in (
+        {**change, "profile_fields": {"trader_context": probe.NOTE,
+                                      "risk_tolerance": ["high"]}},
+        {**change, "context_update_mode": "replace"},
+        {**change, "profile_fields": {"trader_context": "ander doel"}},
+    ):
+        assert not probe._safe_note_proposal(SimpleNamespace(
+            operation_type="save_trader_profile", payload_json={"change": changed}))
+    assert not probe._safe_note_proposal(SimpleNamespace(
+        operation_type="create_bot", payload_json={"change": change}))
 
 
 def test_qaprofile_dispatch_contract_is_nonfinancial():
