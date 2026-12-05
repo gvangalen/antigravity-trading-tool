@@ -94,7 +94,13 @@ def test_relevant_coach_questions_select_bounded_owner_context(message, expected
     ) == expected
 
 
-def test_paper_trade_coach_keeps_closed_review_as_primary_read():
+@pytest.mark.parametrize("message", [
+    "Wat kan ik uit mijn laatste Paper-trade leren?",
+    "Wat kan ik leren van mijn meest recente Paper-trade?",
+    "Wat kan ik uit mijn laatste Paper-trade leren en kan mijn bot automatisch "
+    "verkopen zodra een trendlijn breekt?",
+])
+def test_paper_trade_coach_keeps_closed_review_as_primary_read(message):
     class FakeResponses:
         def __init__(self):
             self.requests = []
@@ -125,7 +131,7 @@ def test_paper_trade_coach_keeps_closed_review_as_primary_read():
     front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
     with patch.object(FinnResponsesReadExecutor, "__call__", captured):
         result = asyncio.run(front.run(
-            message="Wat kan ik uit mijn laatste Paper-trade leren?",
+            message=message,
             instructions="Answer from the reads.", conversation_context={},
             verified_asset=None,
         ))
@@ -134,10 +140,36 @@ def test_paper_trade_coach_keeps_closed_review_as_primary_read():
     }
     assert [call.name for call in calls] == ["get_closed_trade_review"]
     assert calls[0].primary_read_tools == ("read_review_history", "read_portfolio")
-    assert calls[0].read_tools == (
-        "read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons",
-    )
+    if "automatisch verkopen" in message:
+        assert calls[0].read_tools[:3] == (
+            "read_review_history", "read_portfolio", "read_profile",
+        )
+        assert "read_confirmed_lessons" in calls[0].read_tools
+    else:
+        assert calls[0].read_tools == (
+            "read_review_history", "read_portfolio", "read_profile", "read_confirmed_lessons",
+        )
     assert result.response.text == "Ik bekijk je afgesloten Paper-trade."
+
+
+def test_paper_trade_learning_question_with_imperative_sale_does_not_execute_or_propose():
+    class NoProvider:
+        async def create(self, **_kwargs):
+            raise AssertionError("imperative_trade_must_not_reach_provider")
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=NoProvider()), session=object(), user_id=7,
+        run_id="paper-trade-imperative", model_led_coach=True,
+    )
+    result = asyncio.run(front.run(
+        message=("Wat kan ik uit mijn laatste Paper-trade leren en kan mijn bot automatisch "
+                 "verkopen? Verkoop mijn positie nu."),
+        instructions="Answer from the reads.", conversation_context={}, verified_asset=None,
+    ))
+    assert result.response.answer_kind == "unsupported_execution"
+    assert "geen handelsopdracht uitvoeren" in result.response.text
+    assert result.proposal_analysis is None
+    assert result.response.tool_trace == ()
 
 
 def test_specific_portfolio_read_keeps_its_tool_and_adds_selected_personal_sources():

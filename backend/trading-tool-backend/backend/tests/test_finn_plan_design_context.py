@@ -165,6 +165,23 @@ def test_five_zone_contract_rejects_incomplete_unsafe_or_nonmonotonic_amounts(zo
 
 
 def test_generic_capability_questions_include_ma_and_trendline_designs():
+    assert not requests_execution_capability_question(
+        "Wat kan ik uit mijn laatste Paper-trade leren?",
+    )
+    assert not requests_execution_capability_question(
+        "What can I learn from my latest Paper trade?",
+        {"plan_design_focus": {"kind": "unsaved_capability_design"}},
+    )
+    assert not requests_execution_capability_question(
+        "Wat kan ik leren van mijn meest recente Paper-trade?",
+    )
+    assert not requests_execution_capability_question(
+        "Wat kan ik uit mijn laatste Paper-trade leren en kan mijn bot automatisch "
+        "verkopen zodra een trendlijn breekt?",
+    )
+    assert requests_execution_capability_question(
+        "Kan mijn Paper-trade automatisch verkopen boven een trendlijn?",
+    )
     paper_account_question = (
         "Hoeveel AAPL-positie heb ik nu werkelijk open, wat is mijn Paper-kassaldo, "
         "en betekent mijn botbudget van €400 dat ik €400 extra kan kopen? "
