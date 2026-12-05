@@ -315,6 +315,14 @@ def _child_review_rollout(child: int):
                 os.environ[key] = value
 
 
+def _paper_owner_ready(state: dict, child: int) -> bool:
+    return (state.get("exists") is True and state.get("safe") is True
+            and state.get("child") == child and state.get("runs") == 5
+            and state.get("context") == NOTE
+            and state.get("items") == [(NOTE, "active")]
+            and state.get("proposals") == 1 and state.get("candidates") == 1)
+
+
 def _cleanup(namespace: str, release_sha: str, bound: int,
              *, allow_exact_score: bool = False) -> bool:
     # The user FK cascades FINN runtime and memory rows. Any unexpected FK or
@@ -538,7 +546,7 @@ async def _case(namespace: str, release_sha: str, bound: int) -> dict:
             raise RuntimeError("learning_memory_persist_failed")
         stage = "paper_read"
         paper_owner = _state(namespace, release_sha, bound)
-        if not paper_owner["exists"] or paper_owner["child"] != child:
+        if not _paper_owner_ready(paper_owner, child):
             raise RuntimeError("learning_memory_fixture_unsafe")
         with _child_review_rollout(child):
             paper = await _turn(child, PAPER_COACH_QUESTION, verify_paper_read=True)

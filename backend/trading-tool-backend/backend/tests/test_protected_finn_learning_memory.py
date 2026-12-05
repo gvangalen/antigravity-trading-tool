@@ -505,6 +505,17 @@ def test_paper_review_rollout_restores_absent_env(monkeypatch):
         assert os.environ["FINN_TRADE_REVIEW_USER_IDS"] == "42"
     assert "FINN_TRADE_REVIEW_ROLLOUT" not in os.environ
     assert "FINN_TRADE_REVIEW_USER_IDS" not in os.environ
+
+
+def test_paper_review_rollout_requires_clean_exact_pre_read_state():
+    state = {"exists": True, "safe": True, "child": 42, "runs": 5,
+             "context": probe.NOTE, "items": [(probe.NOTE, "active")],
+             "proposals": 1, "candidates": 1}
+    assert probe._paper_owner_ready(state, 42)
+    for changed in ({"safe": False}, {"child": 43}, {"runs": 6},
+                    {"context": "other"}, {"items": []},
+                    {"proposals": 2}, {"candidates": 2}, {"exists": False}):
+        assert not probe._paper_owner_ready({**state, **changed}, 42)
 def test_qaprofile_dispatch_contract_is_nonfinancial():
     from pathlib import Path
     root = Path(__file__).resolve().parents[4]
