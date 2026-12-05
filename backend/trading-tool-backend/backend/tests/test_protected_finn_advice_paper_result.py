@@ -66,6 +66,47 @@ def test_review_links_ledger_ids_not_order_ids():
         [(900, 7, "BTC", "paper", 502, 501)], ledger, side_by_order)
 
 
+def test_exact_run_audit_categories_are_fixed_and_value_free():
+    state = {
+        "counts": {"bot_executions": 1, "finn_trade_order_context": 1},
+        "bots": [(7, 31, "manual", False, False, 10, 0)],
+        "setups": [(1, 31, NAMESPACE, "BTC")],
+        "strategies": [(2, 1, 31, NAMESPACE, "BTC")],
+        "orders": [(101, 7, 31, "buy", "filled", "paper")],
+        "ledger": [(7, 31, "paper_initial_funding", 10, 0, None, 500),
+                   (7, 31, "execute", -5, 0.00005, 101, 501)],
+        "portfolio": [(7, "BTC", 5, 0.00005)],
+        "decisions": [(900, 31, "consider", "run")],
+        "links": [(900, 101, 31)],
+        "reviews": [], "market": (31,), "runs": [("run", "completed")],
+        "namespace": NAMESPACE,
+    }
+    assert probe._snapshot_audit_categories(**state) == []
+    state["portfolio"] = [(7, "BTC", 9, 0.00005)]
+    assert probe._snapshot_audit_categories(**state) == ["portfolio_scope"]
+    state["portfolio"] = [(7, "BTC", 5, 0.00005)]
+    state["links"] = []
+    assert probe._snapshot_audit_categories(**state) == ["decision_link"]
+
+
+def test_exact_run_diagnosis_is_only_projected_for_bound_failed_run(monkeypatch):
+    monkeypatch.setattr(probe, "_bound", lambda *_args, **_kwargs: 42)
+    monkeypatch.setattr(probe, "_origin", lambda *_args: SHA)
+    monkeypatch.setattr(probe, "_snapshot", lambda *_args, **_kwargs: {
+        "exists": True, "safe": False, "orders": 1,
+        "audit_categories": ["portfolio_scope"],
+        "buy_observation": {"order_side": "buy", "order_status": "filled",
+                            "environment": "paper", "market_match": True,
+                            "linked_execution_ledger_decision": True,
+                            "choice_chronology": False},
+    })
+    exact = probe.audit(probe.EXACT_BUY_FAILURE_PREFIX + "d44e1da7", SHA)
+    assert exact["failed_checks"] == ["portfolio_scope"]
+    assert exact["buy_observation"]["choice_chronology"] is False
+    other = probe.audit(NAMESPACE, SHA)
+    assert "failed_checks" not in other and "buy_observation" not in other
+
+
 def test_cross_sha_recovery_reads_locked_origin(monkeypatch):
     class Cursor:
         def __enter__(self):

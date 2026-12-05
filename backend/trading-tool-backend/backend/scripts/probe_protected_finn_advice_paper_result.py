@@ -23,6 +23,7 @@ from backend.scripts import probe_protected_score2_stale_paper as fixture
 MARKER = "finn_advice_paper_result_qa_v1"
 PAIR = "BTC/EUR"
 NOTE = "Ik controleer na een gesloten Paper-trade mijn plan opnieuw."
+EXACT_BUY_FAILURE_PREFIX = "qa-47519404561-1-8e148aee-"
 NAMESPACE = re.compile(r"qa-[1-9][0-9]{5,15}-[1-9][0-9]*-[0-9a-f]{8}-[0-9a-f]{8}\Z")
 ALLOWED_ERRORS = frozenset({
     "advice_paper_not_authorized", "advice_paper_fixture_unsafe",
@@ -102,6 +103,78 @@ def _reviews_match_ledger_ids(reviews: list, ledger: list, side_by_order: dict) 
                        if side_by_order.get(row[5]) == "sell"}
     return all(review[4] in buy_ledger_ids and review[5] in sell_ledger_ids
                and review[4] != review[5] for review in reviews)
+
+
+def _snapshot_audit_categories(*, counts: dict, bots: list, setups: list,
+                               strategies: list, orders: list, ledger: list,
+                               portfolio: list, decisions: list, links: list,
+                               reviews: list, market: tuple | None,
+                               runs: list, namespace: str) -> list[str]:
+    """Fixed, value-free categories for one quarantined QA child."""
+    from backend.scripts.finn_v2_matrix_transport import TERMINAL_STATUSES
+
+    if len(bots) != 1:
+        return ["bot_scope"]
+    bot = bots[0]
+    order_ids = {row[0] for row in orders}
+    buy_ids = {row[0] for row in orders if row[3] == "buy"}
+    side_by_order = {row[0]: row[3] for row in orders}
+    checks = {
+        "unexpected_rows": not any(counts.get(table, 0) for table in ZERO_TABLES + SIDE_TABLES),
+        "row_cap": all(counts.get(table, 0) <= 8 for table in CHILD_TABLES),
+        "bot_scope": (bot[2:5] == ("manual", False, False)
+                      and float(bot[5] or 0) == 10 and float(bot[6] or 0) == 0),
+        "market_scope": market == (bot[1],),
+        "plan_scope": (len(setups) == len(strategies) == 1
+                       and setups[0][1:] == (bot[1], namespace, "BTC")
+                       and strategies[0][1:] == (setups[0][0], bot[1], namespace, "BTC")),
+        "order_scope": (len(orders) <= 2
+                        and all(row[1:3] == (bot[0], bot[1])
+                                and row[4:] == ("filled", "paper") for row in orders)
+                        and len({row[3] for row in orders}) == len(orders)
+                        and all(row[3] in {"buy", "sell"} for row in orders)
+                        and (not any(row[3] == "sell" for row in orders)
+                             or len(buy_ids) == 1)),
+        "funding_ledger": (bool(ledger) and len(ledger) <= 3
+                           and len(ledger) == len(orders) + 1
+                           and ledger[0][:3] == (bot[0], bot[1], "paper_initial_funding")
+                           and float(ledger[0][3] or 0) == 10
+                           and float(ledger[0][4] or 0) == 0
+                           and ledger[0][5] is None),
+        "execution_ledger": (
+            all(row[0:2] == (bot[0], bot[1]) and row[2] == "execute"
+                and row[5] in order_ids
+                and 0 < abs(float(row[3] or 0)) <= 10
+                and 0 < abs(float(row[4] or 0)) <= 0.001
+                and ((side_by_order[row[5]] == "buy" and float(row[3]) < 0
+                      and float(row[4]) > 0)
+                     or (side_by_order[row[5]] == "sell" and float(row[3]) > 0
+                         and float(row[4]) < 0)) for row in ledger[1:])
+            and {row[5] for row in ledger[1:]} == order_ids),
+        "execution_rows": (counts.get("bot_executions", 0) == len(orders)
+                           and counts.get("finn_trade_order_context", 0) <= len(orders)),
+        "portfolio_scope": (
+            len(portfolio) == 1 and portfolio[0][:2] == (bot[0], "BTC")
+            and 0 <= float(portfolio[0][2] or 0) <= 20
+            and 0 <= float(portfolio[0][3] or 0) <= 0.001
+            and abs(float(portfolio[0][2] or 0)
+                    - sum(float(row[3] or 0) for row in ledger)) <= 0.02
+            and abs(float(portfolio[0][3] or 0)
+                    - sum(float(row[4] or 0) for row in ledger)) <= 1e-8),
+        "decision_link": (
+            len(decisions) <= 1 and len(links) <= 1
+            and all(row[1:3] == (bot[1], "consider")
+                    and row[3] in {run[0] for run in runs} for row in decisions)
+            and len(links) == len(buy_ids)
+            and all(decisions and row[0] == decisions[0][0]
+                    and row[1] in buy_ids and row[2] == bot[1] for row in links)),
+        "review_scope": (len(reviews) <= 1
+                         and all(row[1:4] == (bot[0], "BTC", "paper") for row in reviews)
+                         and _reviews_match_ledger_ids(reviews, ledger, side_by_order)),
+        "run_scope": (len(runs) <= 2
+                      and all(row[1] in TERMINAL_STATUSES for row in runs)),
+    }
+    return [name for name, passed in checks.items() if not passed]
 
 
 @contextmanager
@@ -414,7 +487,8 @@ async def _review(child: int, decision: str) -> bool:
         return lesson.get("status") == "active" and lesson.get("lesson_text") == NOTE
 
 
-def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None) -> dict:
+def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None,
+              diagnose: bool = False) -> dict:
     owned = conn is None
     if owned:
         conn = fixture._connection()
@@ -532,9 +606,58 @@ def _snapshot(namespace: str, origin_sha: str, bound: int, *, conn=None) -> dict
                     and _reviews_match_ledger_ids(reviews, ledger, side_by_order)
                     and len(runs) <= 2
                     and all(r[1] in TERMINAL_STATUSES for r in runs))
+            audit_categories = None
+            buy_observation = None
+            if diagnose and namespace.startswith(EXACT_BUY_FAILURE_PREFIX):
+                try:
+                    audit_categories = _snapshot_audit_categories(
+                        counts=counts, bots=bots, setups=setups, strategies=strategies,
+                        orders=orders, ledger=ledger, portfolio=portfolio,
+                        decisions=decisions, links=links, reviews=reviews,
+                        market=market, runs=runs, namespace=namespace)
+                except (IndexError, KeyError, TypeError, ValueError, ZeroDivisionError):
+                    audit_categories = ["unclassified_guard"]
+                if not safe and not audit_categories:
+                    audit_categories = ["unclassified_guard"]
+                if len(orders) == 1 and len(bots) == 1:
+                    order = orders[0]
+                    cur.execute("""SELECT COUNT(DISTINCT e.id),COUNT(DISTINCT l.id),
+                                          COUNT(DISTINCT x.decision_id)
+                                   FROM bot_orders o
+                                   LEFT JOIN bot_executions e ON e.bot_order_id=o.id
+                                     AND e.user_id=o.user_id
+                                   LEFT JOIN bot_ledger l ON l.order_id=o.id
+                                     AND l.user_id=o.user_id
+                                   LEFT JOIN finn_advice_trade_links x ON x.order_id=o.id
+                                     AND x.user_id=o.user_id
+                                   WHERE o.id=%s AND o.user_id=%s AND o.bot_id=%s""",
+                                (order[0], child, bots[0][0]))
+                    linked = cur.fetchone()
+                    cur.execute("""SELECT d.market_id,d.choice,d.decided_at,
+                                          r.completed_at,r.status,o.created_at
+                                   FROM finn_advice_decisions d
+                                   JOIN finn_v2_runs r ON r.id=d.source_run_id
+                                     AND r.user_id=d.user_id
+                                   JOIN bot_orders o ON o.id=%s AND o.user_id=d.user_id
+                                   WHERE d.user_id=%s""", (order[0], child))
+                    choices = cur.fetchall()
+                    chronology = bool(
+                        len(choices) == 1 and choices[0][0:2] == (bots[0][1], "consider")
+                        and choices[0][4] == "completed"
+                        and choices[0][3] < choices[0][2] <= choices[0][5]
+                        and choices[0][2] >= datetime.now(timezone.utc) - timedelta(days=30))
+                    buy_observation = {
+                        "order_side": order[3] if order[3] in {"buy", "sell"} else "other",
+                        "order_status": order[4] if order[4] in {"filled", "sending", "failed"} else "other",
+                        "environment": order[5] if order[5] in {"paper", "live"} else "other",
+                        "market_match": order[2] == bots[0][1],
+                        "linked_execution_ledger_decision": linked == (1, 1, 1),
+                        "choice_chronology": chronology,
+                    }
             return {"exists": True, "safe": safe, "child": child,
                     "bot": bots[0][0] if len(bots) == 1 else None,
-                    "orders": len(orders)}
+                    "orders": len(orders), "audit_categories": audit_categories,
+                    "buy_observation": buy_observation}
     finally:
         if owned:
             conn.rollback()
@@ -703,10 +826,15 @@ def run(namespace: str, current_sha: str) -> dict:
 def audit(namespace: str, current_sha: str) -> dict:
     bound = _bound(namespace, current_sha, action="audit")
     origin = _origin(namespace, current_sha, bound)
-    state = _snapshot(namespace, origin, bound)
-    return {"state": "QUARANTINED_INACTIVE" if state["exists"]
-            else "NO_RETAINED_FIXTURE", "safe_to_cleanup": state["safe"],
-            "order_count": state.get("orders")}
+    state = _snapshot(namespace, origin, bound, diagnose=True)
+    result = {"state": "QUARANTINED_INACTIVE" if state["exists"]
+              else "NO_RETAINED_FIXTURE", "safe_to_cleanup": state["safe"],
+              "order_count": state.get("orders")}
+    if namespace.startswith(EXACT_BUY_FAILURE_PREFIX) and state["exists"]:
+        result["failed_checks"] = state.get("audit_categories") or []
+        if state.get("buy_observation") is not None:
+            result["buy_observation"] = state["buy_observation"]
+    return result
 
 
 def cleanup(namespace: str, current_sha: str) -> dict:
