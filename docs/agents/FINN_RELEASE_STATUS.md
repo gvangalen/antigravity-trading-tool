@@ -74,9 +74,16 @@ kon daardoor in een vraag over BTC/USDT terechtkomen. De huidige Build-branch
 opening-ledger, order en markt, en weigert een base-only crypto-les als
 paarbewijs. Ook een later gewijzigde bot/setup-koppeling kan het historische
 paar niet overschrijven. De gerichte tests en geïsoleerde PostgreSQL-proef
-zijn groen; onafhankelijke QA-, Security- en Architecture-codecontrole
-vonden geen blocker. Volledige backend- en echte-providerproeven, PR-CI,
-deploy en nieuwe live QA zijn voor deze reparatie nog gaande. Claim nog geen
+zijn groen; de volledige backendherhaling had **6.196 passed, 8 skipped**,
+en de geïsoleerde PostgreSQL- plus gerichte contextproef had **52/52**.
+Onafhankelijke QA-, Security- en Architecture-codecontrole
+vonden geen blocker. De echte-providerselectie slaagde op deze Build-branch:
+development 20/20 met 14 geverifieerde providerantwoorden (SHA-256
+`c8eb784786ccd65da985ec2dddb4c8cc9fb823351873c7dfa97631ce9124321c`),
+regression 109/109 met 74 geverifieerde providerantwoorden (SHA-256
+`a8587bebc85203df706cf7d3000ffdad0ca869c3c4cf61785c462c240ee2ace8`);
+parse en validatie waren schoon. PR-CI, deploy en nieuwe live QA zijn voor
+deze reparatie nog gaande. Claim nog geen
 algemene exact-paarveiligheid voor alle reviewroutes of vergelijking van twee
 positief genoemde paren. De RSI-release hieronder heeft alleen een gescopeerd
 positief live verdict; haar stale- en Smart-DCA-grenzen blijven apart open.
