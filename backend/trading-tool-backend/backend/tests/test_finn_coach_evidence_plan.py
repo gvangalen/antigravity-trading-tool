@@ -357,6 +357,13 @@ def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup
         tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
                      "result": {"results": decimal_rows}},), locale="nl",
     ) == "Controleer de benchmark van je plan."
+    decimal_rows[2]["data"]["setups"][0]["min_benchmark_score"] = "0.00000000000000000000001"
+    assert complete_verified_plan_check(
+        plan, "Controleer de benchmark van je plan.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": decimal_rows}},), locale="nl",
+    ) == "Controleer de benchmark van je plan."
     misleading = complete_verified_plan_check(
         plan, "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark.",
         contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},

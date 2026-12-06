@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import math
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -82,15 +83,15 @@ def _distinct_equal_evidence(rows: list[Any]) -> list[Any]:
     return distinct
 
 
-def _saved_score_bound(value: Any) -> float | None:
+def _saved_score_bound(value: Any) -> Decimal | None:
     """Normalize typed setup scores and decimal strings from inventory rows."""
     if isinstance(value, bool) or value is None or not isinstance(value, (int, float, str)):
         return None
     try:
-        score = float(value)
-    except (ValueError, OverflowError):
+        score = Decimal(str(value))
+    except InvalidOperation:
         return None
-    return score if math.isfinite(score) else None
+    return score if score.is_finite() else None
 
 
 def personal_plan_advice_request(message: str, *, named_asset_count: int, read_only: bool) -> bool:
@@ -554,7 +555,7 @@ def complete_verified_plan_check(
             "de": f"Für dein gespeichertes Setup {name} ({pair}) kann ich derzeit keinen Score für diesen Markt bestätigen. Prüfe zuerst, ob die Benchmark für {pair} verfügbar ist.",
         }[language]
         return " ".join(part for part in (missing, context) if part)
-    score = next(iter(scores))[0]
+    score = Decimal(str(next(iter(scores))[0]))
     lower = _saved_score_bound(setup.get("min_benchmark_score"))
     upper_raw = setup.get("max_benchmark_score")
     upper = _saved_score_bound(upper_raw) if upper_raw is not None else None
