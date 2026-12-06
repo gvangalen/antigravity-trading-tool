@@ -469,6 +469,24 @@ def test_missing_plan_uses_exact_primary_asset_read_amid_extra_model_calls():
     )
     assert answer is not None and "Voor SPY heb je nog geen opgeslagen setup" in answer
     assert "benchmark nu niet betrouwbaar" in answer and "gebalanceerd" in answer
+    refined = {**primary, "arguments": {"asset": "SPY", "reference": None}}
+    assert verified_missing_plan_answer(
+        plan, spy, tool_trace=(primary, refined), locale="nl",
+    ) == answer
+    filtered_ids = {**primary, "arguments": {"asset": "SPY", "setup_ids": []}}
+    assert verified_missing_plan_answer(
+        plan, spy, tool_trace=(filtered_ids,), locale="nl",
+    ) is None
+    wrong_asset = {**primary, "arguments": {"asset": "AAPL"},
+                   "result": {"results": [
+                       {**primary["result"]["results"][0], "data": {
+                           "symbol": "AAPL", "asset_class": "stock", "quote_currency": "USD"}},
+                       {**primary["result"]["results"][1], "data": {
+                           "asset_filter": "AAPL", "complete": True, "setups": []}},
+                   ]}}
+    assert verified_missing_plan_answer(
+        plan, spy, tool_trace=(wrong_asset,), locale="nl",
+    ) is None
 
 
 def test_legacy_btc_pair_uses_exact_eur_read_not_unrelated_inventory():
@@ -506,6 +524,10 @@ def test_legacy_btc_pair_uses_exact_eur_read_not_unrelated_inventory():
     assert answer is not None and "zonder vastgelegd handelspaar" in answer
     assert "42.7/100" in answer and "opgeslagen scoregrens bij dit paar" in answer
     assert "geen opgeslagen setup" not in answer
+    pair_selector = {**primary, "arguments": {"asset": "BTC/EUR", "quote_currency": None}}
+    assert verified_missing_plan_answer(
+        plan, question, tool_trace=(pair_selector,), locale="nl",
+    ) == answer
 
 
 def test_missing_mstr_plan_mentions_verified_portfolio_without_inventing_position():

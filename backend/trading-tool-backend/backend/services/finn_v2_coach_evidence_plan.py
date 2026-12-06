@@ -11,6 +11,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from backend.services.asset_catalog_service import mentioned_catalog_symbols
 from backend.services.finn_v2_paper_position_answer import asks_about_bot_decision
 from backend.services.finn_v2_coach_source_fallback import asks_about_bot_plan_lineage, asks_about_bot_status
 from backend.services.finn_v2_coach_source_fallback import _source_moment
@@ -199,9 +200,15 @@ def verified_missing_plan_answer(
     if len(pairs) > 1:
         return None
     named_pair = next(iter(pairs), None)
+    named_symbols = mentioned_catalog_symbols(message)
+    if len(named_symbols) != 1:
+        return None
+    requested_symbol = next(iter(named_symbols))
     primary_calls = [call for call in tool_trace
                      if call.get("name") == "get_active_plan_and_strategy"]
-    candidate_calls = primary_calls or list(tool_trace)
+    candidate_calls = [call for call in (primary_calls or list(tool_trace))
+                       if str((call.get("arguments") or call.get("inputs") or {}).get("asset")
+                              or requested_symbol).upper().split("/", 1)[0] == requested_symbol]
     assets = _distinct_equal_evidence([item["data"] for call in candidate_calls
               for item in (call.get("result") or {}).get("results") or []
               if isinstance(item, dict) and item.get("scope") == "read_active_asset"
@@ -212,25 +219,27 @@ def verified_missing_plan_answer(
     symbol = str(asset.get("symbol") or "").upper()
     asset_class = str(asset.get("asset_class") or "").lower()
     quote = str(asset.get("quote_currency") or "").upper()
-    if not symbol or asset_class not in {"crypto", "stock", "etf"}:
+    if symbol != requested_symbol or asset_class not in {"crypto", "stock", "etf"}:
         return None
     # Extra model tool calls can select an unrelated workspace asset or an
     # invalid quote (for example SPY/EUR). Only the primary, exact asset read
     # can establish plan absence and its associated facts.
     subject_calls = [call for call in candidate_calls
-                     if str((call.get("arguments") or {}).get("asset") or symbol).upper() == symbol
-                     and str((call.get("arguments") or {}).get("quote_currency") or quote).upper() == quote]
-    rows = _distinct_equal_evidence([(item["data"], call.get("arguments") or call.get("inputs") or {})
+                     if str((call.get("arguments") or call.get("inputs") or {}).get("asset")
+                            or symbol).upper().partition("/")[2] in ("", quote)
+                     if str((call.get("arguments") or call.get("inputs") or {}).get("quote_currency")
+                            or quote).upper() == quote
+                     and (call.get("arguments") or call.get("inputs") or {}).get("timeframe") in (None, "")
+                     and "setup_ids" not in (call.get("arguments") or call.get("inputs") or {})]
+    rows = _distinct_equal_evidence([item["data"]
             for call in subject_calls
             for item in (call.get("result") or {}).get("results") or []
             if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
             and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
     if len(rows) != 1:
         return None
-    inventory, inventory_inputs = rows[0]
-    if (inventory.get("complete") is not True or not isinstance(inventory_inputs, dict)
-            or any(inventory_inputs.get(key) not in (None, "", [])
-                   for key in ("timeframe", "setup_ids"))):
+    inventory = rows[0]
+    if inventory.get("complete") is not True:
         return None
     if named_pair:
         if asset_class != "crypto" or (symbol, quote) != tuple(value.upper() for value in named_pair):
@@ -240,7 +249,7 @@ def verified_missing_plan_answer(
     elif asset_class == "crypto":
         # A base-asset name alone never selects EUR over USDT.
         return None
-    if (inventory.get("asset_filter") not in (None, symbol)
+    if (inventory.get("asset_filter") != symbol
             or inventory.get("timeframe_filter") is not None
             or not isinstance(inventory.get("setups"), list)):
         return None
