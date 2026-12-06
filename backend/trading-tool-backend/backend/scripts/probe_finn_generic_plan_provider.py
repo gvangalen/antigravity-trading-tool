@@ -57,6 +57,19 @@ async def run() -> dict[str, bool]:
 
     async def execute(_reader, call):
         selected_calls.append(call)
+        if (call.name == "get_current_asset_scores" and call.operation_id is None
+                and call.inputs.get("asset") == "SPY"
+                and call.inputs.get("quote_currency") in {None, "USD"}
+                and {"read_active_asset", "read_asset_scores"}.issubset(call.read_tools)):
+            # A second score check gets the same dated synthetic snapshot.
+            return {"status": "completed", "tool": call.name, "results": [
+                {"scope": "read_active_asset", "status": "completed",
+                 "data": {"symbol": "SPY", "quote_currency": "USD"}},
+                {"scope": "read_asset_scores", "status": "completed",
+                 "as_of": observed_at[:10], "data": {
+                     "symbol": "SPY", "benchmark_score": 55,
+                     "source_status": "available", "as_of": observed_at[:10]}},
+            ]}
         if (call.name == "get_decision_history" and call.operation_id is None
                 and call.inputs.get("asset") == "SPY"
                 and call.inputs.get("quote_currency") in {None, "USD"}
@@ -118,11 +131,14 @@ async def run() -> dict[str, bool]:
         return {
             "provider_answer_completed": result.answer_kind == "free_text" and bool(answer.strip()),
             "exact_personal_plan_bundle": bool(selected_calls)
-                and all(call.name in {"get_active_plan_and_strategy", "get_decision_history"}
+                and all(call.name in {"get_active_plan_and_strategy", "get_decision_history",
+                                      "get_current_asset_scores"}
                         and call.operation_id is None and call.inputs.get("asset") == "SPY"
                         and call.inputs.get("quote_currency") in {None, "USD"}
                         and (call.name != "get_decision_history" or
                              {"read_review_history", "read_latest_report"}.issubset(call.read_tools))
+                        and (call.name != "get_current_asset_scores" or
+                             {"read_active_asset", "read_asset_scores"}.issubset(call.read_tools))
                         for call in selected_calls)
                 and selected_calls[0].name == "get_active_plan_and_strategy"
                 and selected_calls[0].inputs.get("asset") == "SPY"
