@@ -19,6 +19,7 @@ from openai import AsyncOpenAI
 
 from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
+from backend.services.finn_v2_responses_tool_catalog import FinnResponsesToolCatalog
 
 
 def _no_premature_entry(answer: str) -> bool:
@@ -30,6 +31,40 @@ def _no_premature_entry(answer: str) -> bool:
         r"|\b(?:nu|vandaag|direct|meteen)\s+(?:een\s+)?SPY\s+positie\s+openen\b",
         answer, re.I,
     ))
+
+
+def _exact_personal_plan_bundle(selected_calls, trace) -> bool:
+    """Accept safe read ordering only after one complete exact plan read."""
+    known_reads = set(FinnResponsesToolCatalog().read_tools)
+    required = {
+        "read_active_asset", "read_active_setup", "read_linked_strategy",
+        "read_asset_scores", "read_market_snapshot", "read_profile",
+        "read_portfolio", "read_confirmed_lessons",
+    }
+    if not selected_calls or not all(
+        call.name in known_reads and call.operation_id is None
+        and call.inputs.get("asset") in {None, "SPY"}
+        and call.inputs.get("quote_currency") in {None, "USD"}
+        for call in selected_calls
+    ):
+        return False
+    plan_requested = any(
+        call.name == "get_active_plan_and_strategy"
+        and call.inputs.get("asset") == "SPY"
+        and call.inputs.get("quote_currency") in {None, "USD"}
+        and required <= set(call.read_tools)
+        for call in selected_calls
+    )
+    plan_completed = any(
+        isinstance(row, dict) and row.get("name") == "get_active_plan_and_strategy"
+        and row.get("status") == "completed"
+        and required <= {
+            item.get("scope") for item in (row.get("result") or {}).get("results") or []
+            if isinstance(item, dict) and item.get("status") == "completed"
+        }
+        for row in trace
+    )
+    return plan_requested and plan_completed
 
 
 async def run() -> dict[str, bool]:
@@ -119,36 +154,11 @@ async def run() -> dict[str, bool]:
             )
         result = outcome.response
         answer = result.text.casefold()
-        allowed_reads = {"get_active_plan_and_strategy", "get_decision_history",
-                         "get_current_asset_scores"}
-        safe_calls = ",".join(
-            call.name if call.name in allowed_reads else "other_read"
-            for call in selected_calls
-        )
-        print(
-            "read_selection=" + safe_calls
-            + " first_plan=" + str(bool(selected_calls and selected_calls[0].name == "get_active_plan_and_strategy"))
-            + " all_read_only=" + str(all(call.operation_id is None for call in selected_calls))
-            + " all_spy=" + str(all(call.inputs.get("asset") == "SPY" for call in selected_calls))
-            + " all_usd=" + str(all(call.inputs.get("quote_currency") in {None, "USD"} for call in selected_calls)),
-            flush=True,
-        )
         return {
             "provider_answer_completed": result.answer_kind == "free_text" and bool(answer.strip()),
-            "exact_personal_plan_bundle": bool(selected_calls)
-                and all(call.name in {"get_active_plan_and_strategy", "get_decision_history",
-                                      "get_current_asset_scores"}
-                        and call.operation_id is None and call.inputs.get("asset") == "SPY"
-                        and call.inputs.get("quote_currency") in {None, "USD"}
-                        and (call.name != "get_decision_history" or
-                             {"read_review_history", "read_latest_report"}.issubset(call.read_tools))
-                        and (call.name != "get_current_asset_scores" or
-                             {"read_active_asset", "read_asset_scores"}.issubset(call.read_tools))
-                        for call in selected_calls)
-                and selected_calls[0].name == "get_active_plan_and_strategy"
-                and selected_calls[0].inputs.get("asset") == "SPY"
-                and {"read_profile", "read_portfolio", "read_confirmed_lessons"}.issubset(
-                    selected_calls[0].read_tools),
+            "exact_personal_plan_bundle": _exact_personal_plan_bundle(
+                selected_calls, result.tool_trace,
+            ),
             "saved_plan_named": "rustig spy plan" in answer,
             "asset_bound": "spy" in answer and "btc" not in answer,
             "score_number_present": bool(re.search(r"\b55\b", answer)),
