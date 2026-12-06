@@ -4,6 +4,43 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN algemeen persoonlijk planadvies (6 december 2026)
+
+Phase: `BUILD_VALIDATED_QA_PENDING`. Product
+[PR #1556](https://github.com/gvangalen/antigravity-trading-tool/pull/1556),
+branch `codex/finn-generic-plan-coaching-20261206`, gevalideerde producthead
+`d8c5405ba9d6c792c06ecb29582b061a1d918c6c`. Dit is één leesroute voor
+een eenduidig genoemd plan bij elk ondersteund catalogusasset: crypto,
+aandelen en ETF's. De route leest het opgeslagen profiel, de totale
+portefeuille, bevestigde tradelessen, de specifieke setup en strategie,
+de getypeerde assetklasse, de bijbehorende score en de apart gedateerde
+laatst bekende koers. Exacte cryptoparen moeten dezelfde markt-ID, pair en
+quotevaluta delen; bij ambiguïteit of ontbrekend bewijs wordt geen pairscore
+geclaimd. FINN vraagt één controleerbare volgende stap en mag de score niet
+omzetten in een order. Voor een smalle Nederlandse plancheckvraag kan een
+gemiste vervolgstap uitsluitend uit geverifieerde setup-, catalogus- en
+scoregegevens worden hersteld; bredere profiel-, kas- en lesvragen behouden
+hun volledige modelantwoord en bestaande verificatie.
+
+Gerichte lokale tests: **111 geslaagd**. Volledige lokale backendset na de
+herstelbatch: **6.380 geslaagd, 10 overgeslagen**. De gewone PR-CI op de
+producthead slaagde **5/5** in
+[workflow 47641648219](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47641648219).
+Een aparte handmatig gestarte CI op dezelfde head slaagde **5/5** in
+[workflow 47641667059](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47641667059):
+de echte Responses-provider voltooide de synthetische SPY-planproef met
+persoonlijke bronbundel, opgeslagen plan, score 55 tegenover ondergrens 60,
+een concrete controle en zonder order- of Live-koersclaim. De bestaande
+providerontwikkeling slaagde **20/20** en de regressie **109/109**;
+parse/validatie waren schoon. Deze proef gebruikte synthetische, naar de
+echte adapters gevormde bronrijen; zij is geen ingelogde accountacceptatie.
+De wijziging raakt geen actiecontract of order-/botuitvoering, dus er is
+voor deze read-only route geen gewijzigde actiecontractmatrix. Onafhankelijke
+QA-, Security- en Architecture-codebeoordelingen vonden na de laatste
+herstelbatch geen codeblocker. Deployment, publieke SHA-pariteit en de
+onafhankelijke ingelogde live matrix zijn nog niet uitgevoerd voor deze
+kandidaat. FINN 3.0 als geheel wordt hiermee niet afgetekend.
+
 ## FINN chatvoorkeur als bevestigd geheugen (5 december 2026)
 
 Phase: `PROTECTED_QA_ACCEPTED_ROLLOUT_CANDIDATE`. Product

@@ -74,7 +74,9 @@ def test_central_personal_context_gate_preserves_specific_routes(message, expect
 
 
 @pytest.mark.parametrize("message,expected", [
-    ("Wat vind je van mijn BTC-plan?", ("read_profile", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Wat vind je van mijn BTC-plan?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Welke volgende stap past bij mijn AAPL-plan?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
+    ("Wat raad je aan voor mijn SPY-setup?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Welke stap past nu bij mijn BTC/USDT-plan en mijn portefeuille?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Mijn BTC-bot wacht; wat moet ik controleren?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
     ("Hoe zou je mijn risico voor AAPL beoordelen?", ("read_profile", "read_portfolio", "read_saved_setup_inventory", "read_confirmed_lessons")),
@@ -341,9 +343,65 @@ def test_asset_setup_improvement_keeps_exact_plan_read_as_first_tool():
     assert calls[0].primary_read_tools == (
         "read_active_setup", "read_linked_strategy", "read_asset_scores",
         "read_market_snapshot", "read_linked_bot", "read_bot_status",
+        "read_active_asset",
     )
     assert "read_profile" in calls[0].read_tools
+    assert "read_portfolio" in calls[0].read_tools
+    assert "read_confirmed_lessons" in calls[0].read_tools
     assert "read_saved_setup_inventory" not in calls[0].personal_context_reads
+
+
+@pytest.mark.parametrize("message,asset,quote", [
+    ("Wat vind je van mijn BTC/USDT-plan?", "BTC", "USDT"),
+    ("Wat kan ik met mijn BTC/EUR-setup doen?", "BTC", "EUR"),
+    ("Welke volgende stap past bij mijn AAPL-plan?", "AAPL", None),
+    ("Wat raad je aan voor mijn SPY-setup?", "SPY", None),
+])
+def test_generic_plan_advice_selects_exact_read_and_personal_sources(message, asset, quote):
+    class FakeResponses:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                SimpleNamespace(id="plan", status="completed", output_text="", output=[
+                    SimpleNamespace(type="function_call", call_id="c1",
+                                    name="get_active_plan_and_strategy",
+                                    arguments=json.dumps({"asset": asset})),
+                ]),
+                SimpleNamespace(id="answer", status="completed",
+                                output_text="Ik controleer je plan en de volgende stap.", output=[]),
+            ]
+
+        async def create(self, **kwargs):
+            self.requests.append(kwargs)
+            return self.responses.pop(0)
+
+    fake = FakeResponses()
+    calls = []
+
+    async def captured(_self, call):
+        calls.append(call)
+        return {"status": "partial", "results": []}
+
+    front = FinnResponsesFrontDoor(
+        client=SimpleNamespace(responses=fake), session=object(), user_id=7,
+        run_id="generic-plan-advice", model_led_coach=True,
+    )
+    front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
+    with patch.object(FinnResponsesReadExecutor, "__call__", captured):
+        asyncio.run(front.run(
+            message=message, instructions="Answer from saved facts.",
+            conversation_context={}, verified_asset=None,
+        ))
+    assert fake.requests[0]["tool_choice"] == {
+        "type": "function", "name": "get_active_plan_and_strategy",
+    }
+    assert len(calls) == 1
+    assert calls[0].inputs["asset"] == asset
+    if quote:
+        assert calls[0].inputs["quote_currency"] == quote
+    assert {"read_active_setup", "read_linked_strategy", "read_asset_scores",
+            "read_market_snapshot", "read_profile", "read_portfolio",
+            "read_confirmed_lessons"}.issubset(calls[0].read_tools)
 
 
 def test_personal_plan_read_has_bounded_time_for_seven_source_bundle():
@@ -423,6 +481,39 @@ def test_supplemental_context_preserves_primary_inventory_pair_filter():
     assert seen == [
         ("read_saved_setup_inventory", {"asset": "BTC"}),
         ("read_profile", {}),
+    ]
+
+
+def test_plan_advice_keeps_pair_on_plan_reads_but_uses_total_portfolio():
+    reader = FinnResponsesReadExecutor(session=object(), user_id=7, run_id="run-7")
+    reader.named_personal_asset = "BTC"
+    reader.named_personal_pair = "BTC/USDT"
+    seen = []
+
+    async def execute_tool(*, user_id, tool_name, selector, **_kwargs):
+        seen.append((user_id, tool_name, selector))
+        return ToolExecutionResult(
+            tool_name=tool_name, status="completed", success=True,
+            result={}, entity_type=tool_name,
+        )
+
+    reader.reads.execute_tool = AsyncMock(side_effect=execute_tool)
+    call = replace(
+        FinnResponsesToolCatalog().validate(
+            "get_active_plan_and_strategy", {"asset": "BTC", "quote_currency": "USDT"},
+        ),
+        read_tools=("read_active_setup", "read_asset_scores", "read_profile",
+                    "read_portfolio", "read_confirmed_lessons"),
+        primary_read_tools=("read_active_setup", "read_asset_scores"),
+        personal_context_reads=("read_profile", "read_portfolio", "read_confirmed_lessons"),
+    )
+    asyncio.run(reader(call))
+    assert seen == [
+        (7, "read_active_setup", {"asset": "BTC", "quote_currency": "USDT"}),
+        (7, "read_asset_scores", {"asset": "BTC", "quote_currency": "USDT"}),
+        (7, "read_profile", {}),
+        (7, "read_portfolio", {}),
+        (7, "read_confirmed_lessons", {"asset": "BTC", "pair": "BTC/USDT"}),
     ]
 
 

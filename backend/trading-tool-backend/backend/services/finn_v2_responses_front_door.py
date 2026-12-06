@@ -52,7 +52,10 @@ from backend.services.finn_v2_turn_contract import (
     build_turn_contract, can_compose_after_first_read, referenced_setup_rows,
     requests_comparison,
 )
-from backend.services.finn_v2_coach_evidence_plan import CoachEvidencePlan, coach_evidence_plan
+from backend.services.finn_v2_coach_evidence_plan import (
+    CoachEvidencePlan, coach_evidence_plan, complete_verified_plan_check,
+    personal_plan_advice_request,
+)
 from backend.services.finn_v2_coach_source_fallback import asks_about_bot_plan_lineage
 from backend.services.finn_v2_entity_resolution_service import FinnV2EntityResolutionService
 from backend.services import finn_v2_entity_resolution_service as entity_resolution_module
@@ -469,10 +472,14 @@ def _personal_context_supplemental_reads(
         r"\b(?:botbesluit\w*|botbeslissing\w*|paper[ -]?trade\w*|"
         r"paper[ -]?bot\w*|tradebesluit\w*)\b", message, re.I,
     ))
-    if entities & {"portfolio", "bot"} or trading_decision or re.search(
+    if (entities & {"portfolio", "bot"} or trading_decision
+            or personal_plan_advice_request(
+                message, named_asset_count=len(mentioned_catalog_symbols(message)),
+                read_only=read_only,
+            ) or re.search(
         r"\b(?:positie\w*|position\w*|risico\w*|risk|allocatie\w*)\b",
         message, re.I,
-    ):
+    )):
         reads.append("read_portfolio")
     if entities & {"plan", "setup", "strategy", "bot"} or mentioned_catalog_symbols(message):
         reads.append("read_saved_setup_inventory")
@@ -1579,6 +1586,32 @@ class FinnResponsesFrontDoor:
             "indicator checklist, repeat a canned score disclaimer, or ask again for a "
             "saved profile preference. Explain any missing or dated source only when it "
             "changes the practical answer, using ordinary language. "
+            "For advice about the trader's saved plan for any named asset, first read "
+            "the exact owner-bound setup and linked strategy, the score and separately dated "
+            "market quote, plus the saved profile, total portfolio and relevant confirmed "
+            "lessons. Match the exact trading pair; never transfer plan conditions between "
+            "markets with different quote currencies or assume a stock or ETF setup exists "
+            "because the asset is catalogued. "
+            "When one saved setup is verified, name it. Begin with what that saved plan "
+            "currently requires. If the setup has a numeric benchmark score band and "
+            "the exact market score is available, compare the two numbers explicitly: "
+            "use the saved min_benchmark_score/max_benchmark_score and the verified "
+            "benchmark_score, state their numeric values, and say whether the score "
+            "is below, inside or above that saved band. Explain "
+            "what this means for the next planned check, without turning a score into "
+            "a purchase instruction. Name the unmet or met plan condition directly; "
+            "do not add a generic sentence that a score is not a buy signal unless "
+            "the trader explicitly asks about buying. Connect a relevant profile "
+            "choice and actual position only when present. End with one concrete check "
+            "of a named setup condition, score threshold, source or risk limit "
+            "or ask one specific missing choice. If a source is absent or dated, explain its "
+            "practical effect in plain language without inventing a plan or entry signal. "
+            "Read bot decision history only when the trader asks about a bot decision, "
+            "execution or fill; a general plan question does not require that history. "
+            "For a request for the next check on a saved setup, answer from the verified "
+            "setup, score and quote bundle once read. Additional evaluation tools are "
+            "for explicit quality or suitability assessments, not a prerequisite to "
+            "explain the next saved condition. "
             "When asked what you know or have learned about this trader, use "
             "get_personal_coaching_context before answering. Connect one relevant "
             "saved preference to a current plan or portfolio fact. Treat a confirmed "
@@ -8085,9 +8118,15 @@ class FinnResponsesFrontDoor:
                     "topics": coach_plan.topics,
                     "decision_required": coach_plan.decision_required,
                     "next_step_required": coach_plan.next_step_required,
+                    "personal_plan_advice": coach_plan.personal_plan_advice,
                     "read_tools": coach_plan.read_tools,
                     **({"benchmark_score": next(iter(source_scores))} if len(source_scores) == 1 else {}),
                 }}
+            if coach_plan and coach_plan.personal_plan_advice and result.answer_kind == "free_text":
+                result = replace(result, text=complete_verified_plan_check(
+                    coach_plan, result.text, contract=contract,
+                    tool_trace=contract_trace, locale=locale,
+                ))
             result = replace(result, turn_contract=contract,
                              model_owned_repair=result.answer_kind == "free_text")
         if (account_state_bundle and is_read_only_turn and result.answer_kind == "free_text"
