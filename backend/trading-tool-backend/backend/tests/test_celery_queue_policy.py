@@ -83,7 +83,9 @@ def test_pm2_config_keeps_finn_isolated_and_bounds_background_queues():
         assert "-Q finn_interactive" in finn["args"]
         if topology == "scaled":
             critical = next(worker for worker in workers if worker["name"] == "celery-worker-execution-critical")
+            reports = next(worker for worker in workers if worker["name"] == "celery-worker-report-generation")
             assert "-Q execution_critical" in critical["args"]
+            assert "-Q report_generation" in reports["args"]
             assert "--pool=prefork" in finn["args"]
         else:
             assert len(workers) == 2
@@ -113,7 +115,7 @@ def test_tracked_production_profile_selects_budgeted_scaled_topology():
     assert config["topology"] == "scaled"
     assert config["api"] == 2
     assert config["db"] == 80
-    assert len(config["apps"]) == 9
+    assert len(config["apps"]) == 10
     assert "celery-worker-execution-critical" in config["apps"]
 
 
@@ -156,6 +158,7 @@ def test_named_queues_include_default_and_workload_classes():
         "scoring",
         "portfolio",
         "ai_generation",
+        "report_generation",
         "finn_interactive",
         "execution_critical",
     ]
@@ -167,13 +170,15 @@ def test_task_queue_resolution_is_deterministic():
     assert resolve_task_queue("backend.celery_task.market_task.materialize_asset_benchmark") == "market_data"
     assert resolve_task_queue("backend.celery_task.store_daily_scores_task.run_rule_based_daily_scores") == "scoring"
     assert resolve_task_queue("backend.celery_task.trading_bot_task.run_daily_trading_bot") == "execution_critical"
+    assert resolve_task_queue("backend.celery_task.daily_report_task.generate_daily_report") == "report_generation"
+    assert resolve_task_queue("backend.celery_task.store_daily_scores_task.retry_coach_feed_copy") == "celery"
     assert resolve_task_queue("backend.celery_task.finn_v2_task.warm_finn_v2_interactive_worker") == "finn_interactive"
     assert resolve_task_queue("unknown.task") == "celery"
 
 
 def test_workload_class_resolution_follows_queue():
     assert resolve_workload_class("backend.celery_task.portfolio_snapshot_task.run_portfolio_snapshot") == "portfolio"
-    assert resolve_workload_class("backend.celery_task.daily_report_task.generate_daily_report") == "ai_generation"
+    assert resolve_workload_class("backend.celery_task.daily_report_task.generate_daily_report") == "report_generation"
     assert resolve_workload_class("unknown.task") == "default_fallback"
 
 
@@ -207,6 +212,7 @@ def test_rate_limit_summary_by_queue_matches_policy():
 
     assert summary["market_data"]["rate_limit"] == QUEUE_RATE_LIMITS["market_data"]
     assert summary["ai_generation"]["rate_limit"] == QUEUE_RATE_LIMITS["ai_generation"]
+    assert summary["report_generation"]["rate_limit"] == QUEUE_RATE_LIMITS["report_generation"]
     assert summary["execution_critical"]["rate_limit"] == QUEUE_RATE_LIMITS["execution_critical"]
     assert summary["portfolio"]["rate_limit"] is None
     assert summary["scoring"]["throttled"] is False
@@ -287,6 +293,7 @@ def test_staging_queue_names_are_prefixed_consistently(monkeypatch):
             "staging-scoring",
             "staging-portfolio",
             "staging-ai_generation",
+            "staging-report_generation",
             "staging-finn_interactive",
             "staging-execution_critical",
         ]

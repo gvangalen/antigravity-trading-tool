@@ -54,7 +54,8 @@ const WORKER_CONCURRENCY = {
   marketPortfolio: positiveIntEnv("CELERY_MARKET_PORTFOLIO_CONCURRENCY", 2),
   scoring: positiveIntEnv("CELERY_SCORING_CONCURRENCY", 1),
   executionCritical: positiveIntEnv("CELERY_EXECUTION_CONCURRENCY", 1),
-  aiReporting: positiveIntEnv("CELERY_AI_REPORTING_CONCURRENCY", 2),
+  aiReporting: positiveIntEnv("CELERY_AI_REPORTING_CONCURRENCY", 1),
+  reportGeneration: positiveIntEnv("CELERY_REPORT_GENERATION_CONCURRENCY", 1),
   scaledFinnInteractive: positiveIntEnv("CELERY_FINN_INTERACTIVE_CONCURRENCY", 2),
 };
 
@@ -63,7 +64,8 @@ const backgroundDbMaximum = 4;
 const finnDbMaximum = 3;
 const workerDbMaximum = SCALED
   ? backgroundDbMaximum * (WORKER_CONCURRENCY.background + WORKER_CONCURRENCY.marketPortfolio
-      + WORKER_CONCURRENCY.scoring + WORKER_CONCURRENCY.executionCritical + WORKER_CONCURRENCY.aiReporting)
+      + WORKER_CONCURRENCY.scoring + WORKER_CONCURRENCY.executionCritical
+      + WORKER_CONCURRENCY.aiReporting + WORKER_CONCURRENCY.reportGeneration)
     + finnDbMaximum * WORKER_CONCURRENCY.scaledFinnInteractive
   : backgroundDbMaximum + finnDbMaximum;
 const dbConnectionBudget = positiveIntEnv("DB_CONNECTION_BUDGET", 80);
@@ -280,7 +282,7 @@ function createEcosystem(environmentName) {
       },
       workerApp(
         backgroundWorker, "background", SCALED ? ["celery"]
-          : ["celery", "market_data", "portfolio", "scoring", "execution_critical", "ai_generation"],
+          : ["celery", "market_data", "portfolio", "scoring", "execution_critical", "ai_generation", "report_generation"],
         "solo", WORKER_CONCURRENCY.background, "full", "300M",
       ),
       ...(SCALED ? [
@@ -292,6 +294,8 @@ function createEcosystem(environmentName) {
           ["execution_critical"], "solo", WORKER_CONCURRENCY.executionCritical, "full", "500M"),
         workerApp(`celery-worker-ai-reporting${environment.suffix}`, "ai-reporting",
           ["ai_generation"], "prefork", WORKER_CONCURRENCY.aiReporting, "full", "900M"),
+        workerApp(`celery-worker-report-generation${environment.suffix}`, "report-generation",
+          ["report_generation"], "prefork", WORKER_CONCURRENCY.reportGeneration, "full", "900M"),
       ] : []),
       workerApp(finnInteractiveWorker, "finn-interactive", ["finn_interactive"],
         SCALED ? "prefork" : "solo",

@@ -115,19 +115,19 @@ esac
 
 if [ "$TRADAMIND_WORKER_TOPOLOGY" = scaled ]; then
   if [ "$ENVIRONMENT" = production ]; then
-    AUX_PM2_APPS="celery-worker-default,celery-worker-market-portfolio,celery-worker-scoring,celery-worker-execution-critical,celery-worker-ai-reporting,celery-worker-finn-interactive,celery-beat"
-    EXPECTED_PM2_APPS="frontend backend celery-worker-default celery-worker-market-portfolio celery-worker-scoring celery-worker-execution-critical celery-worker-ai-reporting celery-worker-finn-interactive celery-beat"
+    AUX_PM2_APPS="celery-worker-default,celery-worker-market-portfolio,celery-worker-scoring,celery-worker-execution-critical,celery-worker-ai-reporting,celery-worker-report-generation,celery-worker-finn-interactive,celery-beat"
+    EXPECTED_PM2_APPS="frontend backend celery-worker-default celery-worker-market-portfolio celery-worker-scoring celery-worker-execution-critical celery-worker-ai-reporting celery-worker-report-generation celery-worker-finn-interactive celery-beat"
     RETIRED_PM2_APPS="celery-worker-scoring-execution"
   else
-    AUX_PM2_APPS="celery-worker-default-staging,celery-worker-market-portfolio-staging,celery-worker-scoring-staging,celery-worker-execution-critical-staging,celery-worker-ai-reporting-staging,celery-worker-finn-interactive-staging,celery-beat-staging"
-    EXPECTED_PM2_APPS="frontend-staging backend-staging celery-worker-default-staging celery-worker-market-portfolio-staging celery-worker-scoring-staging celery-worker-execution-critical-staging celery-worker-ai-reporting-staging celery-worker-finn-interactive-staging celery-beat-staging"
+    AUX_PM2_APPS="celery-worker-default-staging,celery-worker-market-portfolio-staging,celery-worker-scoring-staging,celery-worker-execution-critical-staging,celery-worker-ai-reporting-staging,celery-worker-report-generation-staging,celery-worker-finn-interactive-staging,celery-beat-staging"
+    EXPECTED_PM2_APPS="frontend-staging backend-staging celery-worker-default-staging celery-worker-market-portfolio-staging celery-worker-scoring-staging celery-worker-execution-critical-staging celery-worker-ai-reporting-staging celery-worker-report-generation-staging celery-worker-finn-interactive-staging celery-beat-staging"
     RETIRED_PM2_APPS="celery-worker-scoring-execution-staging"
   fi
 else
   if [ "$ENVIRONMENT" = production ]; then
-    RETIRED_PM2_APPS="${RETIRED_PM2_APPS},celery-worker-scoring,celery-worker-execution-critical,celery-worker-ai-reporting"
+    RETIRED_PM2_APPS="${RETIRED_PM2_APPS},celery-worker-scoring,celery-worker-execution-critical,celery-worker-ai-reporting,celery-worker-report-generation"
   else
-    RETIRED_PM2_APPS="${RETIRED_PM2_APPS},celery-worker-scoring-staging,celery-worker-execution-critical-staging,celery-worker-ai-reporting-staging"
+    RETIRED_PM2_APPS="${RETIRED_PM2_APPS},celery-worker-scoring-staging,celery-worker-execution-critical-staging,celery-worker-ai-reporting-staging,celery-worker-report-generation-staging"
   fi
 fi
 

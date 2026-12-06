@@ -346,7 +346,7 @@ def test_rollback_requires_policy_and_queue_readiness_before_success() -> None:
 def test_trade_review_rollout_reaches_api_and_workers_with_fail_closed_default() -> None:
     ecosystem = REPO_ROOT / "ops" / "deploy" / "ecosystem.shared.js"
     capacity_profile = json.loads((REPO_ROOT / "ops" / "deploy" / "capacity_profile.json").read_text())
-    expected_apps = 9 if capacity_profile["topology"] == "scaled" else 5
+    expected_apps = 10 if capacity_profile["topology"] == "scaled" else 5
     script = (
         "const {createEcosystem}=require(process.argv[1]);"
         "process.stdout.write(JSON.stringify(createEcosystem(process.argv[2]).apps.map("

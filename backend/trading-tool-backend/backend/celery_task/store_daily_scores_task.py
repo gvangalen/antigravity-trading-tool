@@ -518,6 +518,19 @@ def publish_coach_bot_decision(user_id: int, decision_id: int):
 def retry_coach_feed_copy():
     """Recover bounded text generation without opening the UI or replaying events."""
     from backend.utils.db import get_db_connection
+    from backend.celery_task.dispatcher import _broker_client
+    from backend.celery_task.queue_policy import resolve_task_queue
+
+    # Copy is optional: the factual fallback is already visible. Do not add
+    # repeated retry jobs while the AI queue is waiting for its worker.
+    broker = _broker_client()
+    try:
+        if int(broker.llen(resolve_task_queue(
+            "backend.celery_task.store_daily_scores_task.generate_coach_feed_copy"
+        )) or 0) >= 100:
+            return 0
+    finally:
+        broker.close()
 
     conn = get_db_connection()
     if conn is None:
