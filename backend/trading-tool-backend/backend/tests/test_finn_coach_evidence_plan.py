@@ -578,16 +578,59 @@ def test_missing_mstr_plan_mentions_verified_portfolio_without_inventing_positio
                 {"scope": "read_profile", "status": "completed", "data": {
                     "has_profile": True, "trader_profile": {"risk_profiles": ["balanced"]}}},
                 {"scope": "read_portfolio", "status": "completed", "data": {
-                    "bots": [], "covered_scopes": ["bot_ledger", "budget", "exposure"]}},
+                    "bots": [{"symbol": "BTC", "is_live": False}],
+                    "valuation_status": "available",
+                    "covered_scopes": ["paper_bot_portfolio_valuation", "budget", "exposure"],
+                    "global": {"currency": "EUR", "cash_balance": 10005.45,
+                               "invested_value": 0, "current_position_value": 0}}},
             ]}}
     answer = verified_missing_plan_answer(
         plan, question, tool_trace=(call, call), locale="nl",
         user_time_zone="Europe/Amsterdam",
     )
     assert answer is not None and "geen opgeslagen setup" in answer
-    assert "Paper-portefeuille" in answer and "geen MSTR-bot" in answer
-    assert "andere posities kan ik daarmee niet uitsluiten" in answer
+    assert "Paper-botportefeuille" in answer and "geen Paper-botpositie" in answer
+    assert "€10.005,45 kas" in answer and "€0,00 ingelegd" in answer
+    assert "€0,00 aan huidige posities" in answer
+    assert "handmatige of brokerposities vallen buiten deze bron" in answer
     assert "64.34 USD" in answer and "gebalanceerd" in answer
+
+
+@pytest.mark.parametrize("portfolio", [
+    {"bots": [], "valuation_status": "empty",
+     "covered_scopes": ["bot_ledger", "budget", "exposure"],
+     "global": {"currency": "EUR", "cash_balance": None,
+                "invested_value": None, "current_position_value": None}},
+    {"bots": [{"symbol": "BTC", "is_live": False},
+              {"symbol": "AAPL", "is_live": True}],
+     "valuation_status": "available",
+     "covered_scopes": ["paper_bot_portfolio_valuation"],
+     "global": {"currency": "EUR", "cash_balance": 100,
+                "invested_value": 20, "current_position_value": 25}},
+])
+def test_missing_plan_does_not_invent_portfolio_totals_from_asset_scoped_or_mixed_data(portfolio):
+    question = ("Wat kan ik nu concreet controleren in mijn opgeslagen MSTR-plan? "
+                "Betrek mijn risicostijl, portefeuille en laatste koersmoment. Lees alleen; wijzig niets.")
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    base = {"name": "get_active_plan_and_strategy", "arguments": {"asset": "MSTR"},
+            "result": {"results": [
+                {"scope": "read_active_asset", "status": "completed", "data": {
+                    "symbol": "MSTR", "asset_class": "stock", "quote_currency": "USD"}},
+                {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+                    "asset_filter": "MSTR", "complete": True, "setups": []}},
+                {"scope": "read_market_snapshot", "status": "completed", "data": {
+                    "symbol": "MSTR", "quote_currency": "USD", "price": 64.34,
+                    "source_observed_at_utc": "2026-12-04T20:58:00+00:00"}},
+                {"scope": "read_profile", "status": "completed", "data": {
+                    "has_profile": True, "trader_profile": {"risk_profiles": ["balanced"]}}},
+                {"scope": "read_portfolio", "status": "completed", "data": portfolio},
+            ]}}
+    answer = verified_missing_plan_answer(
+        plan, question, tool_trace=(base,), locale="nl", user_time_zone="Europe/Amsterdam")
+    assert answer is not None
+    assert "geen betrouwbare totale kas" in answer
+    assert "€" not in answer
 
 
 @pytest.mark.parametrize("message", [

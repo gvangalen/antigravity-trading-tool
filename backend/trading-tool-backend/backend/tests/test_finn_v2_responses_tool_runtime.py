@@ -13283,6 +13283,40 @@ def test_plan_review_personal_context_keeps_missing_bot_non_blocking():
     }
 
 
+@pytest.mark.parametrize("asset,quote", [
+    ("MSTR", "USD"), ("AAPL", "USD"), ("SPY", "USD"),
+    ("BTC", "EUR"), ("BTC", "USDT"),
+])
+def test_plan_advice_reads_owner_wide_portfolio_even_when_it_is_a_primary_read(asset, quote):
+    selectors = {}
+
+    class Reads:
+        async def execute_tool(self, **kwargs):
+            selectors[kwargs["tool_name"]] = kwargs["selector"]
+            return SimpleNamespace(
+                success=True, availability="available", freshness_status="unknown",
+                source="owner_database", asset=asset, result={"symbol": asset},
+                error_codes=[],
+            )
+
+    executor = FinnResponsesReadExecutor(session=object(), user_id=44, run_id="mstr-plan")
+    executor.reads = Reads()
+    original = FinnResponsesToolCatalog().validate(
+        "get_active_plan_and_strategy", {"asset": asset, "quote_currency": quote},
+    )
+    call = replace(
+        original,
+        read_tools=(*original.read_tools, "read_portfolio", "read_profile"),
+        primary_read_tools=(*original.read_tools, "read_portfolio"),
+        personal_context_reads=("read_portfolio", "read_profile"),
+    )
+    result = asyncio.run(executor(call))
+    assert result["status"] == "completed"
+    assert selectors["read_portfolio"] == {}
+    assert selectors["read_active_setup"]["asset"] == asset
+    assert selectors["read_active_setup"]["quote_currency"] == quote
+
+
 def test_plan_review_unavailable_optional_lesson_keeps_verified_plan_usable():
     class Reads:
         async def execute_tool(self, **kwargs):

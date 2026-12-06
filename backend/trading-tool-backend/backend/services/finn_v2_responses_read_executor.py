@@ -168,12 +168,19 @@ class FinnResponsesReadExecutor:
                     selector["pair"] = self.named_personal_pair
             if read_tool == "read_portfolio" and (call.name in {
                 "get_profile_portfolio_and_bots", "get_personal_asset_outlook",
-            } or call.evaluation_operation_id in {
+            } or (call.name == "get_active_plan_and_strategy"
+                  and "read_portfolio" in call.personal_context_reads)
+            or call.evaluation_operation_id in {
                 "evaluate_plan", "evaluate_setup", "evaluate_strategy", "evaluate_bot",
             }):
                 # Personal plan advice needs the owner's account-wide exposure;
                 # the selected setup asset remains scoped on the other reads.
                 selector = {key: value for key, value in call.inputs.items() if key != "asset"}
+                if call.name == "get_active_plan_and_strategy":
+                    # Quote currency also belongs to the selected instrument,
+                    # not to the owner's total portfolio.
+                    selector = ({"environment": call.inputs["environment"]}
+                                if call.inputs.get("environment") else {})
                 if call.name == "get_personal_asset_outlook":
                     # The personal outlook names Paper cash and positions. A
                     # mixed Paper/Live projection cannot provide those totals.

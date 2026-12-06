@@ -358,13 +358,38 @@ def verified_missing_plan_answer(
                      and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
         if len(portfolios) != 1 or not isinstance(portfolios[0].get("bots"), list):
             return None
-        bots = [bot for bot in portfolios[0]["bots"] if isinstance(bot, dict)
+        portfolio = portfolios[0]
+        bots = [bot for bot in portfolio["bots"] if isinstance(bot, dict)
                 and bot.get("is_live") is False
                 and str(bot.get("symbol") or "").upper().split("/", 1)[0] == symbol]
-        if bots:
-            facts.append(f"Je Paper-portefeuille toont {len(bots)} {symbol}-bot(s). Controleer de bijbehorende positie en limiet bij de botdetails.")
+        global_data = portfolio.get("global")
+        global_data = global_data if isinstance(global_data, dict) else {}
+        amounts = [global_data.get(key) for key in (
+            "cash_balance", "invested_value", "current_position_value")]
+        complete_paper = (
+            portfolio.get("valuation_status") == "available"
+            and "paper_bot_portfolio_valuation" in (portfolio.get("covered_scopes") or [])
+            and global_data.get("currency") == "EUR"
+            and bool(portfolio["bots"])
+            and all(isinstance(bot, dict) and bot.get("is_live") is False
+                    for bot in portfolio["bots"])
+            and all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isfinite(value) and value >= 0 for value in amounts)
+        )
+        if complete_paper:
+            cash, invested, position_value = amounts
+            def euros(value: float) -> str:
+                return "€" + f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            facts.append(
+                f"Je Paper-botportefeuille heeft {euros(cash)} kas, "
+                f"{euros(invested)} ingelegd en {euros(position_value)} aan huidige posities."
+            )
         else:
-            facts.append(f"Je Paper-portefeuille toont in dit overzicht geen {symbol}-bot; andere posities kan ik daarmee niet uitsluiten.")
+            facts.append("De gelezen botgegevens geven geen betrouwbare totale kas en positiewaarde voor je portefeuille.")
+        if bots:
+            facts.append(f"Voor {symbol} staan {len(bots)} Paper-bots in dit overzicht; controleer de positie en limiet bij de botdetails.")
+        else:
+            facts.append(f"Voor {symbol} staat hier geen Paper-botpositie; handmatige of brokerposities vallen buiten deze bron.")
     if re.search(r"\brisicostijl\b", message, re.I):
         profile_rows = _distinct_equal_evidence([item["data"] for call in subject_calls
                         for item in (call.get("result") or {}).get("results") or []
