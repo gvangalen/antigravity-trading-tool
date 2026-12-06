@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN algemeen persoonlijk planadvies (6 december 2026)
 
-Phase: `BUILD_VALIDATED_QA_PENDING`. Product
+Phase: `LIVE_QA_PENDING`. Product
 [PR #1556](https://github.com/gvangalen/antigravity-trading-tool/pull/1556),
 branch `codex/finn-generic-plan-coaching-20261206`, gevalideerde producthead
 `d8c5405ba9d6c792c06ecb29582b061a1d918c6c`. Dit is één leesroute voor
@@ -37,9 +37,23 @@ echte adapters gevormde bronrijen; zij is geen ingelogde accountacceptatie.
 De wijziging raakt geen actiecontract of order-/botuitvoering, dus er is
 voor deze read-only route geen gewijzigde actiecontractmatrix. Onafhankelijke
 QA-, Security- en Architecture-codebeoordelingen vonden na de laatste
-herstelbatch geen codeblocker. Deployment, publieke SHA-pariteit en de
-onafhankelijke ingelogde live matrix zijn nog niet uitgevoerd voor deze
-kandidaat. FINN 3.0 als geheel wordt hiermee niet afgetekend.
+herstelbatch geen codeblocker. De definitieve PR-head
+`0b314f96d89bf1534ec3250d46d2ac85f0ef7833` had 5/5 gewone PR-CI
+([47644902109](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47644902109))
+en 5/5 handmatig gestarte CI met een groene echte-provider-SPY-proef,
+ontwikkeling 20/20 en regressie 109/109
+([47644914093](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47644914093)).
+Na squash merge is de product-SHA `eb186a42017a58e7ca455b088c1122e365dc6447`.
+Main-CI
+[47646191001](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47646191001)
+en Auto Deploy
+[47646830890](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47646830890)
+slaagden. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarop exact deze SHA met HTTP 200.
+De laatste publieke identiteit na deze statusupdate moet opnieuw uit main,
+Auto Deploy en beide endpoints worden vastgesteld. De onafhankelijke
+ingelogde live matrix is nog niet uitgevoerd; FINN 3.0 als geheel wordt
+hiermee niet afgetekend.
 
 ## FINN chatvoorkeur als bevestigd geheugen (5 december 2026)
 
