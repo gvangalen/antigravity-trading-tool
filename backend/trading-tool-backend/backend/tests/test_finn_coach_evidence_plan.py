@@ -276,6 +276,15 @@ def test_missing_plan_is_explained_only_for_complete_exact_pair_inventory():
     by_id = ({"inputs": {"asset": "BTC", "setup_ids": [12]},
               "result": trace[0]["result"]},)
     assert verified_missing_plan_answer(plan, question, tool_trace=by_id, locale="nl") is None
+    legacy = ({"result": {"results": [trace[0]["result"]["results"][0], {
+        **trace[0]["result"]["results"][1],
+        "data": {"asset_filter": "BTC", "complete": True, "setups": [{
+            "setup_id": 12, "symbol": "BTC", "quote_currency": None, "market_id": None,
+        }]},
+    }]}},)
+    legacy_answer = verified_missing_plan_answer(plan, question, tool_trace=legacy, locale="nl")
+    assert legacy_answer is not None and "zonder vastgelegd handelspaar" in legacy_answer
+    assert "geen opgeslagen setup" not in legacy_answer
 
 
 def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup():
@@ -306,10 +315,18 @@ def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup
         plan, "Controleer de benchmark van je plan.",
         contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
         tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
-                     "result": {"results": rows}},), locale="nl",
+                     "result": {"results": rows}},) * 3, locale="nl",
     )
     assert "Test Smart BTC (BTC/USDT)" in result and "32.7" in result
     assert "gebalanceerd" in result
+    misleading = complete_verified_plan_check(
+        plan, "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": rows}},), locale="nl",
+    )
+    assert "Test Smart BTC (BTC/USDT)" in misleading and "32.7" in misleading
+    assert "niet uitlezen" not in misleading
 
 
 def test_missing_stock_plan_keeps_score_quote_and_profile_separate():

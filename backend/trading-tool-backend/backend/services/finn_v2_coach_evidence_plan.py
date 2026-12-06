@@ -231,6 +231,7 @@ def verified_missing_plan_answer(
             or inventory.get("timeframe_filter") is not None
             or not isinstance(inventory.get("setups"), list)):
         return None
+    legacy_pair_unknown = False
     for setup in inventory["setups"]:
         if not isinstance(setup, dict) or type(setup.get("setup_id")) is not int:
             return None
@@ -238,7 +239,8 @@ def verified_missing_plan_answer(
             continue
         if asset_class == "crypto":
             if setup.get("market_id") is None or not setup.get("quote_currency"):
-                return None  # legacy asset-wide row cannot prove pair absence
+                legacy_pair_unknown = True
+                continue  # never claim pair absence from an asset-wide row
             if (setup.get("market_id") == asset.get("market_id")
                     and str(setup.get("quote_currency") or "").upper() == quote):
                 return None
@@ -250,9 +252,17 @@ def verified_missing_plan_answer(
     instrument = f"{symbol}/{quote}" if asset_class == "crypto" else symbol
     language = str(locale or "nl").split("-", 1)[0].lower()
     opening = {
-        "nl": f"Voor {instrument} heb je nog geen opgeslagen setup.",
-        "en": f"You have no saved setup for {instrument} yet. First choose the kind of plan you want, such as a swing setup or Smart DCA; then I can help work out its conditions.",
-        "de": f"Für {instrument} hast du noch kein gespeichertes Setup. Wähle zuerst die Art des Plans, etwa ein Swing-Setup oder Smart DCA; danach können wir die Bedingungen ausarbeiten.",
+        "nl": (f"Er is een opgeslagen {symbol}-setup zonder vastgelegd handelspaar. "
+               f"Ik kan daardoor niet vaststellen of die bij {instrument} hoort."
+               if legacy_pair_unknown else f"Voor {instrument} heb je nog geen opgeslagen setup."),
+        "en": (f"You have a saved {symbol} setup without a recorded trading pair. "
+               f"I cannot verify whether it belongs to {instrument}. Check its trading pair first."
+               if legacy_pair_unknown else
+               f"You have no saved setup for {instrument} yet. First choose the kind of plan you want, such as a swing setup or Smart DCA; then I can help work out its conditions."),
+        "de": (f"Du hast ein gespeichertes {symbol}-Setup ohne Handelspaar. "
+               f"Ich kann nicht prüfen, ob es zu {instrument} gehört. Prüfe zuerst das Handelspaar."
+               if legacy_pair_unknown else
+               f"Für {instrument} hast du noch kein gespeichertes Setup. Wähle zuerst die Art des Plans, etwa ein Swing-Setup oder Smart DCA; danach können wir die Bedingungen ausarbeiten."),
     }.get(language, f"Voor {instrument} heb je nog geen opgeslagen setup. Kies eerst welk soort plan je wilt maken.")
     if language != "nl":
         return opening if set(plan.topics) == {"setup"} else None
@@ -313,8 +323,10 @@ def verified_missing_plan_answer(
         if not isinstance(risks, list) or not risks or any(risk not in labels for risk in risks):
             return None
         facts.append("Je opgeslagen risicostijl is " + ", ".join(labels[risk] for risk in risks) + ".")
-    return " ".join((opening, *facts,
-                     "Kies als volgende stap welk soort setup je wilt uitwerken, bijvoorbeeld een swing-setup of Smart DCA."))
+    next_step = ("Controleer eerst welk handelspaar bij je bestaande setup hoort."
+                 if legacy_pair_unknown else
+                 "Kies als volgende stap welk soort setup je wilt uitwerken, bijvoorbeeld een swing-setup of Smart DCA.")
+    return " ".join((opening, *facts, next_step))
 
 
 def complete_verified_plan_check(
@@ -338,9 +350,8 @@ def complete_verified_plan_check(
     name = re.sub(r"[\x00-\x1f\x7f]+", " ", raw_name).strip()
     if not name or name != raw_name.strip():
         return answer
-    if (coach_answer_gap(plan, answer) != "coach_plan_check_missing"
-            and name.casefold() in answer.casefold()):
-        return answer
+    # A model can mention the plan name and still say it cannot read the
+    # verified score band. For this narrow question render the checked facts.
     setups = [item["data"] for call in tool_trace
               for item in (call.get("result") or {}).get("results") or []
               if isinstance(item, dict) and item.get("scope") == "read_active_setup"
@@ -419,11 +430,11 @@ def complete_verified_plan_check(
                 scores.add((float(value), str(item.get("as_of") or data.get("as_of"))))
     language = str(locale or "nl").split("-", 1)[0].lower()
     language = language if language in {"nl", "en", "de"} else "nl"
-    risk_rows = [item["data"] for call in tool_trace
+    risk_rows = _distinct_equal_evidence([item["data"] for call in tool_trace
                  for item in (call.get("result") or {}).get("results") or []
                  if isinstance(item, dict) and item.get("scope") == "read_profile"
                  and item.get("status") == "completed" and isinstance(item.get("data"), dict)
-                 and item["data"].get("has_profile") is True]
+                 and item["data"].get("has_profile") is True])
     raw_risks = ((risk_rows[0].get("trader_profile") or {}).get("risk_profiles")
                  if len(risk_rows) == 1 else None)
     risk_styles = (raw_risks if isinstance(raw_risks, list) and raw_risks
