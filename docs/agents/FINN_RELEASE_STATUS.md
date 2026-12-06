@@ -4,6 +4,44 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN algemeen planadvies: exacte bronselectie (6 december 2026)
+
+Phase: `DEPLOY_PENDING`. De onafhankelijke ingelogde browserproef op publieke
+SHA `6c0a98dfc5c52618d7e7e25f314262ada963a748` was **NOT_ACCEPTED**:
+de genoemde BTC/USDT-setup en AAPL kregen een passend antwoord, maar BTC/EUR,
+SPY en MSTR eindigden met de algemene onvolledig-antwoordtekst. Een smalle
+eigenaar- en rungebonden read-only diagnose gaf voor BTC/EUR en SPY
+`coach_plan_check_missing`, voor MSTR `coach_topic_missing:portfolio`.
+Extra modelreads selecteerden soms een ander asset of ongeldige quote; de
+fallback telde die samen met de juiste primaire bron. De BTC/EUR-selector
+werd bovendien in de setupinventaris letterlijk als symbool gefilterd,
+waardoor BTC-setups onzichtbaar werden.
+
+Herstel-[PR #1562](https://github.com/gvangalen/antigravity-trading-tool/pull/1562)
+is na squash merge product-SHA `eedc8403ac1a0a69104b002c7c1e250c9a4681dc`.
+De planadviesroute gebruikt nu de complete eigenaargebonden primaire bron
+voor exact het genoemde asset en handelspaar en laat losse, conflicterende
+modelreads buiten de smalle geverifieerde fallback. Een geldige cryptopair
+zoals BTC/EUR leest de setupinventaris op basisasset BTC; het antwoord
+controleert daarna per setup de markt-ID en quotevaluta. Een ongeldige
+SPY/EUR-selector wordt vóór de owner-read geweigerd. Bij een vraag over de
+portefeuille beschrijft de fallback uitsluitend de geverifieerde
+Paper-botprojectie voor het gekozen asset. Er is geen wijziging in actie-,
+bot- of orderuitvoering.
+
+Geteste PR-head `3cea697071295b7e1c4a24aab5c6cb36475cb518`:
+gerichte lokale tests **73 geslaagd**; volledige backendset **6.393 geslaagd,
+10 overgeslagen**. Onafhankelijke QA- en Security-codebeoordelingen vonden
+geen blocker. PR-CI
+[47661216795](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47661216795)
+en handmatige CI
+[47661243489](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47661243489)
+slaagden elk 5/5; de handmatige run bevatte de echte Responses-providerproef
+en providerselectorontwikkeling/regressie. Dit is nog geen live
+gebruikersacceptatie. Na de laatste main-CI, Auto Deploy en exacte publieke
+SHA-pariteit toetst onafhankelijke QA BTC/EUR, BTC/USDT, SPY, AAPL en MSTR
+opnieuw in het ingelogde account, zonder gewone accountdata te wijzigen.
+
 ## FINN algemeen planadvies: herstel van live routering (6 december 2026)
 
 Phase: `DEPLOY_PENDING`. De ingelogde herproef op publieke SHA
