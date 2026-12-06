@@ -59,13 +59,11 @@ async def run() -> dict[str, bool]:
         selected_calls.append(call)
         if (call.name == "get_decision_history" and call.operation_id is None
                 and call.inputs.get("asset") == "SPY"
-                and call.inputs.get("quote_currency") in {None, "USD"}):
-            # The model may check whether a bot acted after reading the plan.
-            # No synthetic bot exists, so an empty owner-bound history is valid.
-            return {"status": "completed", "tool": call.name, "results": [
-                {"scope": "read_decision_history", "status": "completed",
-                 "data": {"decisions": []}},
-            ]}
+                and call.inputs.get("quote_currency") in {None, "USD"}
+                and {"read_review_history", "read_latest_report"}.issubset(call.read_tools)):
+            # Do not fabricate decision rows or infer an empty owner history.
+            return {"status": "unavailable", "reason": "synthetic_history_not_available",
+                    "results": []}
         if (call.name != "get_active_plan_and_strategy" or call.operation_id is not None
                 or call.inputs.get("asset") != "SPY"
                 or call.inputs.get("quote_currency") not in {None, "USD"}
@@ -122,6 +120,8 @@ async def run() -> dict[str, bool]:
                 and all(call.name in {"get_active_plan_and_strategy", "get_decision_history"}
                         and call.operation_id is None and call.inputs.get("asset") == "SPY"
                         and call.inputs.get("quote_currency") in {None, "USD"}
+                        and (call.name != "get_decision_history" or
+                             {"read_review_history", "read_latest_report"}.issubset(call.read_tools))
                         for call in selected_calls)
                 and selected_calls[0].name == "get_active_plan_and_strategy"
                 and selected_calls[0].inputs.get("asset") == "SPY"

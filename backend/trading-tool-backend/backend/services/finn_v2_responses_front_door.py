@@ -1603,6 +1603,8 @@ class FinnResponsesFrontDoor:
             "of a named setup condition, score threshold, source or risk limit "
             "or ask one specific missing choice. If a source is absent or dated, explain its "
             "practical effect in plain language without inventing a plan or entry signal. "
+            "Read bot decision history only when the trader asks about a bot decision, "
+            "execution or fill; a general plan question does not require that history. "
             "When asked what you know or have learned about this trader, use "
             "get_personal_coaching_context before answering. Connect one relevant "
             "saved preference to a current plan or portfolio fact. Treat a confirmed "
