@@ -681,6 +681,16 @@ class FinnV2ToolExecutionService:
             # Inventory ownership and completeness come from one repository
             # query. Workspace hints and active-setup selection do not apply.
             asset_filter = str(selector.get("asset") or "").strip().upper() or None
+            if asset_filter and "/" in asset_filter:
+                # Setups store the base symbol. A valid crypto pair selects
+                # every setup for that asset; consumers then check the exact
+                # market/quote on each returned owner-bound row.
+                base, quote = asset_filter.split("/", 1)
+                catalog_asset = DEFAULT_ASSET_CATALOG.get(base) or {}
+                if (catalog_asset.get("asset_class") != "crypto"
+                        or quote not in {"EUR", "USDT"}):
+                    raise LookupError("market_quote_not_supported")
+                asset_filter = base
             timeframe_filter = str(selector.get("timeframe") or "").strip().upper() or None
             rows = [dict(row) for row in await self.resolver.setups.get_user_setups(user_id)]
             complete = len(rows) < 200  # repository caps this read at 200

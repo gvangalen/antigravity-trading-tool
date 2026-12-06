@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock
+import pytest
 
 from backend.services.asset_catalog_service import AssetCatalogService
 from backend.services.finn_v2_freshness_service import FinnV2FreshnessService
@@ -547,6 +548,43 @@ def test_setup_inventory_carries_owner_scoped_strategy_and_bot_relationships_for
     ]
     assert rows["ETH Trade"]["linked_bots"] == []
     service.resolver.strategies.query_strategies.assert_awaited_once_with(7, {})
+
+
+def test_setup_inventory_pair_selector_reads_base_asset_without_hiding_other_pairs():
+    service = FinnV2ToolExecutionService(session=_FakeSession())
+    service.resolver.setups.get_user_setups = AsyncMock(return_value=[
+        {"id": 41, "name": "BTC EUR", "symbol": "BTC", "market_id": 1,
+         "quote_currency": "EUR", "timeframe": "4H"},
+        {"id": 42, "name": "BTC USDT", "symbol": "BTC", "market_id": 2,
+         "quote_currency": "USDT", "timeframe": "4H"},
+        {"id": 43, "name": "SPY", "symbol": "SPY", "timeframe": "1D"},
+    ])
+    service.resolver.strategies.query_strategies = AsyncMock(return_value=[])
+
+    result = asyncio.run(service._dispatch_tool(
+        tool_name="read_saved_setup_inventory", user_id=7,
+        selector={"asset": "BTC/EUR"},
+        run=SimpleNamespace(workspace_hints_json={}, client_context_json={}),
+        shared_state={},
+    ))
+
+    assert result["data"].asset_filter == "BTC"
+    assert {row["name"] for row in result["data"].setups} == {"BTC EUR", "BTC USDT"}
+    assert result["data"].complete is True
+
+
+def test_setup_inventory_rejects_non_crypto_pair_selector_before_owner_read():
+    service = FinnV2ToolExecutionService(session=_FakeSession())
+    service.resolver.setups.get_user_setups = AsyncMock()
+
+    with pytest.raises(LookupError, match="market_quote_not_supported"):
+        asyncio.run(service._dispatch_tool(
+            tool_name="read_saved_setup_inventory", user_id=7,
+            selector={"asset": "SPY/EUR"},
+            run=SimpleNamespace(workspace_hints_json={}, client_context_json={}),
+            shared_state={},
+        ))
+    service.resolver.setups.get_user_setups.assert_not_awaited()
 
 
 def test_tool_redaction_service_serializes_nested_objects():
