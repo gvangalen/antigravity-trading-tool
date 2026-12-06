@@ -1,10 +1,22 @@
-from backend.services.finn_v2_coach_evidence_plan import coach_evidence_plan
+from backend.services.finn_v2_coach_evidence_plan import (
+    coach_answer_gap, coach_evidence_plan, personal_plan_advice_request,
+)
+import pytest
 from backend.services.finn_v2_turn_contract import turn_contract_gap
 from backend.services.finn_v2_coach_source_fallback import (
     coach_source_coverage_gap, render_coach_source_fallback,
 )
 from backend.services.finn_v2_run_service import _minimal_read_answer
 from types import SimpleNamespace
+
+
+def test_bot_lineage_advice_keeps_bot_bound_parent_instead_of_latest_asset_setup():
+    question = ("Welke setup en strategie zijn aan mijn BTC/USDT-bot gekoppeld "
+                "en wat raad je aan voor mijn plan?")
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    assert plan.read_tools == ("read_portfolio",)
+    assert not plan.personal_plan_advice
 
 
 def test_named_asset_coach_question_plans_each_requested_source():
@@ -15,12 +27,89 @@ def test_named_asset_coach_question_plans_each_requested_source():
     assert set(plan.read_tools) == {
         "read_active_setup", "read_linked_strategy", "read_asset_scores",
         "read_bot_status", "read_review_history", "read_latest_report",
-        "read_market_snapshot", "read_portfolio",
+        "read_market_snapshot", "read_portfolio", "read_linked_bot",
     }
     assert plan.decision_required
     assert plan.next_step_required
     assert coach_evidence_plan(question, named_asset_count=2, read_only=True) is None
     assert coach_evidence_plan(question, named_asset_count=1, read_only=False) is None
+
+
+@pytest.mark.parametrize("message", [
+    "Wat vind je van mijn BTC/USDT-plan?",
+    "Wat kan ik nu doen met mijn BTC/EUR-setup?",
+    "Welke volgende stap past bij mijn AAPL-plan?",
+    "Hoe kijk je naar mijn AAPL-plan?",
+    "Is mijn AAPL-plan verstandig?",
+    "What do you think of my AAPL plan?",
+    "Was hältst du von meinem AAPL-Plan?",
+    "Hoe kan ik mijn MSTR-strategie verbeteren?",
+    "Wat raad je aan voor mijn SPY-setup?",
+])
+def test_personal_plan_advice_uses_one_asset_independent_source_contract(message):
+    assert personal_plan_advice_request(message, named_asset_count=1, read_only=True)
+    plan = coach_evidence_plan(message, named_asset_count=1, read_only=True)
+    assert plan is not None and plan.next_step_required
+    assert {"read_active_setup", "read_linked_strategy", "read_asset_scores",
+            "read_market_snapshot", "read_linked_bot", "read_bot_status"}.issubset(plan.read_tools)
+
+
+@pytest.mark.parametrize("message", [
+    "Wat vind je van mijn AAPL-plan en benchmarkscore?",
+    "Welke volgende stap past bij mijn SPY-plan en koers?",
+    "Hoe kan ik mijn BTC/USDT-plan en bot verbeteren?",
+])
+def test_mixed_personal_plan_advice_keeps_full_plan_market_bundle(message):
+    plan = coach_evidence_plan(message, named_asset_count=1, read_only=True)
+    assert plan is not None and plan.next_step_required
+    assert {"read_active_setup", "read_linked_strategy", "read_asset_scores",
+            "read_market_snapshot", "read_linked_bot", "read_bot_status"}.issubset(plan.read_tools)
+
+
+def test_personal_plan_advice_requires_a_specific_next_check():
+    plan = coach_evidence_plan(
+        "Wat vind je van mijn AAPL-plan?", named_asset_count=1, read_only=True,
+    )
+    assert plan is not None and plan.personal_plan_advice
+    assert coach_answer_gap(plan, "Je plan: wacht.") == "coach_plan_check_missing"
+    assert coach_answer_gap(
+        plan, "Je opgeslagen AAPL-plan vraagt bevestiging. Controleer eerst of de "
+              "scoreband van je setup nog wordt gehaald voordat je verdergaat.",
+    ) is None
+    assert coach_answer_gap(
+        plan, "Bij mijn AAPL Swing 4H-plan: ga na of de bronmeting actueel is.",
+    ) is None
+    assert coach_answer_gap(
+        plan, "For my AAPL plan, compare the market price with the saved entry level.",
+    ) is None
+    assert coach_answer_gap(
+        plan, "Mein AAPL-Plan: Prüfe zuerst die gespeicherte Score-Bedingung.",
+    ) is None
+    contract = {"coach_evidence_plan": {
+        "topics": plan.topics, "read_tools": plan.read_tools,
+        "next_step_required": True, "personal_plan_advice": True,
+    }, "attempted_scopes": plan.read_tools}
+    assert turn_contract_gap(contract, "Je plan: wacht.") == "coach_plan_check_missing"
+    named_contract = {**contract, "targets": [{"setup_id": 9, "name": "AAPL Swing 4H"}]}
+    assert turn_contract_gap(
+        named_contract, "Controleer de scoreband van je setup.",
+    ) == "coach_saved_plan_not_identified"
+    assert turn_contract_gap(
+        named_contract, "Bij AAPL Swing 4H: controleer de scoreband van je setup.",
+    ) is None
+
+
+@pytest.mark.parametrize("message,asset_count,read_only", [
+    ("Wat vind je van mijn BTC/USDT-plan?", 1, False),
+    ("Wat vind je van mijn BTC/USDT- en BTC/EUR-plan?", 1, True),
+    ("Wat vind je van mijn BTC- en AAPL-plan?", 2, True),
+    ("Toon mijn AAPL-plan", 1, True),
+    ("Maak mijn AAPL-plan aan", 1, False),
+])
+def test_personal_plan_advice_does_not_cross_pairs_or_actions(message, asset_count, read_only):
+    assert not personal_plan_advice_request(
+        message, named_asset_count=asset_count, read_only=read_only,
+    )
 
 
 def test_bot_decision_plus_score_reads_bot_identity_even_without_cash_question():

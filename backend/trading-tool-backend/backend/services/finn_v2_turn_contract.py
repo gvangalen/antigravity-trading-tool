@@ -275,9 +275,19 @@ def turn_contract_gap(
             read_tools=tuple(required),
             decision_required=coach.get("decision_required") is True,
             next_step_required=coach.get("next_step_required") is True,
+            personal_plan_advice=coach.get("personal_plan_advice") is True,
         ), answer)
         if gap:
             return gap
+        if coach.get("personal_plan_advice") is True:
+            targets = contract.get("targets") or ()
+            names = [str(target.get("name") or "").strip()
+                     for target in targets if isinstance(target, dict)]
+            if len(names) == 1 and names[0] and names[0].casefold() not in answer.casefold():
+                # The verified saved setup is the subject of this advice.
+                # A generic "check the score" cannot identify which saved
+                # plan the suggestion is based on.
+                return "coach_saved_plan_not_identified"
         score = coach.get("benchmark_score")
         if "score" in (coach.get("topics") or ()) and isinstance(score, (int, float)):
             expected_score = Decimal(str(score))

@@ -19,6 +19,7 @@ class CoachEvidencePlan:
     read_tools: tuple[str, ...]
     decision_required: bool = False
     next_step_required: bool = False
+    personal_plan_advice: bool = False
 
 
 _TOPICS = (
@@ -46,20 +47,54 @@ _ANSWER_CUES = {
 }
 
 
+_PERSONAL_PLAN_ADVICE = re.compile(
+    r"\b(?:wat\s+(?:vind|denk|raad)\s+(?:je|jij)|"
+    r"wat\s+(?:moet|kan|zou)\s+ik|welke\s+(?:volgende\s+)?stap|"
+    r"hoe\s+(?:kan|zou)\s+ik|hoe\s+kijk\s+je|"
+    r"past\s+(?:dit|mijn)|verstandig|raadzaam|"
+    r"beoordeel\w*|verbeter\w*|adviseer\w*|advies|"
+    r"what\s+should\s+i|what\s+do\s+you\s+think|"
+    r"was\s+h[aä]ltst\s+du|recommend\w*|improv\w*)\b", re.I,
+)
+
+
+def personal_plan_advice_request(message: str, *, named_asset_count: int, read_only: bool) -> bool:
+    """One read-only personal plan route, independent of the asset class."""
+    return bool(
+        read_only and named_asset_count == 1
+        and re.search(r"\b(?:mijn|mij|ik|me|my|our|ons|onze|mein\w*)\b", message, re.I)
+        and re.search(r"\b(?:setup|plan|strategie|strategy)\b", message, re.I)
+        and _PERSONAL_PLAN_ADVICE.search(message)
+        and len(set(re.findall(r"\b[A-Z]{2,10}/(?:EUR|USDT)\b", message, re.I))) <= 1
+    )
+
+
 def coach_evidence_plan(message: str, *, named_asset_count: int, read_only: bool) -> CoachEvidencePlan | None:
     """Require a source bundle only for one explicitly named personal asset."""
     if not read_only or named_asset_count != 1 or not re.search(
-        r"\b(?:mijn|mij|ik|me|my|our|ons|onze)\b", message, re.I,
+        r"\b(?:mijn|mij|ik|me|my|our|ons|onze|mein\w*)\b", message, re.I,
     ):
         return None
     if len(set(re.findall(r"\b[A-Z]{2,10}/(?:EUR|USDT)\b", message, re.I))) > 1:
         return None
     chosen = [(name, tools) for name, pattern, tools in _TOPICS
               if re.search(pattern, message, re.I)]
-    if len(chosen) < 2:
+    personal_plan_advice = personal_plan_advice_request(
+        message, named_asset_count=named_asset_count, read_only=read_only,
+    ) and not asks_about_bot_plan_lineage(message)
+    if len(chosen) < 2 and not personal_plan_advice:
         return None
     topics = tuple(name for name, _ in chosen)
     reads = tuple(dict.fromkeys(tool for _, tools in chosen for tool in tools))
+    if personal_plan_advice:
+        # A plan recommendation depends on the exact saved plan and current
+        # market. Account-wide profile, exposure and confirmed lessons are
+        # added by the shared personal-context path, with their own selectors.
+        reads = tuple(dict.fromkeys((
+            *reads, "read_active_setup", "read_linked_strategy",
+            "read_asset_scores", "read_market_snapshot", "read_linked_bot",
+            "read_bot_status",
+        )))
     pure_bot_lineage = (set(topics) == {"setup", "bot"}
                         and asks_about_bot_plan_lineage(message)
                         and not asks_about_bot_decision(message)
@@ -85,10 +120,11 @@ def coach_evidence_plan(message: str, *, named_asset_count: int, read_only: bool
             r"\b(?:besliss\w*|beoordel\w*|check\w*|blokkeer\w*|(?:bot)?reden\w*|waarom)\b",
             message, re.I,
         )),
-        next_step_required=bool(re.search(
+        next_step_required=personal_plan_advice or bool(re.search(
             r"\b(?:wat\s+(?:doe|moet|kan)\s+ik|vervolgstap|bij\s+(?:de\s+)?beursopening|"
             r"wat\s+nu|should\s+i\s+do|next\s+step)\b", message, re.I,
         )),
+        personal_plan_advice=personal_plan_advice,
     )
 
 
@@ -101,10 +137,23 @@ def coach_answer_gap(plan: CoachEvidencePlan, answer: str) -> str | None:
         r"\b(?:reden|omdat|wegens|vanwege|door|geblokkeer\w*|blokkeer\w*)\b", answer, re.I,
     ) is None:
         return "coach_bot_decision_missing"
-    if plan.next_step_required and re.search(
+    if plan.next_step_required and not plan.personal_plan_advice and re.search(
         r"\b(?:controleer|wacht|bekijk|herbeoordeel|verander|pas\s+aan|"
+        r"vergelijk|toets|bepaal|kies|ga\s+na|"
         r"doe|volgende\s+stap|bij\s+(?:de\s+)?beursopening|"
         r"check|wait|review|next\s+step)\b", answer, re.I,
     ) is None:
         return "coach_next_step_missing"
+    if plan.personal_plan_advice and re.search(
+        r"\b(?:controleer|bekijk|vergelijk|toets|herbeoordeel|bepaal|kies|ga\s+na|"
+        r"wacht\s+(?:op|tot|met)|pas\s+aan|check|review|compare|choose|"
+        r"wait\s+(?:for|until)|pr[uü]f\w*|warte\s+auf)\b"
+        r"[^.!?\n]{0,110}\b(?:score\w*|benchmark\w*|voorwaard\w*|regel\w*|"
+        r"niveau\w*|band\w*|positie\w*|risico\w*|strategie\w*|setup\w*|"
+        r"koers\w*|bron\w*|horizon\w*|doel\w*|budget\w*|markt\w*|"
+        r"condition\w*|rule\w*|level\w*|position\w*|risk\w*|strategy\w*|"
+        r"price\w*|source\w*|goal\w*|market\w*|beding\w*|kurs\w*)\b",
+        answer, re.I,
+    ) is None:
+        return "coach_plan_check_missing"
     return None
