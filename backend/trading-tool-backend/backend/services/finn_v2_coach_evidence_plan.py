@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 from backend.services.finn_v2_paper_position_answer import asks_about_bot_decision
 from backend.services.finn_v2_coach_source_fallback import asks_about_bot_plan_lineage, asks_about_bot_status
+from backend.services.finn_v2_coach_source_fallback import _source_moment
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,9 @@ _NARROW_PLAN_CHECK_QUESTION = re.compile(
     r"controleren (?:bij|in|voor) mijn (?:opgeslagen )?[\w/-]+-?(?:plan|setup)|"
     r"(?:bij|in|voor) mijn (?:opgeslagen )?[\w/-]+-?(?:plan|setup)"
     r"(?: en strategie)? controleren"
-    r")\?\s*(?:houd rekening met mijn risicostijl\.\s*)?(?:lees alleen\.)?",
+    r")(?: [^?;]{1,80})?\?\s*"
+    r"(?:(?:houd rekening met|betrek) mijn risicostijl[.;]\s*)?"
+    r"(?:lees alleen(?:;\s*wijzig niets| en wijzig niets)?\.)?",
     re.I,
 )
 
@@ -102,7 +105,8 @@ def coach_evidence_plan(message: str, *, named_asset_count: int, read_only: bool
         # market. Account-wide profile, exposure and confirmed lessons are
         # added by the shared personal-context path, with their own selectors.
         reads = tuple(dict.fromkeys((
-            *reads, "read_active_asset", "read_active_setup", "read_linked_strategy",
+            *reads, "read_active_asset", "read_saved_setup_inventory",
+            "read_active_setup", "read_linked_strategy",
             "read_asset_scores", "read_market_snapshot", "read_linked_bot",
             "read_bot_status",
         )))
@@ -170,6 +174,136 @@ def coach_answer_gap(plan: CoachEvidencePlan, answer: str) -> str | None:
     return None
 
 
+def verified_missing_plan_answer(
+    plan: CoachEvidencePlan, message: str, *,
+    tool_trace: tuple[dict[str, Any], ...], locale: str,
+    user_time_zone: str | None = None,
+) -> str | None:
+    """Explain a missing exact plan only from a complete owner setup inventory.
+
+    A failed active-setup lookup does not prove absence: another setup for the
+    same asset or another crypto quote may still exist.
+    """
+    if not plan.personal_plan_advice or set(plan.topics) - {"setup", "score", "quote"}:
+        return None
+    pairs = set(re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I))
+    if len(pairs) > 1:
+        return None
+    named_pair = next(iter(pairs), None)
+    rows = [(item["data"], call.get("inputs") or {}) for call in tool_trace
+            for item in (call.get("result") or {}).get("results") or []
+            if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
+            and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
+    assets = [item["data"] for call in tool_trace
+              for item in (call.get("result") or {}).get("results") or []
+              if isinstance(item, dict) and item.get("scope") == "read_active_asset"
+              and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
+    if len(rows) != 1 or len(assets) != 1:
+        return None
+    inventory, inventory_inputs = rows[0]
+    if (inventory.get("complete") is not True or not isinstance(inventory_inputs, dict)
+            or any(key in inventory_inputs for key in ("timeframe", "setup_ids"))):
+        return None
+    asset = assets[0]
+    symbol = str(asset.get("symbol") or "").upper()
+    asset_class = str(asset.get("asset_class") or "").lower()
+    quote = str(asset.get("quote_currency") or "").upper()
+    if not symbol or asset_class not in {"crypto", "stock", "etf"}:
+        return None
+    if named_pair:
+        if asset_class != "crypto" or (symbol, quote) != tuple(value.upper() for value in named_pair):
+            return None
+        if str(asset.get("pair") or "").upper() != f"{symbol}/{quote}" or type(asset.get("market_id")) is not int:
+            return None
+    elif asset_class == "crypto":
+        # A base-asset name alone never selects EUR over USDT.
+        return None
+    if (inventory.get("asset_filter") not in (None, symbol)
+            or inventory.get("timeframe_filter") is not None
+            or not isinstance(inventory.get("setups"), list)):
+        return None
+    for setup in inventory["setups"]:
+        if not isinstance(setup, dict) or type(setup.get("setup_id")) is not int:
+            return None
+        if str(setup.get("symbol") or "").upper() != symbol:
+            continue
+        if asset_class == "crypto":
+            if setup.get("market_id") is None or not setup.get("quote_currency"):
+                return None  # legacy asset-wide row cannot prove pair absence
+            if (setup.get("market_id") == asset.get("market_id")
+                    and str(setup.get("quote_currency") or "").upper() == quote):
+                return None
+        else:
+            if not setup.get("quote_currency"):
+                return None
+            if str(setup.get("quote_currency") or "").upper() == quote:
+                return None
+    instrument = f"{symbol}/{quote}" if asset_class == "crypto" else symbol
+    language = str(locale or "nl").split("-", 1)[0].lower()
+    opening = {
+        "nl": f"Voor {instrument} heb je nog geen opgeslagen setup.",
+        "en": f"You have no saved setup for {instrument} yet. First choose the kind of plan you want, such as a swing setup or Smart DCA; then I can help work out its conditions.",
+        "de": f"Für {instrument} hast du noch kein gespeichertes Setup. Wähle zuerst die Art des Plans, etwa ein Swing-Setup oder Smart DCA; danach können wir die Bedingungen ausarbeiten.",
+    }.get(language, f"Voor {instrument} heb je nog geen opgeslagen setup. Kies eerst welk soort plan je wilt maken.")
+    if language != "nl":
+        return opening if set(plan.topics) == {"setup"} else None
+    facts: list[str] = []
+    if "score" in plan.topics:
+        score_rows = [item for call in tool_trace
+                      for item in (call.get("result") or {}).get("results") or []
+                      if isinstance(item, dict) and item.get("scope") == "read_asset_scores"
+                      and (item.get("status") != "completed"
+                           or isinstance(item.get("data"), dict)
+                           and str(item["data"].get("symbol") or "").upper() == symbol)]
+        if len(score_rows) != 1:
+            return None
+        score_data = score_rows[0].get("data") or {}
+        if (score_rows[0].get("status") == "completed"
+                and str(score_data.get("quote_currency") or "").upper() != quote
+                or asset_class == "crypto" and (score_data.get("market_id") != asset.get("market_id")
+                    or str(score_data.get("pair") or "").upper() != instrument)):
+            return None
+        score = score_data.get("benchmark_score")
+        if (score_data.get("source_status") == "available" and isinstance(score, (int, float))
+                and not isinstance(score, bool) and math.isfinite(score)
+                and (score_rows[0].get("as_of") or score_data.get("as_of"))):
+            facts.append(f"De laatst beschikbare benchmarkscore is {float(score):g}/100. "
+                         "Er is nog geen opgeslagen scoregrens om die mee te vergelijken.")
+        else:
+            facts.append("Ik kan de benchmark nu niet betrouwbaar vaststellen; er is ook nog geen opgeslagen scoregrens.")
+    if "quote" in plan.topics:
+        quote_rows = [item["data"] for call in tool_trace
+                      for item in (call.get("result") or {}).get("results") or []
+                      if isinstance(item, dict) and item.get("scope") == "read_market_snapshot"
+                      and item.get("status") == "completed" and isinstance(item.get("data"), dict)
+                      and str(item["data"].get("symbol") or "").upper() == symbol]
+        if len(quote_rows) != 1:
+            return None
+        market = quote_rows[0]
+        price = market.get("price")
+        moment = _source_moment(market.get("source_observed_at_utc") or market.get("source_observed_at"), user_time_zone)
+        if (str(market.get("quote_currency") or "").upper() != quote
+                or not isinstance(price, (int, float)) or isinstance(price, bool)
+                or not math.isfinite(price) or not moment
+                or asset_class == "crypto" and (market.get("market_id") != asset.get("market_id")
+                    or str(market.get("pair") or "").upper() != instrument)):
+            return None
+        facts.append(f"De laatst bekende koers is {float(price):g} {quote} (bronmoment {moment}).")
+    if re.search(r"\brisicostijl\b", message, re.I):
+        profile_rows = [item["data"] for call in tool_trace
+                        for item in (call.get("result") or {}).get("results") or []
+                        if isinstance(item, dict) and item.get("scope") == "read_profile"
+                        and item.get("status") == "completed" and isinstance(item.get("data"), dict)
+                        and item["data"].get("has_profile") is True]
+        risks = (profile_rows[0].get("trader_profile") or {}).get("risk_profiles") if len(profile_rows) == 1 else None
+        labels = {"conservative": "voorzichtig", "balanced": "gebalanceerd", "aggressive": "offensief"}
+        if not isinstance(risks, list) or not risks or any(risk not in labels for risk in risks):
+            return None
+        facts.append("Je opgeslagen risicostijl is " + ", ".join(labels[risk] for risk in risks) + ".")
+    return " ".join((opening, *facts,
+                     "Kies als volgende stap welk soort setup je wilt uitwerken, bijvoorbeeld een swing-setup of Smart DCA."))
+
+
 def complete_verified_plan_check(
     plan: CoachEvidencePlan, answer: str, *,
     contract: Mapping[str, Any], tool_trace: tuple[dict[str, Any], ...], locale: str,
@@ -179,9 +313,7 @@ def complete_verified_plan_check(
     Replacing the whole answer avoids appending a correct fact to a conflicting
     model claim. Only the single owner-bound setup and exact score source qualify.
     """
-    if (not plan.personal_plan_advice
-            or set(plan.topics) - {"setup", "score"}
-            or coach_answer_gap(plan, answer) != "coach_plan_check_missing"):
+    if not plan.personal_plan_advice or set(plan.topics) - {"setup", "score"}:
         return answer
     targets = contract.get("targets") or ()
     if len(targets) != 1 or not isinstance(targets[0], dict):
@@ -193,11 +325,25 @@ def complete_verified_plan_check(
     name = re.sub(r"[\x00-\x1f\x7f]+", " ", raw_name).strip()
     if not name or name != raw_name.strip():
         return answer
+    if (coach_answer_gap(plan, answer) != "coach_plan_check_missing"
+            and name.casefold() in answer.casefold()):
+        return answer
     setups = [item["data"] for call in tool_trace
               for item in (call.get("result") or {}).get("results") or []
               if isinstance(item, dict) and item.get("scope") == "read_active_setup"
               and item.get("status") == "completed" and isinstance(item.get("data"), dict)
               and item["data"].get("setup_id") == setup_id]
+    if not setups:
+        # A named plan can be one of several setups for the same asset. The
+        # active-setup read may select another row; an owner-bound inventory
+        # row with the exact target ID and name is still positive evidence.
+        setups = [row for call in tool_trace
+                  for item in (call.get("result") or {}).get("results") or []
+                  if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
+                  and item.get("status") == "completed" and isinstance(item.get("data"), dict)
+                  for row in item["data"].get("setups") or []
+                  if isinstance(row, dict) and row.get("setup_id") == setup_id
+                  and row.get("name") == name]
     if not setups or any(row != setups[0] for row in setups[1:]):
         return answer
     setup = setups[0]
@@ -205,6 +351,8 @@ def complete_verified_plan_check(
     if not _NARROW_PLAN_CHECK_QUESTION.fullmatch(question.strip()):
         # A broader personal-context answer can contain exposure, lessons or
         # profile facts this narrow renderer cannot reconstruct safely.
+        return answer
+    if re.search(r"\b(?:profiel|portefeuille|portfolio|cash|kas|lessen?|doelen?)\b", question, re.I):
         return answer
     symbol = str(setup.get("symbol") or "").upper()
     quote = str(setup.get("quote_currency") or "").upper()

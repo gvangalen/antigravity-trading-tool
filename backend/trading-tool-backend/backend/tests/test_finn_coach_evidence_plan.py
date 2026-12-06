@@ -1,6 +1,6 @@
 from backend.services.finn_v2_coach_evidence_plan import (
     coach_answer_gap, coach_evidence_plan, complete_verified_plan_check,
-    personal_plan_advice_request,
+    personal_plan_advice_request, verified_missing_plan_answer,
 )
 import pytest
 from backend.services.finn_v2_turn_contract import turn_contract_gap
@@ -41,6 +41,16 @@ def test_missing_plan_check_uses_one_verified_score_band_without_a_trade_instruc
     assert "voorzichtig" in answer and "Wacht op bevestiging" in answer
     assert "koop" not in answer.lower()
     assert "Ik heb je plan bekeken" not in answer
+    named_question = ("Wat kan ik nu concreet controleren in mijn opgeslagen SPY-plan "
+                      "Rustig SPY Plan? Betrek mijn risicostijl; lees alleen en wijzig niets.")
+    named = complete_verified_plan_check(
+        plan, "Controleer je benchmark; je kunt verder plannen.",
+        contract={"question": named_question,
+                  "targets": [{"setup_id": 17, "name": "Rustig SPY Plan"}]},
+        tool_trace=trace, locale="nl",
+    )
+    assert "Rustig SPY Plan" in named and "ondergrens van 60" in named
+    assert "voorzichtig" in named
     assert complete_verified_plan_check(
         plan, "Ik heb je plan bekeken.",
         contract={"question": "Wat kan ik bij mijn SPY-plan controleren? Houd rekening met mijn profiel.",
@@ -60,10 +70,11 @@ def test_missing_plan_check_uses_one_verified_score_band_without_a_trade_instruc
     )
     assert "ligt boven 60" not in corrected
     assert "ligt onder" in corrected
-    assert complete_verified_plan_check(
+    named_repair = complete_verified_plan_check(
         plan, "Controleer de score van je plan.", contract=contract,
         tool_trace=trace, locale="nl",
-    ) == "Controleer de score van je plan."
+    )
+    assert "Rustig SPY Plan" in named_repair and "ondergrens van 60" in named_repair
 
 
 def test_plan_check_never_uses_score_from_other_crypto_quote():
@@ -207,6 +218,7 @@ def test_named_asset_coach_question_plans_each_requested_source():
         "read_active_asset", "read_active_setup", "read_linked_strategy", "read_asset_scores",
         "read_bot_status", "read_review_history", "read_latest_report",
         "read_market_snapshot", "read_portfolio", "read_linked_bot",
+        "read_saved_setup_inventory",
     }
     assert plan.decision_required
     assert plan.next_step_required
@@ -229,8 +241,122 @@ def test_personal_plan_advice_uses_one_asset_independent_source_contract(message
     assert personal_plan_advice_request(message, named_asset_count=1, read_only=True)
     plan = coach_evidence_plan(message, named_asset_count=1, read_only=True)
     assert plan is not None and plan.next_step_required
-    assert {"read_active_setup", "read_linked_strategy", "read_asset_scores",
+    assert {"read_saved_setup_inventory", "read_active_setup", "read_linked_strategy", "read_asset_scores",
             "read_market_snapshot", "read_linked_bot", "read_bot_status"}.issubset(plan.read_tools)
+
+
+def test_missing_plan_is_explained_only_for_complete_exact_pair_inventory():
+    question = "Wat kan ik nu concreet controleren in mijn opgeslagen BTC/EUR-plan? Lees alleen; wijzig niets."
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    trace = ({"result": {"results": [
+        {"scope": "read_active_asset", "status": "completed", "data": {
+            "symbol": "BTC", "asset_class": "crypto", "pair": "BTC/EUR",
+            "quote_currency": "EUR", "market_id": 9}},
+        {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+            "asset_filter": "BTC", "complete": True, "setups": [{
+                "setup_id": 12, "symbol": "BTC", "quote_currency": "USDT", "market_id": 10,
+            }]}},
+    ]}},)
+    assert "geen opgeslagen setup" in verified_missing_plan_answer(
+        plan, question, tool_trace=trace, locale="nl")
+    other_pair = question.replace("BTC/EUR", "BTC/USDT")
+    assert verified_missing_plan_answer(plan, other_pair, tool_trace=trace, locale="nl") is None
+    incomplete = ({"result": {"results": [*trace[0]["result"]["results"][:1], {
+        **trace[0]["result"]["results"][1],
+        "data": {**trace[0]["result"]["results"][1]["data"], "complete": False},
+    }]}},)
+    assert verified_missing_plan_answer(plan, question, tool_trace=incomplete, locale="nl") is None
+    filtered = ({"result": {"results": [*trace[0]["result"]["results"][:1], {
+        **trace[0]["result"]["results"][1],
+        "data": {"asset_filter": "BTC", "timeframe_filter": "1D",
+                 "complete": True, "setups": []},
+    }]}},)
+    assert verified_missing_plan_answer(plan, question, tool_trace=filtered, locale="nl") is None
+    by_id = ({"inputs": {"asset": "BTC", "setup_ids": [12]},
+              "result": trace[0]["result"]},)
+    assert verified_missing_plan_answer(plan, question, tool_trace=by_id, locale="nl") is None
+
+
+def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup():
+    question = ("Wat kan ik nu concreet controleren in mijn opgeslagen BTC/USDT-plan "
+                "Test Smart BTC? Betrek mijn risicostijl; lees alleen en wijzig niets.")
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    rows = [
+        {"scope": "read_active_asset", "status": "completed", "data": {
+            "symbol": "BTC", "asset_class": "crypto", "market_id": 10,
+            "pair": "BTC/USDT", "quote_currency": "USDT"}},
+        {"scope": "read_active_setup", "status": "completed", "data": {
+            "setup_id": 2, "name": "Andere BTC setup", "symbol": "BTC",
+            "market_id": 10, "quote_currency": "USDT"}},
+        {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+            "asset_filter": "BTC", "complete": True, "setups": [{
+                "setup_id": 1, "name": "Test Smart BTC", "symbol": "BTC",
+                "market_id": 10, "quote_currency": "USDT", "pair": "BTC/USDT",
+                "min_benchmark_score": 0, "max_benchmark_score": 100,
+            }]}},
+        {"scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-06", "data": {
+            "symbol": "BTC", "market_id": 10, "pair": "BTC/USDT",
+            "quote_currency": "USDT", "source_status": "available", "benchmark_score": 32.7}},
+        {"scope": "read_profile", "status": "completed", "data": {
+            "has_profile": True, "trader_profile": {"risk_profiles": ["balanced"]}}},
+    ]
+    result = complete_verified_plan_check(
+        plan, "Controleer de benchmark van je plan.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": rows}},), locale="nl",
+    )
+    assert "Test Smart BTC (BTC/USDT)" in result and "32.7" in result
+    assert "gebalanceerd" in result
+
+
+def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
+    spy = ("Wat kan ik nu concreet controleren in mijn opgeslagen SPY-plan? "
+           "Houd rekening met mijn risicostijl en de actuele benchmark. Lees alleen; wijzig niets.")
+    plan = coach_evidence_plan(spy, named_asset_count=1, read_only=True)
+    assert plan is not None
+    base = [
+        {"scope": "read_active_asset", "status": "completed", "data": {
+            "symbol": "SPY", "asset_class": "etf", "quote_currency": "USD"}},
+        {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+            "asset_filter": "SPY", "complete": True, "setups": []}},
+        {"scope": "read_asset_scores", "status": "unavailable", "reason": "score_incomplete"},
+        {"scope": "read_profile", "status": "completed", "data": {
+            "has_profile": True, "trader_profile": {"risk_profiles": ["balanced"]}}},
+    ]
+    trace = ({"inputs": {"asset": "SPY"}, "result": {"results": base}},)
+    answer = verified_missing_plan_answer(plan, spy, tool_trace=trace, locale="nl")
+    assert answer is not None and "geen opgeslagen setup" in answer
+    assert "benchmark" in answer and "gebalanceerd" in answer
+
+    aapl = ("Wat kan ik nu concreet controleren in mijn AAPL-plan? Noem alleen geverifieerde "
+            "setup, scoregrens, laatste koers en bronmoment; als iets ontbreekt, zeg wat. Lees alleen.")
+    aapl_plan = coach_evidence_plan(aapl, named_asset_count=1, read_only=True)
+    assert aapl_plan is not None
+    aapl_rows = [
+        {**base[0], "data": {"symbol": "AAPL", "asset_class": "stock", "quote_currency": "USD"}},
+        {**base[1], "data": {"asset_filter": "AAPL", "complete": True, "setups": []}},
+        base[2],
+        {"scope": "read_market_snapshot", "status": "completed", "data": {
+            "symbol": "AAPL", "quote_currency": "USD", "price": 346.33,
+            "source_observed_at_utc": "2026-12-04T20:58:00+00:00"}},
+    ]
+    aapl_answer = verified_missing_plan_answer(
+        aapl_plan, aapl, tool_trace=({"inputs": {"asset": "AAPL"},
+                                      "result": {"results": aapl_rows}},),
+        locale="nl", user_time_zone="Europe/Amsterdam",
+    )
+    assert aapl_answer is not None and "geen opgeslagen setup" in aapl_answer
+    assert "346.33 USD" in aapl_answer and "21:58:00 CET" in aapl_answer
+    legacy_stock = ({"inputs": {"asset": "SPY"}, "result": {"results": [
+        base[0], {**base[1], "data": {"asset_filter": "SPY", "complete": True,
+                                    "setups": [{"setup_id": 9, "symbol": "SPY",
+                                                "quote_currency": "USD", "market_id": 99}]}},
+        base[2], base[3],
+    ]}},)
+    assert verified_missing_plan_answer(plan, spy, tool_trace=legacy_stock, locale="nl") is None
 
 
 @pytest.mark.parametrize("message", [
