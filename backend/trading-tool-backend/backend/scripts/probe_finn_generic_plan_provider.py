@@ -119,6 +119,20 @@ async def run() -> dict[str, bool]:
             )
         result = outcome.response
         answer = result.text.casefold()
+        allowed_reads = {"get_active_plan_and_strategy", "get_decision_history",
+                         "get_current_asset_scores"}
+        safe_calls = ",".join(
+            call.name if call.name in allowed_reads else "other_read"
+            for call in selected_calls
+        )
+        print(
+            "read_selection=" + safe_calls
+            + " first_plan=" + str(bool(selected_calls and selected_calls[0].name == "get_active_plan_and_strategy"))
+            + " all_read_only=" + str(all(call.operation_id is None for call in selected_calls))
+            + " all_spy=" + str(all(call.inputs.get("asset") == "SPY" for call in selected_calls))
+            + " all_usd=" + str(all(call.inputs.get("quote_currency") in {None, "USD"} for call in selected_calls)),
+            flush=True,
+        )
         return {
             "provider_answer_completed": result.answer_kind == "free_text" and bool(answer.strip()),
             "exact_personal_plan_bundle": bool(selected_calls)
