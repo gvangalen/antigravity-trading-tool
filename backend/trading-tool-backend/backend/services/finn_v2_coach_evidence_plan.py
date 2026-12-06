@@ -11,6 +11,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from backend.services.asset_catalog_service import mentioned_catalog_symbols
 from backend.services.finn_v2_paper_position_answer import asks_about_bot_decision
 from backend.services.finn_v2_coach_source_fallback import asks_about_bot_plan_lineage, asks_about_bot_status
 from backend.services.finn_v2_coach_source_fallback import _source_moment
@@ -193,31 +194,52 @@ def verified_missing_plan_answer(
     A failed active-setup lookup does not prove absence: another setup for the
     same asset or another crypto quote may still exist.
     """
-    if not plan.personal_plan_advice or set(plan.topics) - {"setup", "score", "quote"}:
+    if not plan.personal_plan_advice or set(plan.topics) - {"setup", "score", "quote", "portfolio"}:
         return None
     pairs = set(re.findall(r"\b([A-Z]{2,10})/(EUR|USDT)\b", message, re.I))
     if len(pairs) > 1:
         return None
     named_pair = next(iter(pairs), None)
-    rows = _distinct_equal_evidence([(item["data"], call.get("inputs") or {}) for call in tool_trace
-            for item in (call.get("result") or {}).get("results") or []
-            if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
-            and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
-    assets = _distinct_equal_evidence([item["data"] for call in tool_trace
+    named_symbols = mentioned_catalog_symbols(message)
+    if len(named_symbols) != 1:
+        return None
+    requested_symbol = next(iter(named_symbols))
+    primary_calls = [call for call in tool_trace
+                     if call.get("name") == "get_active_plan_and_strategy"]
+    candidate_calls = [call for call in (primary_calls or list(tool_trace))
+                       if str((call.get("arguments") or call.get("inputs") or {}).get("asset")
+                              or requested_symbol).upper().split("/", 1)[0] == requested_symbol]
+    assets = _distinct_equal_evidence([item["data"] for call in candidate_calls
               for item in (call.get("result") or {}).get("results") or []
               if isinstance(item, dict) and item.get("scope") == "read_active_asset"
               and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
-    if len(rows) != 1 or len(assets) != 1:
-        return None
-    inventory, inventory_inputs = rows[0]
-    if (inventory.get("complete") is not True or not isinstance(inventory_inputs, dict)
-            or any(key in inventory_inputs for key in ("timeframe", "setup_ids"))):
+    if len(assets) != 1:
         return None
     asset = assets[0]
     symbol = str(asset.get("symbol") or "").upper()
     asset_class = str(asset.get("asset_class") or "").lower()
     quote = str(asset.get("quote_currency") or "").upper()
-    if not symbol or asset_class not in {"crypto", "stock", "etf"}:
+    if symbol != requested_symbol or asset_class not in {"crypto", "stock", "etf"}:
+        return None
+    # Extra model tool calls can select an unrelated workspace asset or an
+    # invalid quote (for example SPY/EUR). Only the primary, exact asset read
+    # can establish plan absence and its associated facts.
+    subject_calls = [call for call in candidate_calls
+                     if str((call.get("arguments") or call.get("inputs") or {}).get("asset")
+                            or symbol).upper().partition("/")[2] in ("", quote)
+                     if str((call.get("arguments") or call.get("inputs") or {}).get("quote_currency")
+                            or quote).upper() == quote
+                     and (call.get("arguments") or call.get("inputs") or {}).get("timeframe") in (None, "")
+                     and "setup_ids" not in (call.get("arguments") or call.get("inputs") or {})]
+    rows = _distinct_equal_evidence([item["data"]
+            for call in subject_calls
+            for item in (call.get("result") or {}).get("results") or []
+            if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
+            and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
+    if len(rows) != 1:
+        return None
+    inventory = rows[0]
+    if inventory.get("complete") is not True:
         return None
     if named_pair:
         if asset_class != "crypto" or (symbol, quote) != tuple(value.upper() for value in named_pair):
@@ -227,7 +249,7 @@ def verified_missing_plan_answer(
     elif asset_class == "crypto":
         # A base-asset name alone never selects EUR over USDT.
         return None
-    if (inventory.get("asset_filter") not in (None, symbol)
+    if (inventory.get("asset_filter") != symbol
             or inventory.get("timeframe_filter") is not None
             or not isinstance(inventory.get("setups"), list)):
         return None
@@ -268,7 +290,7 @@ def verified_missing_plan_answer(
         return opening if set(plan.topics) == {"setup"} else None
     facts: list[str] = []
     if "score" in plan.topics:
-        score_rows = _distinct_equal_evidence([item for call in tool_trace
+        score_rows = _distinct_equal_evidence([item for call in subject_calls
                       for item in (call.get("result") or {}).get("results") or []
                       if isinstance(item, dict) and item.get("scope") == "read_asset_scores"
                       and (item.get("status") != "completed"
@@ -300,7 +322,7 @@ def verified_missing_plan_answer(
                           if legacy_pair_unknown else
                           "er is ook nog geen opgeslagen scoregrens."))
     if "quote" in plan.topics:
-        quote_rows = _distinct_equal_evidence([item["data"] for call in tool_trace
+        quote_rows = _distinct_equal_evidence([item["data"] for call in subject_calls
                       for item in (call.get("result") or {}).get("results") or []
                       if isinstance(item, dict) and item.get("scope") == "read_market_snapshot"
                       and item.get("status") == "completed" and isinstance(item.get("data"), dict)
@@ -317,8 +339,22 @@ def verified_missing_plan_answer(
                     or str(market.get("pair") or "").upper() != instrument)):
             return None
         facts.append(f"De laatst bekende koers is {float(price):g} {quote} (bronmoment {moment}).")
+    if "portfolio" in plan.topics:
+        portfolios = _distinct_equal_evidence([item["data"] for call in subject_calls
+                     for item in (call.get("result") or {}).get("results") or []
+                     if isinstance(item, dict) and item.get("scope") == "read_portfolio"
+                     and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
+        if len(portfolios) != 1 or not isinstance(portfolios[0].get("bots"), list):
+            return None
+        bots = [bot for bot in portfolios[0]["bots"] if isinstance(bot, dict)
+                and bot.get("is_live") is False
+                and str(bot.get("symbol") or "").upper().split("/", 1)[0] == symbol]
+        if bots:
+            facts.append(f"Je Paper-portefeuille toont {len(bots)} {symbol}-bot(s). Controleer de bijbehorende positie en limiet bij de botdetails.")
+        else:
+            facts.append(f"Je Paper-portefeuille toont in dit overzicht geen {symbol}-bot; andere posities kan ik daarmee niet uitsluiten.")
     if re.search(r"\brisicostijl\b", message, re.I):
-        profile_rows = _distinct_equal_evidence([item["data"] for call in tool_trace
+        profile_rows = _distinct_equal_evidence([item["data"] for call in subject_calls
                         for item in (call.get("result") or {}).get("results") or []
                         if isinstance(item, dict) and item.get("scope") == "read_profile"
                         and item.get("status") == "completed" and isinstance(item.get("data"), dict)

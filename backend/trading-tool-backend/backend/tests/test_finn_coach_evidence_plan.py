@@ -430,6 +430,135 @@ def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
     assert verified_missing_plan_answer(plan, spy, tool_trace=legacy_stock, locale="nl") is None
 
 
+def test_missing_plan_uses_exact_primary_asset_read_amid_extra_model_calls():
+    spy = ("Wat kan ik nu concreet controleren in mijn opgeslagen SPY-plan? "
+           "Houd rekening met mijn risicostijl en de actuele benchmark. Lees alleen; wijzig niets.")
+    plan = coach_evidence_plan(spy, named_asset_count=1, read_only=True)
+    assert plan is not None
+    primary = {"name": "get_active_plan_and_strategy",
+               "arguments": {"asset": "SPY", "quote_currency": None, "timeframe": None},
+               "result": {"results": [
+                   {"scope": "read_active_asset", "status": "completed", "data": {
+                       "symbol": "SPY", "asset_class": "etf", "quote_currency": "USD"}},
+                   {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+                       "asset_filter": "SPY", "complete": True, "setups": []}},
+                   {"scope": "read_asset_scores", "status": "completed", "data": {
+                       "symbol": "SPY", "source_status": "missing_scores",
+                       "quote_currency": None, "benchmark_score": None}},
+                   {"scope": "read_profile", "status": "completed", "data": {
+                       "has_profile": True, "trader_profile": {"risk_profiles": ["balanced"]}}},
+               ]}}
+    noise = {"name": "get_saved_setup_inventory", "arguments": {"asset": None},
+             "result": {"results": [
+                 {"scope": "read_active_asset", "status": "completed", "data": {
+                     "symbol": "BTC", "asset_class": "crypto", "quote_currency": "USDT"}},
+                 {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+                     "asset_filter": None, "complete": True,
+                     "setups": [{"setup_id": 9, "symbol": "BTC", "quote_currency": "USDT"}]}},
+             ]}}
+    invalid_quote = {**primary, "arguments": {"asset": "SPY", "quote_currency": "EUR"},
+                     "result": {"results": [
+                         primary["result"]["results"][0],
+                         {**primary["result"]["results"][1],
+                          "data": {"asset_filter": "SPY", "complete": True,
+                                   "setups": [{"setup_id": 20, "symbol": "SPY",
+                                               "quote_currency": "EUR"}]}},
+                     ]}}
+    answer = verified_missing_plan_answer(
+        plan, spy, tool_trace=(primary, noise, invalid_quote, primary), locale="nl",
+    )
+    assert answer is not None and "Voor SPY heb je nog geen opgeslagen setup" in answer
+    assert "benchmark nu niet betrouwbaar" in answer and "gebalanceerd" in answer
+    refined = {**primary, "arguments": {"asset": "SPY", "reference": None}}
+    assert verified_missing_plan_answer(
+        plan, spy, tool_trace=(primary, refined), locale="nl",
+    ) == answer
+    filtered_ids = {**primary, "arguments": {"asset": "SPY", "setup_ids": []}}
+    assert verified_missing_plan_answer(
+        plan, spy, tool_trace=(filtered_ids,), locale="nl",
+    ) is None
+    wrong_asset = {**primary, "arguments": {"asset": "AAPL"},
+                   "result": {"results": [
+                       {**primary["result"]["results"][0], "data": {
+                           "symbol": "AAPL", "asset_class": "stock", "quote_currency": "USD"}},
+                       {**primary["result"]["results"][1], "data": {
+                           "asset_filter": "AAPL", "complete": True, "setups": []}},
+                   ]}}
+    assert verified_missing_plan_answer(
+        plan, spy, tool_trace=(wrong_asset,), locale="nl",
+    ) is None
+
+
+def test_legacy_btc_pair_uses_exact_eur_read_not_unrelated_inventory():
+    question = ("Wat kan ik nu concreet controleren in mijn opgeslagen BTC/EUR-plan "
+                "en benchmarkscore? Lees alleen; wijzig niets.")
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    primary = {"name": "get_active_plan_and_strategy",
+               "arguments": {"asset": "BTC", "quote_currency": "EUR", "timeframe": None},
+               "result": {"results": [
+                   {"scope": "read_active_asset", "status": "completed", "data": {
+                       "symbol": "BTC", "asset_class": "crypto", "pair": "BTC/EUR",
+                       "quote_currency": "EUR", "market_id": 9}},
+                   {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+                       "asset_filter": "BTC", "complete": True, "setups": [
+                           {"setup_id": 1, "symbol": "BTC", "market_id": None,
+                            "quote_currency": None, "min_benchmark_score": 50},
+                           {"setup_id": 2, "symbol": "BTC", "market_id": 10,
+                            "quote_currency": "USDT"}]}},
+                   {"scope": "read_asset_scores", "status": "completed",
+                    "as_of": "2026-12-06", "data": {
+                        "symbol": "BTC", "pair": "BTC/EUR", "market_id": 9,
+                        "quote_currency": "EUR", "source_status": "available",
+                        "benchmark_score": 42.7}},
+               ]}}
+    unrelated = {"name": "get_saved_setup_inventory", "arguments": {"asset": "BTC"},
+                 "result": {"results": [
+                     primary["result"]["results"][0],
+                     {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+                         "asset_filter": "BTC", "complete": True, "setups": []}},
+                 ]}}
+    answer = verified_missing_plan_answer(
+        plan, question, tool_trace=(primary, unrelated, primary), locale="nl",
+    )
+    assert answer is not None and "zonder vastgelegd handelspaar" in answer
+    assert "42.7/100" in answer and "opgeslagen scoregrens bij dit paar" in answer
+    assert "geen opgeslagen setup" not in answer
+    pair_selector = {**primary, "arguments": {"asset": "BTC/EUR", "quote_currency": None}}
+    assert verified_missing_plan_answer(
+        plan, question, tool_trace=(pair_selector,), locale="nl",
+    ) == answer
+
+
+def test_missing_mstr_plan_mentions_verified_portfolio_without_inventing_position():
+    question = ("Wat kan ik nu concreet controleren in mijn opgeslagen MSTR-plan? "
+                "Betrek mijn risicostijl, portefeuille en laatste koersmoment. Lees alleen; wijzig niets.")
+    plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
+    assert plan is not None
+    call = {"name": "get_active_plan_and_strategy", "arguments": {"asset": "MSTR"},
+            "result": {"results": [
+                {"scope": "read_active_asset", "status": "completed", "data": {
+                    "symbol": "MSTR", "asset_class": "stock", "quote_currency": "USD"}},
+                {"scope": "read_saved_setup_inventory", "status": "completed", "data": {
+                    "asset_filter": "MSTR", "complete": True, "setups": []}},
+                {"scope": "read_market_snapshot", "status": "completed", "data": {
+                    "symbol": "MSTR", "quote_currency": "USD", "price": 64.34,
+                    "source_observed_at_utc": "2026-12-04T20:58:00+00:00"}},
+                {"scope": "read_profile", "status": "completed", "data": {
+                    "has_profile": True, "trader_profile": {"risk_profiles": ["balanced"]}}},
+                {"scope": "read_portfolio", "status": "completed", "data": {
+                    "bots": [], "covered_scopes": ["bot_ledger", "budget", "exposure"]}},
+            ]}}
+    answer = verified_missing_plan_answer(
+        plan, question, tool_trace=(call, call), locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    )
+    assert answer is not None and "geen opgeslagen setup" in answer
+    assert "Paper-portefeuille" in answer and "geen MSTR-bot" in answer
+    assert "andere posities kan ik daarmee niet uitsluiten" in answer
+    assert "64.34 USD" in answer and "gebalanceerd" in answer
+
+
 @pytest.mark.parametrize("message", [
     "Wat vind je van mijn AAPL-plan en benchmarkscore?",
     "Welke volgende stap past bij mijn SPY-plan en koers?",
