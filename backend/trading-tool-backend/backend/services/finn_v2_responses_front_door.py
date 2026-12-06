@@ -53,7 +53,8 @@ from backend.services.finn_v2_turn_contract import (
     requests_comparison,
 )
 from backend.services.finn_v2_coach_evidence_plan import (
-    CoachEvidencePlan, coach_evidence_plan, personal_plan_advice_request,
+    CoachEvidencePlan, coach_evidence_plan, complete_verified_plan_check,
+    personal_plan_advice_request,
 )
 from backend.services.finn_v2_coach_source_fallback import asks_about_bot_plan_lineage
 from backend.services.finn_v2_entity_resolution_service import FinnV2EntityResolutionService
@@ -8121,6 +8122,11 @@ class FinnResponsesFrontDoor:
                     "read_tools": coach_plan.read_tools,
                     **({"benchmark_score": next(iter(source_scores))} if len(source_scores) == 1 else {}),
                 }}
+            if coach_plan and coach_plan.personal_plan_advice and result.answer_kind == "free_text":
+                result = replace(result, text=complete_verified_plan_check(
+                    coach_plan, result.text, contract=contract,
+                    tool_trace=contract_trace, locale=locale,
+                ))
             result = replace(result, turn_contract=contract,
                              model_owned_repair=result.answer_kind == "free_text")
         if (account_state_bundle and is_read_only_turn and result.answer_kind == "free_text"

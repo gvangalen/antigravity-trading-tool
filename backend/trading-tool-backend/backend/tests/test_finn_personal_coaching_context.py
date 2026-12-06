@@ -343,6 +343,7 @@ def test_asset_setup_improvement_keeps_exact_plan_read_as_first_tool():
     assert calls[0].primary_read_tools == (
         "read_active_setup", "read_linked_strategy", "read_asset_scores",
         "read_market_snapshot", "read_linked_bot", "read_bot_status",
+        "read_active_asset",
     )
     assert "read_profile" in calls[0].read_tools
     assert "read_portfolio" in calls[0].read_tools

@@ -1,5 +1,6 @@
 from backend.services.finn_v2_coach_evidence_plan import (
-    coach_answer_gap, coach_evidence_plan, personal_plan_advice_request,
+    coach_answer_gap, coach_evidence_plan, complete_verified_plan_check,
+    personal_plan_advice_request,
 )
 import pytest
 from backend.services.finn_v2_turn_contract import turn_contract_gap
@@ -8,6 +9,184 @@ from backend.services.finn_v2_coach_source_fallback import (
 )
 from backend.services.finn_v2_run_service import _minimal_read_answer
 from types import SimpleNamespace
+
+
+def test_missing_plan_check_uses_one_verified_score_band_without_a_trade_instruction():
+    plan = coach_evidence_plan(
+        "Wat kan ik controleren bij mijn SPY-plan?", named_asset_count=1, read_only=True,
+    )
+    assert plan is not None and plan.personal_plan_advice
+    trace = ({"inputs": {"asset": "SPY", "quote_currency": "USD"}, "result": {"results": [
+        {"scope": "read_active_asset", "status": "completed", "data": {
+            "symbol": "SPY", "asset_class": "etf", "quote_currency": "USD"}},
+        {"scope": "read_active_setup", "status": "completed", "data": {
+            "setup_id": 17, "name": "Rustig SPY Plan", "symbol": "SPY",
+            "quote_currency": "USD", "pair": "SPY/USD", "min_benchmark_score": 60,
+            "max_benchmark_score": 75}},
+        {"scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-04",
+         "data": {"symbol": "SPY", "quote_currency": "USD", "benchmark_score": 55,
+                  "source_status": "available"}},
+        {"scope": "read_profile", "status": "completed", "data": {
+            "has_profile": True, "trader_profile": {"risk_profiles": ["conservative"]}}},
+        {"scope": "read_linked_strategy", "status": "completed", "data": {
+            "setup_id": 17, "name": "Wacht op bevestiging"}},
+    ]}},)
+    contract = {"question": "Wat kan ik bij mijn SPY-plan en strategie controleren? Houd rekening met mijn risicostijl.",
+                "targets": [{"setup_id": 17, "name": "Rustig SPY Plan"}]}
+    answer = complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.", contract=contract, tool_trace=trace, locale="nl",
+    )
+    assert "opgeslagen setup Rustig SPY Plan (SPY/USD)" in answer
+    assert "ondergrens van 60" in answer and "benchmarkscore 55" in answer
+    assert "voorzichtig" in answer and "Wacht op bevestiging" in answer
+    assert "koop" not in answer.lower()
+    assert "Ik heb je plan bekeken" not in answer
+    assert complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.",
+        contract={"question": "Wat kan ik bij mijn SPY-plan controleren? Houd rekening met mijn profiel.",
+                  "targets": [{"setup_id": 17, "name": "Rustig SPY Plan"}]},
+        tool_trace=trace, locale="nl",
+    ) == "Ik heb je plan bekeken."
+    for extra in ("risicoprofiel", "cashbuffer", "wat ik eerder heb geleerd"):
+        assert complete_verified_plan_check(
+            plan, "Ik heb je plan bekeken.",
+            contract={"question": f"Wat kan ik bij mijn SPY-plan controleren? Houd rekening met mijn {extra}.",
+                      "targets": [{"setup_id": 17, "name": "Rustig SPY Plan"}]},
+            tool_trace=trace, locale="nl",
+        ) == "Ik heb je plan bekeken."
+    corrected = complete_verified_plan_check(
+        plan, "Mijn Rustig SPY Plan voldoet al: 55 ligt boven 60.",
+        contract=contract, tool_trace=trace, locale="nl",
+    )
+    assert "ligt boven 60" not in corrected
+    assert "ligt onder" in corrected
+    assert complete_verified_plan_check(
+        plan, "Controleer de score van je plan.", contract=contract,
+        tool_trace=trace, locale="nl",
+    ) == "Controleer de score van je plan."
+
+
+def test_plan_check_never_uses_score_from_other_crypto_quote():
+    plan = coach_evidence_plan(
+        "Wat kan ik controleren bij mijn BTC/EUR-plan?", named_asset_count=1, read_only=True,
+    )
+    assert plan is not None
+    trace = ({"inputs": {"asset": "BTC", "quote_currency": "USDT"}, "result": {"results": [
+        {"scope": "read_active_asset", "status": "completed", "data": {
+            "symbol": "BTC", "asset_class": "crypto", "market_id": 9,
+            "pair": "BTC/EUR", "quote_currency": "EUR"}},
+        {"scope": "read_active_setup", "status": "completed", "data": {
+            "setup_id": 9, "name": "BTC EUR Plan", "symbol": "BTC",
+            "quote_currency": "EUR", "trading_pair": "BTC/EUR", "market_id": 9,
+            "min_benchmark_score": 60}},
+        {"scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-04",
+         "data": {"symbol": "BTC", "benchmark_score": 55, "source_status": "available"}},
+    ]}},)
+    answer = complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.", contract={"question": "Wat kan ik controleren bij mijn BTC/EUR-plan?", "targets": [
+            {"setup_id": 9, "name": "BTC EUR Plan"}]}, tool_trace=trace, locale="nl",
+    )
+    assert "opgeslagen setup BTC EUR Plan (BTC/EUR)" in answer
+    assert "55" not in answer
+
+    # A model selector cannot override a contradictory typed market.
+    trace_with_conflict = ({"inputs": {"asset": "BTC", "quote_currency": "EUR"},
+                            "result": {"results": [*trace[0]["result"]["results"][:2],
+                {"scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-04",
+                 "data": {"symbol": "BTC", "pair": "BTC/USDT", "quote_currency": "USDT",
+                          "market_id": 10,
+                          "benchmark_score": 55, "source_status": "available"}}]}},)
+    conflicted = complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.", contract={"question": "Wat kan ik controleren bij mijn BTC/EUR-plan?", "targets": [
+            {"setup_id": 9, "name": "BTC EUR Plan"}]},
+        tool_trace=trace_with_conflict, locale="nl",
+    )
+    assert "55" not in conflicted
+
+    exact = ({"inputs": {"asset": "BTC", "quote_currency": "EUR"},
+              "result": {"results": [*trace[0]["result"]["results"][:2],
+                  {"scope": "read_asset_scores", "status": "completed",
+                   "as_of": "2026-12-04", "data": {"symbol": "BTC",
+                       "pair": "BTC/EUR", "quote_currency": "EUR", "market_id": 9,
+                       "benchmark_score": 55, "source_status": "available"}}]}},)
+    matched = complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.",
+        contract={"question": "Wat kan ik controleren bij mijn BTC/EUR-plan?", "targets": [{"setup_id": 9, "name": "BTC EUR Plan"}]},
+        tool_trace=exact, locale="nl",
+    )
+    assert "benchmarkscore 55" in matched
+
+    legacy = ({"inputs": {"asset": "BTC", "quote_currency": "EUR"},
+               "result": {"results": [
+                   trace[0]["result"]["results"][0],
+                   {"scope": "read_active_setup", "status": "completed", "data": {
+                       "setup_id": 9, "name": "BTC EUR Plan", "symbol": "BTC",
+                       "quote_currency": "EUR", "pair": "BTC/EUR",
+                       "market_id": None, "min_benchmark_score": 60}},
+                   {"scope": "read_asset_scores", "status": "completed",
+                    "as_of": "2026-12-04", "data": {"symbol": "BTC",
+                        "quote_currency": "EUR", "market_id": None,
+                        "benchmark_score": 55, "source_status": "available"}},
+               ]}},)
+    legacy_answer = complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.",
+        contract={"question": "Wat kan ik controleren bij mijn BTC/EUR-plan?",
+                  "targets": [{"setup_id": 9, "name": "BTC EUR Plan"}]},
+        tool_trace=legacy, locale="nl",
+    )
+    assert "benchmarkscore 55" not in legacy_answer
+
+
+def test_eur_quoted_etf_is_not_treated_as_an_exchange_market():
+    plan = coach_evidence_plan(
+        "Wat kan ik controleren bij mijn ETF-plan?", named_asset_count=1, read_only=True,
+    )
+    assert plan is not None
+    trace = ({"inputs": {"asset": "EUNL", "quote_currency": "EUR"},
+              "result": {"results": [
+                  {"scope": "read_active_asset", "status": "completed", "data": {
+                      "symbol": "EUNL", "asset_class": "etf", "quote_currency": "EUR"}},
+                  {"scope": "read_active_setup", "status": "completed", "data": {
+                      "setup_id": 21, "name": "ETF Plan", "symbol": "EUNL",
+                      "quote_currency": "EUR", "market_id": None,
+                      "pair": "EUNL/EUR", "min_benchmark_score": 60}},
+                  {"scope": "read_asset_scores", "status": "completed",
+                   "as_of": "2026-12-04", "data": {"symbol": "EUNL",
+                       "quote_currency": "EUR", "market_id": None,
+                       "benchmark_score": 55, "source_status": "available"}},
+              ]}},)
+    answer = complete_verified_plan_check(
+        plan, "Ik heb je plan bekeken.",
+        contract={"question": "Wat kan ik controleren bij mijn EUNL-plan?", "targets": [{"setup_id": 21, "name": "ETF Plan"}]},
+        tool_trace=trace, locale="nl",
+    )
+    assert "ETF Plan (EUNL/EUR)" in answer
+    assert "benchmarkscore 55" in answer
+
+
+def test_score_inside_only_saved_band_does_not_invent_another_condition():
+    plan = coach_evidence_plan(
+        "Wat kan ik controleren bij mijn SPY-plan?", named_asset_count=1, read_only=True,
+    )
+    assert plan is not None
+    trace = ({"inputs": {"asset": "SPY", "quote_currency": "USD"}, "result": {"results": [
+        {"scope": "read_active_asset", "status": "completed", "data": {
+            "symbol": "SPY", "asset_class": "etf", "quote_currency": "USD"}},
+        {"scope": "read_active_setup", "status": "completed", "data": {
+            "setup_id": 17, "name": "Rustig SPY Plan", "symbol": "SPY", "quote_currency": "USD",
+            "pair": "SPY/USD",
+            "min_benchmark_score": 60, "max_benchmark_score": 75}},
+        {"scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-04",
+         "data": {"symbol": "SPY", "quote_currency": "USD",
+                  "benchmark_score": 65, "source_status": "available"}},
+    ]}},)
+    answer = complete_verified_plan_check(
+        plan, "Mijn plan is bekeken.", contract={"question": "Wat kan ik controleren bij mijn SPY-plan?", "targets": [
+            {"setup_id": 17, "name": "Rustig SPY Plan"}]}, tool_trace=trace,
+        locale="nl",
+    )
+    assert "voldoet aan de opgeslagen scoregrens" in answer
+    assert "andere opgeslagen voorwaarde" not in answer
 
 
 def test_bot_lineage_advice_keeps_bot_bound_parent_instead_of_latest_asset_setup():
@@ -25,7 +204,7 @@ def test_named_asset_coach_question_plans_each_requested_source():
     plan = coach_evidence_plan(question, named_asset_count=1, read_only=True)
     assert plan is not None
     assert set(plan.read_tools) == {
-        "read_active_setup", "read_linked_strategy", "read_asset_scores",
+        "read_active_asset", "read_active_setup", "read_linked_strategy", "read_asset_scores",
         "read_bot_status", "read_review_history", "read_latest_report",
         "read_market_snapshot", "read_portfolio", "read_linked_bot",
     }

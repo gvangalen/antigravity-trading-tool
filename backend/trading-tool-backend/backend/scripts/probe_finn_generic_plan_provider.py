@@ -52,7 +52,8 @@ async def run() -> dict[str, bool]:
                  "data": {"symbol": "SPY", "quote_currency": "USD"}},
                 {"scope": "read_asset_scores", "status": "completed",
                  "as_of": observed_at[:10], "data": {
-                     "symbol": "SPY", "benchmark_score": 55,
+                     "symbol": "SPY", "quote_currency": "USD", "market_id": None,
+                     "benchmark_score": 55,
                      "source_status": "available", "as_of": observed_at[:10]}},
             ]}
         if (call.name == "get_decision_history" and call.operation_id is None
@@ -65,20 +66,24 @@ async def run() -> dict[str, bool]:
         if (call.name != "get_active_plan_and_strategy" or call.operation_id is not None
                 or call.inputs.get("asset") != "SPY"
                 or call.inputs.get("quote_currency") not in {None, "USD"}
-                or not {"read_active_setup", "read_linked_strategy", "read_asset_scores",
+                or not {"read_active_asset", "read_active_setup", "read_linked_strategy", "read_asset_scores",
                         "read_market_snapshot", "read_profile", "read_portfolio",
                         "read_confirmed_lessons"}.issubset(call.read_tools)):
             return {"status": "unavailable", "reason": "synthetic_scope_not_provided",
                     "results": []}
         return {"status": "completed", "tool": call.name, "results": [
+            {"scope": "read_active_asset", "status": "completed", "data": {
+                "symbol": "SPY", "asset_class": "etf", "quote_currency": "USD"}},
             {"scope": "read_active_setup", "status": "completed", "data": {
                 "setup_id": 17, "name": "Rustig SPY Plan", "symbol": "SPY",
+                "quote_currency": "USD", "market_id": None,
                 "pair": "SPY/USD", "setup_type": "swing", "timeframe": "1D",
                 "min_benchmark_score": 60, "max_benchmark_score": 75}},
             {"scope": "read_linked_strategy", "status": "completed", "data": {
                 "setup_id": 17, "name": "Wacht op bevestiging"}},
             {"scope": "read_asset_scores", "status": "completed", "as_of": observed_at[:10],
-             "data": {"symbol": "SPY", "benchmark_score": 55,
+             "data": {"symbol": "SPY", "quote_currency": "USD", "market_id": None,
+                      "benchmark_score": 55,
                       "source_status": "available", "as_of": observed_at[:10]}},
             {"scope": "read_market_snapshot", "status": "completed", "as_of": observed_at,
              "data": {"symbol": "SPY", "quote_currency": "USD", "price": 600,
@@ -89,7 +94,8 @@ async def run() -> dict[str, bool]:
              "reason": "bot_not_resolved", "data": None},
             {"scope": "read_profile", "status": "completed", "data": {
                 "has_profile": True, "trader_profile": {
-                    "trader_types": ["swing_trader"], "risk_style": "cautious"}}},
+                    "trader_types": ["swing_trader"],
+                    "risk_profiles": ["conservative"]}}},
             {"scope": "read_portfolio", "status": "completed", "data": {
                 "positions": [], "global": {"cash_balance": 1000},
                 "read_at": observed_at}},
