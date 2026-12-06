@@ -57,6 +57,15 @@ async def run() -> dict[str, bool]:
 
     async def execute(_reader, call):
         selected_calls.append(call)
+        if (call.name == "get_decision_history" and call.operation_id is None
+                and call.inputs.get("asset") == "SPY"
+                and call.inputs.get("quote_currency") in {None, "USD"}):
+            # The model may check whether a bot acted after reading the plan.
+            # No synthetic bot exists, so an empty owner-bound history is valid.
+            return {"status": "completed", "tool": call.name, "results": [
+                {"scope": "read_decision_history", "status": "completed",
+                 "data": {"decisions": []}},
+            ]}
         if (call.name != "get_active_plan_and_strategy" or call.operation_id is not None
                 or call.inputs.get("asset") != "SPY"
                 or call.inputs.get("quote_currency") not in {None, "USD"}
@@ -109,7 +118,11 @@ async def run() -> dict[str, bool]:
         answer = result.text.casefold()
         return {
             "provider_answer_completed": result.answer_kind == "free_text" and bool(answer.strip()),
-            "exact_personal_plan_bundle": len(selected_calls) == 1
+            "exact_personal_plan_bundle": bool(selected_calls)
+                and all(call.name in {"get_active_plan_and_strategy", "get_decision_history"}
+                        and call.operation_id is None and call.inputs.get("asset") == "SPY"
+                        and call.inputs.get("quote_currency") in {None, "USD"}
+                        for call in selected_calls)
                 and selected_calls[0].name == "get_active_plan_and_strategy"
                 and selected_calls[0].inputs.get("asset") == "SPY"
                 and {"read_profile", "read_portfolio", "read_confirmed_lessons"}.issubset(
@@ -117,6 +130,8 @@ async def run() -> dict[str, bool]:
             "saved_plan_named": "rustig spy plan" in answer,
             "asset_bound": "spy" in answer and "btc" not in answer,
             "below_saved_score_band": _below_saved_band_acknowledged(answer),
+            "score_number_present": bool(re.search(r"\b55\b", answer)),
+            "lower_band_present": bool(re.search(r"\b60\b", answer)),
             "concrete_check": bool(re.search(
                 r"\b(?:controleer|bekijk|vergelijk|toets|bepaal|kies|ga\s+na|"
                 r"wacht\s+(?:op|tot|met))\b[^.!?\n]{0,110}"
