@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import math
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -80,6 +81,17 @@ def _distinct_equal_evidence(rows: list[Any]) -> list[Any]:
         if not any(row == prior for prior in distinct):
             distinct.append(row)
     return distinct
+
+
+def _saved_score_bound(value: Any) -> Decimal | None:
+    """Normalize typed setup scores and decimal strings from inventory rows."""
+    if isinstance(value, bool) or value is None or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        score = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return score if score.is_finite() else None
 
 
 def personal_plan_advice_request(message: str, *, named_asset_count: int, read_only: bool) -> bool:
@@ -420,8 +432,18 @@ def complete_verified_plan_check(
             normalized["pair"] = row["trading_pair"]
         for key in ("symbol", "quote_currency", "market_id", "pair",
                     "min_benchmark_score", "max_benchmark_score"):
-            if key in normalized and key in setup and normalized[key] != setup[key]:
-                return answer
+            if key in normalized and key in setup:
+                if key in {"min_benchmark_score", "max_benchmark_score"}:
+                    left, right = setup[key], normalized[key]
+                    if left is None or right is None:
+                        if left is not right:
+                            return answer
+                    elif (_saved_score_bound(left) is None
+                          or _saved_score_bound(right) is None
+                          or _saved_score_bound(left) != _saved_score_bound(right)):
+                        return answer
+                elif normalized[key] != setup[key]:
+                    return answer
         for key, value in normalized.items():
             if key not in setup or setup[key] is None:
                 setup[key] = value
@@ -533,15 +555,12 @@ def complete_verified_plan_check(
             "de": f"Für dein gespeichertes Setup {name} ({pair}) kann ich derzeit keinen Score für diesen Markt bestätigen. Prüfe zuerst, ob die Benchmark für {pair} verfügbar ist.",
         }[language]
         return " ".join(part for part in (missing, context) if part)
-    score = next(iter(scores))[0]
-    lower = setup.get("min_benchmark_score")
-    upper = setup.get("max_benchmark_score")
-    if (not isinstance(lower, (int, float)) or isinstance(lower, bool) or not math.isfinite(lower)
-            or upper is not None and (not isinstance(upper, (int, float))
-                                      or isinstance(upper, bool) or not math.isfinite(upper))):
+    score = Decimal(str(next(iter(scores))[0]))
+    lower = _saved_score_bound(setup.get("min_benchmark_score"))
+    upper_raw = setup.get("max_benchmark_score")
+    upper = _saved_score_bound(upper_raw) if upper_raw is not None else None
+    if lower is None or upper_raw is not None and upper is None:
         return answer
-    lower = float(lower)
-    upper = float(upper) if upper is not None else None
     if score < lower:
         conclusion = {
             "nl": f"Dat ligt onder je opgeslagen ondergrens van {lower:g}. Controleer bij de volgende scoremeting of die grens is bereikt.",
