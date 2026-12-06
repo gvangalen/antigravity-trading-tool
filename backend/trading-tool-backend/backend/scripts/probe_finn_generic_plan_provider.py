@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import json
 import os
 import re
 from types import SimpleNamespace
@@ -113,7 +114,7 @@ async def run() -> dict[str, bool]:
             )
         result = outcome.response
         answer = result.text.casefold()
-        return {
+        checks = {
             "provider_answer_completed": result.answer_kind == "free_text" and bool(answer.strip()),
             "exact_personal_plan_bundle": bool(selected_calls)
                 and all(call.name in {"get_active_plan_and_strategy", "get_decision_history",
@@ -148,6 +149,11 @@ async def run() -> dict[str, bool]:
                 "source_status", "read_asset_scores", "read_portfolio", "as_of",
             )),
         }
+        # TEMPORARY synthetic-only diagnosis; remove before merging.
+        if (checks["exact_personal_plan_bundle"] and checks["provider_answer_completed"]
+                and os.environ["OPENAI_API_KEY"] not in result.text):
+            print("synthetic_answer=" + json.dumps(result.text[:2000], ensure_ascii=True))
+        return checks
     finally:
         await client.close()
 
