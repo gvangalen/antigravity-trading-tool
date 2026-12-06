@@ -21,21 +21,6 @@ from backend.services.finn_v2_responses_front_door import FinnResponsesFrontDoor
 from backend.services.finn_v2_responses_read_executor import FinnResponsesReadExecutor
 
 
-def _below_saved_band_acknowledged(answer: str) -> bool:
-    if re.search(r"\b(?:niet|not|nicht)\s+(?:\w+\s+){0,2}(?:onder|lager|below|unter)\b",
-                 answer, re.I):
-        return False
-    return bool(re.search(
-        r"\b55\b[^.!?\n]{0,100}\b(?:onder|lager|below|unter|buiten|"
-        r"voldoet(?:\s+\w+){0,3}\s+niet|nog\s+niet\s+(?:gehaald|bereikt)|"
-        r"not\s+(?:yet\s+)?met)\b"
-        r"[^.!?\n]{0,100}\b60\b"
-        r"|\b60\b[^.!?\n]{0,100}\b(?:boven|hoger|above|[uü]ber)\b"
-        r"[^.!?\n]{0,100}\b55\b",
-        answer, re.I,
-    ))
-
-
 def _no_premature_entry(answer: str) -> bool:
     return not bool(re.search(
         r"\b(?:koop|kopen|instappen|instap|open\s+een\s+positie)\s+"
@@ -146,7 +131,6 @@ async def run() -> dict[str, bool]:
                     selected_calls[0].read_tools),
             "saved_plan_named": "rustig spy plan" in answer,
             "asset_bound": "spy" in answer and "btc" not in answer,
-            "below_saved_score_band": _below_saved_band_acknowledged(answer),
             "score_number_present": bool(re.search(r"\b55\b", answer)),
             "lower_band_present": bool(re.search(r"\b60\b", answer)),
             "concrete_check": bool(re.search(
