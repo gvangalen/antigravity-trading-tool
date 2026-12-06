@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN algemeen planadvies: exacte bronselectie (6 december 2026)
 
-Phase: `DEPLOY_PENDING`. De onafhankelijke ingelogde browserproef op publieke
+Phase: `LIVE_QA_PENDING`. De onafhankelijke ingelogde browserproef op publieke
 SHA `6c0a98dfc5c52618d7e7e25f314262ada963a748` was **NOT_ACCEPTED**:
 de genoemde BTC/USDT-setup en AAPL kregen een passend antwoord, maar BTC/EUR,
 SPY en MSTR eindigden met de algemene onvolledig-antwoordtekst. Een smalle
@@ -37,10 +37,17 @@ geen blocker. PR-CI
 en handmatige CI
 [47661243489](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47661243489)
 slaagden elk 5/5; de handmatige run bevatte de echte Responses-providerproef
-en providerselectorontwikkeling/regressie. Dit is nog geen live
-gebruikersacceptatie. Na de laatste main-CI, Auto Deploy en exacte publieke
-SHA-pariteit toetst onafhankelijke QA BTC/EUR, BTC/USDT, SPY, AAPL en MSTR
-opnieuw in het ingelogde account, zonder gewone accountdata te wijzigen.
+en providerselectorontwikkeling/regressie. De eerste statusmerge
+`852b49f7858697646736df86b5acabb6bcb6ba8a` had main-CI
+[47663551137](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47663551137)
+5/5 groen en Auto Deploy
+[47664247988](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47664247988)
+succesvol; GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` gaven HTTP 200 en exact die SHA. Dit is nog geen live
+gebruikersacceptatie. Na de laatste CI en Auto Deploy van deze
+statusregistratie verifieert Build opnieuw publieke SHA-pariteit; daarna
+toetst onafhankelijke QA BTC/EUR, BTC/USDT, SPY, AAPL en MSTR in het
+ingelogde account, zonder gewone accountdata te wijzigen.
 
 ## FINN algemeen planadvies: herstel van live routering (6 december 2026)
 
