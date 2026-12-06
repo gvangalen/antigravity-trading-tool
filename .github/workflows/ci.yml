@@ -108,6 +108,13 @@ jobs:
           PYTHONPATH: backend/trading-tool-backend
         run: python backend/trading-tool-backend/backend/scripts/probe_finn_plan_feed_provider.py
 
+      - name: Verify generic personal plan coaching with the real Responses provider
+        if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && github.ref == 'refs/heads/codex/finn-generic-plan-coaching-20261206'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PYTHONPATH: backend/trading-tool-backend
+        run: python backend/trading-tool-backend/backend/scripts/probe_finn_generic_plan_provider.py
+
       - name: Verify FINN selector against the real provider before memory release
         if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && (github.ref == 'refs/heads/codex/finn-personal-memory' || github.ref == 'refs/heads/codex/finn-confirmed-bot-outcome-origin' || github.ref == 'refs/heads/codex/finn-learning-20261205')
         env:
