@@ -4,9 +4,49 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN algemeen planadvies: benoemd plan en scoregrenzen (6 december 2026)
+
+Phase: `LIVE_QA_PENDING`. De voorbereidende ingelogde browserproef op publieke
+SHA `852b49f7858697646736df86b5acabb6bcb6ba8a` gaf voor BTC/EUR een
+passende uitleg over een historische setup zonder bekend handelspaar, maar
+de exacte vraag naar `Test Smart BTC` voor BTC/USDT eindigde **NOT_ACCEPTED**
+met `unavailable/turn_contract_mismatch` en alleen de algemene
+onvolledig-antwoordtekst. De eigenaar- en rungebonden diagnose wees op één
+typeverschil: dezelfde geverifieerde setup had in de actieve setupread de
+scoregrenzen `0.0/100.0` en in de inventaris `"0"/"100"`. De vergelijking
+behandelde dat ten onrechte als verschillende plannen. Er zijn geen gewone
+accountinstellingen of orders gewijzigd.
+
+Herstel-[PR #1565](https://github.com/gvangalen/antigravity-trading-tool/pull/1565)
+is na squash merge product-SHA `3bc471f235f39ae3f45a498c44c7f86b8a103df6`.
+FINN vergelijkt dezelfde opgeslagen scoregrenzen nu exact als decimale
+waarden. Ongeldige, niet-eindige en werkelijk verschillende grenzen blijven
+geweigerd. Een lokale read-only replay van precies de mislukte live tooltrace
+gaf een antwoord met het benoemde plan en `coach_gap=None`. Dit is geen
+ingelogde live acceptatie. Er is geen nieuw actie-, bot- of orderpad.
+
+Geteste PR-head `8e8de91e82a17bd0bf1c3c83517f1cca69804e21`:
+gerichte tests **44 geslaagd**; volledige lokale backendset **6.393
+geslaagd, 10 overgeslagen**. Onafhankelijke QA- en Security-codebeoordelingen
+vonden geen blocker. PR-CI
+[47665565039](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47665565039)
+en handmatige CI
+[47665588939](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47665588939)
+slaagden elk 5/5, inclusief echte Responses-provider- en selectorcontrole.
+Product-main-CI
+[47667027314](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47667027314)
+slaagde 5/5 en Auto Deploy
+[47667709771](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47667709771)
+slaagde. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarop HTTP 200 en exact product-SHA
+`3bc471f235f39ae3f45a498c44c7f86b8a103df6`. Na de laatste CI en
+Auto Deploy van deze statusregistratie verifieert Build opnieuw publieke
+SHA-pariteit; daarna toetst onafhankelijke QA BTC/EUR, het benoemde
+BTC/USDT-plan, SPY, AAPL en MSTR in het ingelogde account.
+
 ## FINN algemeen planadvies: exacte bronselectie (6 december 2026)
 
-Phase: `DEPLOY_PENDING`. De onafhankelijke ingelogde browserproef op publieke
+Phase: `QA_NOT_ACCEPTED`. De onafhankelijke ingelogde browserproef op publieke
 SHA `6c0a98dfc5c52618d7e7e25f314262ada963a748` was **NOT_ACCEPTED**:
 de genoemde BTC/USDT-setup en AAPL kregen een passend antwoord, maar BTC/EUR,
 SPY en MSTR eindigden met de algemene onvolledig-antwoordtekst. Een smalle
