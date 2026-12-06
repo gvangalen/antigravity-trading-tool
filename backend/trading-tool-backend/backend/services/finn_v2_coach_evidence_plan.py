@@ -236,7 +236,7 @@ def verified_missing_plan_answer(
         else:
             if not setup.get("quote_currency"):
                 return None
-            if setup.get("market_id") is None and str(setup.get("quote_currency") or "").upper() == quote:
+            if str(setup.get("quote_currency") or "").upper() == quote:
                 return None
     instrument = f"{symbol}/{quote}" if asset_class == "crypto" else symbol
     language = str(locale or "nl").split("-", 1)[0].lower()

@@ -350,6 +350,13 @@ def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
     )
     assert aapl_answer is not None and "geen opgeslagen setup" in aapl_answer
     assert "346.33 USD" in aapl_answer and "21:58:00 CET" in aapl_answer
+    legacy_stock = ({"inputs": {"asset": "SPY"}, "result": {"results": [
+        base[0], {**base[1], "data": {"asset_filter": "SPY", "complete": True,
+                                    "setups": [{"setup_id": 9, "symbol": "SPY",
+                                                "quote_currency": "USD", "market_id": 99}]}},
+        base[2], base[3],
+    ]}},)
+    assert verified_missing_plan_answer(plan, spy, tool_trace=legacy_stock, locale="nl") is None
 
 
 @pytest.mark.parametrize("message", [
