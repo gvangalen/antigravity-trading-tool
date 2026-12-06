@@ -4,6 +4,41 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN algemeen planadvies: live-herstel (6 december 2026)
+
+Phase: `LIVE_QA_PENDING`. De eerste ingelogde browserproef op publieke
+SHA `f33d46d811e8a20ac3ef10098d5b8e648bb7302a` was **NOT_ACCEPTED**:
+brede persoonlijke planvragen voor BTC/EUR, BTC/USDT, SPY en AAPL leverden
+regelmatig een algemeen of onvolledig antwoord op. Gerichte bronvragen werkten
+wel; één MSTR-vraag gaf een passend persoonlijk antwoord. Dit was een
+inhoudelijke productfout, geen bewijs dat de opgeslagen gegevens ontbraken.
+
+Herstel-[PR #1558](https://github.com/gvangalen/antigravity-trading-tool/pull/1558)
+is na squash merge product-SHA `4e240d134b47f6a8c6029601b8036ce42281933b`.
+De planadviesroute leest nu ook de volledige eigenaargebonden setupinventaris.
+Een ontbrekende setup wordt alleen gemeld als die inventaris compleet en niet
+op tijdsframe of setup-ID gefilterd is; BTC/EUR en BTC/USDT blijven op exacte
+markt-ID, paar en quotevaluta gescheiden. Als de gebruiker een van meerdere
+setups bij naam noemt, kan FINN de geverifieerde rij uit die inventaris
+gebruiken voor een scorebandcontrole. Bij een werkelijk ontbrekende setup kan
+het antwoord de afzonderlijk geverifieerde benchmark, laatst bekende koers
+met bronmoment in de gebruikerstijdzone en opgeslagen risicostijl noemen.
+Een ontbrekende of tegenstrijdige bron leidt niet tot een verzonnen plan,
+score of uitvoerbare koers. Er is geen nieuw actie- of orderpad.
+
+Definitieve kandidaathead `39b3dfd7134a889d4afea69c023132ba0ff9870c`:
+volledige lokale backendset **6.384 geslaagd, 10 overgeslagen**, gerichte
+FINN-suite **113 geslaagd**. Onafhankelijke QA- en Security-codebeoordelingen
+vonden na de bronbinding- en inventarisfilters geen blocker. PR-CI
+[47651233531](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47651233531)
+en handmatige CI
+[47651296140](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47651296140)
+slaagden elk 5/5; de handmatige run bevatte de echte Responses-providerproef
+en selectorontwikkeling/regressie. Dit is nog geen ingelogde acceptatie van
+het herstel. De laatste main-CI, Auto Deploy en publieke SHA-pariteit worden
+na deze statuswijziging vastgesteld; daarna toetst onafhankelijke QA de vier
+eerdere browsergevallen opnieuw.
+
 ## FINN algemeen persoonlijk planadvies (6 december 2026)
 
 Phase: `LIVE_QA_PENDING`. Product
