@@ -6,7 +6,7 @@ Runtime identity comes from Git and public deployment surfaces, not this documen
 
 ## FINN algemeen planadvies: totale Paper-portefeuille (6 december 2026)
 
-Phase: `LIVE_QA_PENDING`. De onafhankelijke ingelogde browserproef op publieke
+Phase: `ACCEPTED_FOR_FIVE_CASE_MATRIX`. De onafhankelijke ingelogde browserproef op publieke
 SHA `e8d2470f40d4c828ea68648f04a5acc8e32b407b` was **NOT_ACCEPTED**
 voor de volledige vijfcasematrix. BTC/EUR, het benoemde BTC/USDT-plan, SPY en
 AAPL gaven een passend antwoord; MSTR benoemde een ontbrekende setup, gedateerde
@@ -39,10 +39,26 @@ en Auto Deploy
 [47673595173](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47673595173)
 slaagden. GitHub main, publieke backend `/api/health` en frontend
 `/build-info.json` rapporteerden daarop HTTP 200 en exact product-SHA
-`fa750c930962bdfcb83ff99535d757d1ba775fdf`. Dit is deploymentbewijs,
-nog geen ingelogde live acceptatie. Na de laatste CI en Auto Deploy van deze
-statusregistratie verifieert Build opnieuw publieke SHA-pariteit; daarna
-toetst onafhankelijke QA dezelfde vijf gevallen in het ingelogde account.
+`fa750c930962bdfcb83ff99535d757d1ba775fdf`. De daaropvolgende
+statusregistratie is met finale main-CI
+[47674710666](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47674710666)
+en Auto Deploy
+[47675459538](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47675459538)
+live gegaan. GitHub main, backend en frontend toonden daarna HTTP 200 en
+exact `e7a56dae20cfe004315cb86a5c31958725f907da`.
+
+Onafhankelijke QA toetste op die finale SHA vijf nieuwe ingelogde, read-only
+gesprekken: BTC/EUR, benoemd BTC/USDT-plan, SPY, AAPL en MSTR. **Alle vijf
+werden geaccepteerd voor deze afgesproken matrix.** MSTR noemde nu de
+accountbrede Paper-botportefeuille met €10.000,00 kas, €0 ingelegd en €0
+huidige posities, zonder te suggereren dat handmatige of brokerposities
+ontbreken. Het antwoord bleef na refresh zichtbaar. Er was geen voorstel,
+order of accountconfiguratiewijziging. Dit verdict geldt voor vijf vragen
+in één ingelogd account; het bewijst geen brede FINN-release, protected
+fixturematrix of externe koersvalidatie. Afzonderlijke UI-observatie: na
+SPY-selectie toonde de combobox `SPY/EUR`, terwijl FINN geen onjuiste quote
+claimde. Deze verdictregistratie wijzigt alleen documentatie; productcode
+blijft identiek.
 
 ## FINN algemeen planadvies: benoemd plan en scoregrenzen (6 december 2026)
 
