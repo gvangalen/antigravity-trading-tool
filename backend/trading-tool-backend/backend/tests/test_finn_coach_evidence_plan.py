@@ -350,6 +350,36 @@ def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
     )
     assert aapl_answer is not None and "geen opgeslagen setup" in aapl_answer
     assert "346.33 USD" in aapl_answer and "21:58:00 CET" in aapl_answer
+    # Responses can retry the same owner-bound tool read. Repeated identical
+    # evidence is still one fact, while a changed snapshot must fail closed.
+    repeated = ({"inputs": {"asset": "AAPL"}, "result": {"results": aapl_rows}},) * 3
+    assert verified_missing_plan_answer(
+        aapl_plan, aapl, tool_trace=repeated, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) == aapl_answer
+    no_score = [*aapl_rows]
+    no_score[2] = {"scope": "read_asset_scores", "status": "completed", "data": {
+        "symbol": "AAPL", "pair": None, "quote_currency": None,
+        "market_id": None, "source_status": "missing_scores",
+        "benchmark_score": None,
+    }}
+    no_score_answer = verified_missing_plan_answer(
+        aapl_plan, aapl,
+        tool_trace=({"inputs": {"asset": "AAPL"}, "result": {"results": no_score}},) * 3,
+        locale="nl", user_time_zone="Europe/Amsterdam",
+    )
+    assert no_score_answer is not None and "benchmark nu niet betrouwbaar" in no_score_answer
+    conflicting = (*repeated, {"inputs": {"asset": "AAPL"}, "result": {"results": [
+        aapl_rows[0], {**aapl_rows[1], "data": {"asset_filter": "AAPL",
+                                                    "complete": True,
+                                                    "setups": [{"setup_id": 9, "symbol": "AAPL",
+                                                                "quote_currency": "USD"}]}},
+        *aapl_rows[2:],
+    ]}})
+    assert verified_missing_plan_answer(
+        aapl_plan, aapl, tool_trace=conflicting, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
     legacy_stock = ({"inputs": {"asset": "SPY"}, "result": {"results": [
         base[0], {**base[1], "data": {"asset_filter": "SPY", "complete": True,
                                     "setups": [{"setup_id": 9, "symbol": "SPY",

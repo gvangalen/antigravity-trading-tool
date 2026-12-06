@@ -72,6 +72,15 @@ _NARROW_PLAN_CHECK_QUESTION = re.compile(
 )
 
 
+def _distinct_equal_evidence(rows: list[Any]) -> list[Any]:
+    """Collapse repeated identical reads, retaining conflicting snapshots."""
+    distinct: list[Any] = []
+    for row in rows:
+        if not any(row == prior for prior in distinct):
+            distinct.append(row)
+    return distinct
+
+
 def personal_plan_advice_request(message: str, *, named_asset_count: int, read_only: bool) -> bool:
     """One read-only personal plan route, independent of the asset class."""
     return bool(
@@ -190,14 +199,14 @@ def verified_missing_plan_answer(
     if len(pairs) > 1:
         return None
     named_pair = next(iter(pairs), None)
-    rows = [(item["data"], call.get("inputs") or {}) for call in tool_trace
+    rows = _distinct_equal_evidence([(item["data"], call.get("inputs") or {}) for call in tool_trace
             for item in (call.get("result") or {}).get("results") or []
             if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
-            and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
-    assets = [item["data"] for call in tool_trace
+            and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
+    assets = _distinct_equal_evidence([item["data"] for call in tool_trace
               for item in (call.get("result") or {}).get("results") or []
               if isinstance(item, dict) and item.get("scope") == "read_active_asset"
-              and item.get("status") == "completed" and isinstance(item.get("data"), dict)]
+              and item.get("status") == "completed" and isinstance(item.get("data"), dict)])
     if len(rows) != 1 or len(assets) != 1:
         return None
     inventory, inventory_inputs = rows[0]
@@ -249,22 +258,26 @@ def verified_missing_plan_answer(
         return opening if set(plan.topics) == {"setup"} else None
     facts: list[str] = []
     if "score" in plan.topics:
-        score_rows = [item for call in tool_trace
+        score_rows = _distinct_equal_evidence([item for call in tool_trace
                       for item in (call.get("result") or {}).get("results") or []
                       if isinstance(item, dict) and item.get("scope") == "read_asset_scores"
                       and (item.get("status") != "completed"
                            or isinstance(item.get("data"), dict)
-                           and str(item["data"].get("symbol") or "").upper() == symbol)]
+                    and str(item["data"].get("symbol") or "").upper() == symbol)])
         if len(score_rows) != 1:
             return None
         score_data = score_rows[0].get("data") or {}
-        if (score_rows[0].get("status") == "completed"
-                and str(score_data.get("quote_currency") or "").upper() != quote
-                or asset_class == "crypto" and (score_data.get("market_id") != asset.get("market_id")
-                    or str(score_data.get("pair") or "").upper() != instrument)):
+        score_available = score_data.get("source_status") == "available"
+        score_quote = str(score_data.get("quote_currency") or "").upper()
+        if (asset_class == "crypto" and (
+                score_data.get("market_id") != asset.get("market_id")
+                or str(score_data.get("pair") or "").upper() != instrument
+                or score_quote != quote)
+                or asset_class != "crypto" and (
+                    score_quote not in ("", quote) or score_available and score_quote != quote)):
             return None
         score = score_data.get("benchmark_score")
-        if (score_data.get("source_status") == "available" and isinstance(score, (int, float))
+        if (score_available and isinstance(score, (int, float))
                 and not isinstance(score, bool) and math.isfinite(score)
                 and (score_rows[0].get("as_of") or score_data.get("as_of"))):
             facts.append(f"De laatst beschikbare benchmarkscore is {float(score):g}/100. "
@@ -272,11 +285,11 @@ def verified_missing_plan_answer(
         else:
             facts.append("Ik kan de benchmark nu niet betrouwbaar vaststellen; er is ook nog geen opgeslagen scoregrens.")
     if "quote" in plan.topics:
-        quote_rows = [item["data"] for call in tool_trace
+        quote_rows = _distinct_equal_evidence([item["data"] for call in tool_trace
                       for item in (call.get("result") or {}).get("results") or []
                       if isinstance(item, dict) and item.get("scope") == "read_market_snapshot"
                       and item.get("status") == "completed" and isinstance(item.get("data"), dict)
-                      and str(item["data"].get("symbol") or "").upper() == symbol]
+                      and str(item["data"].get("symbol") or "").upper() == symbol])
         if len(quote_rows) != 1:
             return None
         market = quote_rows[0]
@@ -290,11 +303,11 @@ def verified_missing_plan_answer(
             return None
         facts.append(f"De laatst bekende koers is {float(price):g} {quote} (bronmoment {moment}).")
     if re.search(r"\brisicostijl\b", message, re.I):
-        profile_rows = [item["data"] for call in tool_trace
+        profile_rows = _distinct_equal_evidence([item["data"] for call in tool_trace
                         for item in (call.get("result") or {}).get("results") or []
                         if isinstance(item, dict) and item.get("scope") == "read_profile"
                         and item.get("status") == "completed" and isinstance(item.get("data"), dict)
-                        and item["data"].get("has_profile") is True]
+                        and item["data"].get("has_profile") is True])
         risks = (profile_rows[0].get("trader_profile") or {}).get("risk_profiles") if len(profile_rows) == 1 else None
         labels = {"conservative": "voorzichtig", "balanced": "gebalanceerd", "aggressive": "offensief"}
         if not isinstance(risks, list) or not risks or any(risk not in labels for risk in risks):

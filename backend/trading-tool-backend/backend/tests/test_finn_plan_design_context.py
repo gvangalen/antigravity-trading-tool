@@ -107,6 +107,20 @@ def test_two_saved_plan_checks_bypass_capability_explainer():
     )
 
 
+@pytest.mark.parametrize("question", [
+    "Wat kan ik nu concreet controleren in mijn opgeslagen BTC/EUR-plan? Lees alleen; wijzig niets.",
+    "Wat kan ik nu concreet controleren in mijn opgeslagen BTC/USDT-plan Test Smart BTC? Betrek mijn risicostijl; lees alleen en wijzig niets.",
+    "Wat kan ik nu concreet controleren in mijn opgeslagen SPY-plan? Betrek mijn risicostijl en benchmark; lees alleen en wijzig niets.",
+    "Wat kan ik nu concreet controleren in mijn opgeslagen AAPL-plan? Lees alleen; wijzig niets.",
+])
+def test_saved_asset_plan_coaching_never_becomes_capability_copy(question):
+    assert is_explicit_saved_plan_read(question)
+    assert not requests_execution_capability_question(question, {})
+    assert not requests_execution_capability_question(
+        question, {"plan_design_focus": {"kind": "unsaved_capability_design"}},
+    )
+
+
 def test_unsaved_design_remains_separate_from_saved_plan_until_scope_is_chosen():
     context = {}
     assert remember_unsaved_design(context)

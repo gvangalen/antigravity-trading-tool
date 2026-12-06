@@ -24,8 +24,8 @@ _NEW_DESIGN = re.compile(
 )
 _SAVED_TOPIC = re.compile(
     r"\b(?:mijn|my|mein(?:e|en|er|es)?)\s+(?:opgeslagen|bestaande|saved|existing|"
-    r"gespeicherte[nrms]?|bestehende[nrms]?)\s+(?:[\w-]+\s+){0,3}"
-    r"(?:[\w]+-)?(?:setup|plan|strategie|strategy)\b",
+    r"gespeicherte[nrms]?|bestehende[nrms]?)\s+(?:[\w/-]+\s+){0,3}"
+    r"(?:[\w/]+-)?(?:setup|plan|strategie|strategy)\b",
     re.I,
 )
 _SAVED_READ = re.compile(
@@ -179,6 +179,18 @@ def requests_execution_capability_question(message: str, context: dict[str, Any]
         # A question about the user's last trade requires its owner-bound
         # review. The generic "kan/can" wording is not an execution-capability
         # question and must not bypass the Responses read route.
+        return False
+    if (is_explicit_saved_plan_read(text) and _EVIDENCE_READ_VERB.search(text)
+            and not re.search(
+                r"\b(?:kan|kunnen|can|could|kann|können|mogelijk|possible)\b"
+                r".{0,100}\b(?:automatisch\s+(?:uitvoeren|uit\s+te\s+voeren|kopen|verkopen)|"
+                r"uitvoeren|uit\s+te\s+voeren|activeren|wijzigen|aanpassen|instellen|"
+                r"configureren|execute|activate|automate|change|update|configure)\b",
+                text, re.I,
+            )):
+        # A question about checking an existing owner plan must reach its
+        # saved facts, including an exact crypto pair or a named stock plan.
+        # The word "kan" in "wat kan ik controleren" is not feasibility.
         return False
     if (
         is_explicit_saved_plan_read(text)
