@@ -4,6 +4,42 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN algemeen planadvies: herstel van live routering (6 december 2026)
+
+Phase: `DEPLOY_PENDING`. De ingelogde herproef op publieke SHA
+`b513b88bafc22c00b01b0c483086496133c9d1a6` was **NOT_ACCEPTED**:
+BTC/EUR, het genoemde BTC/USDT-plan en SPY gaven een algemeen antwoord;
+AAPL miste een helder planresultaat. Een gerichte read-only diagnose van alleen
+die gebruikersbeurten liet voor de eerste drie `plan_execution_capability`
+zonder Responses-bronlezing zien. AAPL had drie identieke eigenaargebonden
+bronlezingen, die de geverifieerde ontbrekend-planfallback ten onrechte als
+meerdere bronnen behandelde. Er zijn geen gewone accountinstellingen, orders
+of bots gewijzigd.
+
+Herstel-[PR #1560](https://github.com/gvangalen/antigravity-trading-tool/pull/1560)
+is na squash merge product-SHA `61fb488d9858f3d35a34bf95f5721017e5db8ee5`.
+Een vraag over controle van een opgeslagen plan gaat nu naar de persoonlijke
+leesroute; een echte vraag over automatische uitvoering of wijzigen behoudt de
+capability-route. Identieke herhaalde bronlezingen worden samengenomen,
+tegenstrijdige snapshots niet. Bij een benoemd plan gebruikt de smalle
+plancheck de geverifieerde setup, score en risicostijl, ook als het model slechts
+een algemene controlezin gaf. Een historische BTC-setup zonder bekend paar
+wordt als onzekerheid over BTC/EUR of BTC/USDT uitgelegd, zonder de setup of
+scoregrens onterecht afwezig te noemen. Dit is alleen een read-only antwoordfix.
+
+Finale kandidaathead `799fd7f595f8ef6095e5741f5f755368b14cd69b`:
+volledige lokale backendset **6.388 geslaagd, 10 overgeslagen**; gerichte
+suite **68 geslaagd**. Onafhankelijke QA- en Security-codebeoordelingen vonden
+geen blocker. PR-CI
+[47656145617](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47656145617)
+en handmatige CI
+[47656176687](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47656176687)
+slaagden elk 5/5; de handmatige run bevatte de echte Responses-providerproef
+en selectorontwikkeling/regressie. Dit is nog geen live gebruikersacceptatie.
+Na de laatste main-CI, Auto Deploy en exacte publieke SHA-pariteit test
+onafhankelijke QA dezelfde BTC/EUR-, BTC/USDT-, SPY- en AAPL-vragen in de
+ingelogde browser, plus een MSTR-controle.
+
 ## FINN algemeen planadvies: live-herstel (6 december 2026)
 
 Phase: `LIVE_QA_PENDING`. De eerste ingelogde browserproef op publieke
