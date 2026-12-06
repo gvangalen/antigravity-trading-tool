@@ -276,6 +276,29 @@ def test_missing_plan_is_explained_only_for_complete_exact_pair_inventory():
     by_id = ({"inputs": {"asset": "BTC", "setup_ids": [12]},
               "result": trace[0]["result"]},)
     assert verified_missing_plan_answer(plan, question, tool_trace=by_id, locale="nl") is None
+    legacy = ({"result": {"results": [trace[0]["result"]["results"][0], {
+        **trace[0]["result"]["results"][1],
+        "data": {"asset_filter": "BTC", "complete": True, "setups": [{
+            "setup_id": 12, "symbol": "BTC", "quote_currency": None, "market_id": None,
+        }]},
+    }]}},)
+    legacy_answer = verified_missing_plan_answer(plan, question, tool_trace=legacy, locale="nl")
+    assert legacy_answer is not None and "zonder vastgelegd handelspaar" in legacy_answer
+    assert "geen opgeslagen setup" not in legacy_answer
+    score_question = question.replace("plan?", "plan en benchmarkscore?")
+    score_plan = coach_evidence_plan(score_question, named_asset_count=1, read_only=True)
+    assert score_plan is not None
+    score_trace = ({"result": {"results": [*legacy[0]["result"]["results"], {
+        "scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-06",
+        "data": {"symbol": "BTC", "pair": "BTC/EUR", "market_id": 9,
+                 "quote_currency": "EUR", "source_status": "available", "benchmark_score": 42.7},
+    }]}},)
+    score_answer = verified_missing_plan_answer(
+        score_plan, score_question, tool_trace=score_trace, locale="nl",
+    )
+    assert score_answer is not None and "42.7/100" in score_answer
+    assert "Welke opgeslagen scoregrens bij dit paar hoort" in score_answer
+    assert "geen opgeslagen scoregrens" not in score_answer
 
 
 def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup():
@@ -306,10 +329,28 @@ def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup
         plan, "Controleer de benchmark van je plan.",
         contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
         tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
-                     "result": {"results": rows}},), locale="nl",
+                     "result": {"results": rows}},) * 3, locale="nl",
     )
     assert "Test Smart BTC (BTC/USDT)" in result and "32.7" in result
     assert "gebalanceerd" in result
+    misleading = complete_verified_plan_check(
+        plan, "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": rows}},), locale="nl",
+    )
+    assert "Test Smart BTC (BTC/USDT)" in misleading and "32.7" in misleading
+    assert "niet uitlezen" not in misleading
+    conflicting_rows = [*rows, {"scope": "read_active_setup", "status": "completed",
+                                "data": {"setup_id": 1, "name": "Andere BTC setup",
+                                         "symbol": "BTC", "market_id": 10,
+                                         "quote_currency": "USDT"}}]
+    assert complete_verified_plan_check(
+        plan, "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": conflicting_rows}},), locale="nl",
+    ) == "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark."
 
 
 def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
@@ -350,6 +391,36 @@ def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
     )
     assert aapl_answer is not None and "geen opgeslagen setup" in aapl_answer
     assert "346.33 USD" in aapl_answer and "21:58:00 CET" in aapl_answer
+    # Responses can retry the same owner-bound tool read. Repeated identical
+    # evidence is still one fact, while a changed snapshot must fail closed.
+    repeated = ({"inputs": {"asset": "AAPL"}, "result": {"results": aapl_rows}},) * 3
+    assert verified_missing_plan_answer(
+        aapl_plan, aapl, tool_trace=repeated, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) == aapl_answer
+    no_score = [*aapl_rows]
+    no_score[2] = {"scope": "read_asset_scores", "status": "completed", "data": {
+        "symbol": "AAPL", "pair": None, "quote_currency": None,
+        "market_id": None, "source_status": "missing_scores",
+        "benchmark_score": None,
+    }}
+    no_score_answer = verified_missing_plan_answer(
+        aapl_plan, aapl,
+        tool_trace=({"inputs": {"asset": "AAPL"}, "result": {"results": no_score}},) * 3,
+        locale="nl", user_time_zone="Europe/Amsterdam",
+    )
+    assert no_score_answer is not None and "benchmark nu niet betrouwbaar" in no_score_answer
+    conflicting = (*repeated, {"inputs": {"asset": "AAPL"}, "result": {"results": [
+        aapl_rows[0], {**aapl_rows[1], "data": {"asset_filter": "AAPL",
+                                                    "complete": True,
+                                                    "setups": [{"setup_id": 9, "symbol": "AAPL",
+                                                                "quote_currency": "USD"}]}},
+        *aapl_rows[2:],
+    ]}})
+    assert verified_missing_plan_answer(
+        aapl_plan, aapl, tool_trace=conflicting, locale="nl",
+        user_time_zone="Europe/Amsterdam",
+    ) is None
     legacy_stock = ({"inputs": {"asset": "SPY"}, "result": {"results": [
         base[0], {**base[1], "data": {"asset_filter": "SPY", "complete": True,
                                     "setups": [{"setup_id": 9, "symbol": "SPY",
