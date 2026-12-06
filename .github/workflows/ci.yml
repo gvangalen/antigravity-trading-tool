@@ -108,7 +108,7 @@ jobs:
           PYTHONPATH: backend/trading-tool-backend
         run: python backend/trading-tool-backend/backend/scripts/probe_finn_plan_feed_provider.py
 
-      - name: Verify generic personal plan coaching with the real Responses provider
+      - name: Smoke generic personal plan coaching with the real Responses provider
         if: github.event_name == 'workflow_dispatch' && github.repository == 'gvangalen/antigravity-trading-tool' && github.actor == 'gvangalen' && github.ref == 'refs/heads/codex/finn-generic-plan-coaching-20261206'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

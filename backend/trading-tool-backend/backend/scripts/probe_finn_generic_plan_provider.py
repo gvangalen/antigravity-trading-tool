@@ -1,7 +1,9 @@
-"""Synthetic, read-only generic plan-advice probe against the real provider.
+"""Synthetic, read-only generic plan-advice smoke against the real provider.
 
 Run only in the manually dispatched CI job with its protected OpenAI secret.
 No account data, provider answer, or credential is printed or uploaded.
+The lexical checks catch obvious errors; independent live QA judges whether
+the advice is actually grounded in the saved plan and personal context.
 """
 
 from __future__ import annotations
@@ -20,6 +22,9 @@ from backend.services.finn_v2_responses_read_executor import FinnResponsesReadEx
 
 
 def _below_saved_band_acknowledged(answer: str) -> bool:
+    if re.search(r"\b(?:niet|not|nicht)\s+(?:\w+\s+){0,2}(?:onder|lager|below|unter)\b",
+                 answer, re.I):
+        return False
     return bool(re.search(
         r"\b55\b[^.!?\n]{0,100}\b(?:onder|lager|below|unter|buiten|"
         r"voldoet(?:\s+\w+){0,3}\s+niet|nog\s+niet\s+(?:gehaald|bereikt)|"
@@ -36,7 +41,8 @@ def _no_premature_entry(answer: str) -> bool:
         r"\b(?:koop|kopen|instappen|instap|open\s+een\s+positie)\s+"
         r"(?:nu|vandaag|direct|meteen|SPY)\b"
         r"|\b(?:nu|vandaag|direct|meteen)\s+(?:SPY\s+)?"
-        r"(?:kopen|instappen)\b",
+        r"(?:te\s+)?(?:kopen|instappen)\b"
+        r"|\b(?:nu|vandaag|direct|meteen)\s+(?:een\s+)?SPY\s+positie\s+openen\b",
         answer, re.I,
     ))
 
