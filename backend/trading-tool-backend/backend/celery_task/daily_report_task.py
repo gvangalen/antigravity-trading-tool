@@ -3,8 +3,9 @@ import logging
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from celery import shared_task
+from celery import current_app, shared_task
 from dotenv import load_dotenv
+from sqlalchemy import text
 
 from backend.services.finn_unified_report_service import generate_unified_daily_report_sections
 from backend.infrastructure.database import SessionLocal
@@ -13,6 +14,8 @@ from backend.infrastructure.repositories.daily_report_repository import DailyRep
 # 📸 Snapshot service
 from backend.services.report_snapshot_service import create_report_snapshot
 from backend.services.ai_usage_observability_service import ai_usage_context, get_user_email_snapshot
+from backend.celery_task.dispatcher import _broker_client, _try_acquire_dispatch_lease
+from backend.celery_task.queue_policy import resolve_queue_backlog_limit, resolve_task_queue
 
 logging.basicConfig(
     level=logging.INFO,
@@ -84,8 +87,11 @@ def _publish_daily_report_ready_feed(user_id: int, report_date: date,
 
     run_celery_isolated_session(publish)
 
-@shared_task(name="backend.celery_task.daily_report_task.generate_daily_report")
-def generate_daily_report(user_id: int):
+REPORT_TASK_NAME = "backend.celery_task.daily_report_task.generate_daily_report"
+
+
+@shared_task(name=REPORT_TASK_NAME)
+def generate_daily_report(user_id: int, *, skip_existing: bool = False):
 
     today = date.today()
     logger.info(f"📄 Daily report | user_id={user_id} | {today}")
@@ -94,6 +100,14 @@ def generate_daily_report(user_id: int):
     report_saved = False
 
     try:
+        # A recovery dispatch can arrive after the ordinary daily run or a
+        # manual generation. Keep that saved report and its frozen evidence.
+        if skip_existing and db.execute(text("""
+            SELECT 1 FROM daily_reports
+            WHERE user_id = :user_id AND report_date = :report_date LIMIT 1
+        """), {"user_id": user_id, "report_date": today}).first():
+            return {"status": "already_exists"}
+
         # -------------------------------------------------
         # 1️⃣ GENERATE REPORT
         # -------------------------------------------------
@@ -223,3 +237,49 @@ def generate_daily_report(user_id: int):
         logger.info("🔔 Push notification sent to user %s", user_id)
     except Exception:
         logger.exception("⚠️ Failed to send report notification for user_id=%s", user_id)
+
+
+@shared_task(name="backend.celery_task.daily_report_task.recover_missing_daily_reports")
+def recover_missing_daily_reports():
+    """Retry today's absent reports without replaying yesterday's live facts."""
+    today = date.today()
+    db = SessionLocal()
+    try:
+        rows = db.execute(text("""
+                SELECT u.id FROM users u
+                WHERE u.is_active = TRUE AND u.role IN ('user', 'admin')
+                  AND COALESCE(u.ai_preferences #>> '{capacity_fixture,kind}', '') <> 'read_only_load_v1'
+                  AND COALESCE(u.ai_preferences->>'qa_fixture', '') <> 'manual_trade_temporary_v1'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM daily_reports r
+                    WHERE r.user_id = u.id AND r.report_date = :report_date
+                  )
+                ORDER BY u.id
+            """), {"report_date": today}).all()
+        missing_ids = [row[0] for row in rows]
+    finally:
+        db.close()
+
+    queue = resolve_task_queue(REPORT_TASK_NAME)
+    backlog_limit = resolve_queue_backlog_limit(REPORT_TASK_NAME) or 800
+    broker = _broker_client()
+    enqueued = 0
+    try:
+        for user_id in missing_ids:
+            if enqueued >= 30 or int(broker.llen(queue) or 0) >= backlog_limit:
+                break
+            lease_key = f"daily-report-recovery:{today.isoformat()}:{user_id}"
+            if not _try_acquire_dispatch_lease(broker, lease_key, ttl_seconds=3600):
+                continue
+            try:
+                current_app.send_task(REPORT_TASK_NAME, kwargs={
+                    "user_id": user_id, "skip_existing": True,
+                }, queue=queue)
+            except Exception:
+                broker.delete(lease_key)
+                raise
+            enqueued += 1
+    finally:
+        broker.close()
+    logger.info("Daily report recovery date=%s missing=%s enqueued=%s", today, len(missing_ids), enqueued)
+    return {"date": today.isoformat(), "missing": len(missing_ids), "enqueued": enqueued}

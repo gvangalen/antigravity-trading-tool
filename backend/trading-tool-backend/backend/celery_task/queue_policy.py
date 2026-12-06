@@ -20,6 +20,7 @@ LOGICAL_NAMED_QUEUES: List[str] = [
     "scoring",
     "portfolio",
     "ai_generation",
+    "report_generation",
     "finn_interactive",
     "execution_critical",
 ]
@@ -52,7 +53,8 @@ TASK_QUEUE_ROUTES: Dict[str, str] = {
     "backend.celery_task.portfolio_snapshot_task.reconcile_paper_position_risk": "scoring",
     "backend.celery_task.store_daily_scores_task.generate_coach_feed_copy": "ai_generation",
     "backend.celery_task.store_daily_scores_task.publish_coach_bot_decision": "scoring",
-    "backend.celery_task.store_daily_scores_task.retry_coach_feed_copy": "ai_generation",
+    "backend.celery_task.store_daily_scores_task.retry_coach_feed_copy": DEFAULT_QUEUE_LOGICAL,
+    "backend.celery_task.daily_report_task.recover_missing_daily_reports": DEFAULT_QUEUE_LOGICAL,
     "backend.celery_task.store_daily_scores_task.recover_coach_feed_events": "scoring",
     "backend.celery_task.store_daily_scores_task.recover_daily_report_feed": "scoring",
     "backend.celery_task.user_scoring_sync_task.sync_all_users_scores": "scoring",
@@ -62,10 +64,10 @@ TASK_QUEUE_ROUTES: Dict[str, str] = {
     "backend.celery_task.regime_memory_task.run_regime_memory": "scoring",
     "backend.celery_task.trading_bot_task.run_daily_trading_bot": "execution_critical",
     "backend.celery_task.bot_reconciliation_task.reconcile_live_bot_orders": "execution_critical",
-    "backend.celery_task.daily_report_task.generate_daily_report": "ai_generation",
-    "backend.celery_task.weekly_report_task.generate_weekly_report": "ai_generation",
-    "backend.celery_task.monthly_report_task.generate_monthly_report": "ai_generation",
-    "backend.celery_task.quarterly_report_task.generate_quarterly_report": "ai_generation",
+    "backend.celery_task.daily_report_task.generate_daily_report": "report_generation",
+    "backend.celery_task.weekly_report_task.generate_weekly_report": "report_generation",
+    "backend.celery_task.monthly_report_task.generate_monthly_report": "report_generation",
+    "backend.celery_task.quarterly_report_task.generate_quarterly_report": "report_generation",
     "backend.celery_task.periodic_report_schedule.dispatch_due_periodic_reports": DEFAULT_QUEUE_LOGICAL,
     "backend.celery_task.system_task.probe_openai_runtime": "ai_generation",
     "backend.celery_task.global_ingestion_task.run_global_ingestion": "market_data",
@@ -93,6 +95,7 @@ WORKLOAD_CLASS_BY_QUEUE = {
     "scoring": "scoring",
     "portfolio": "portfolio",
     "ai_generation": "ai_generation",
+    "report_generation": "report_generation",
     "finn_interactive": "finn_interactive",
     "execution_critical": "execution_critical",
 }
@@ -100,6 +103,7 @@ WORKLOAD_CLASS_BY_QUEUE = {
 QUEUE_RATE_LIMITS: Dict[str, str] = {
     "market_data": "20/m",
     "ai_generation": "6/m",
+    "report_generation": "6/m",
     # FINN interactive has dedicated fair workers. A task-level rate limit
     # delays an already admitted user turn even while a worker slot is free,
     # which violates the visible lifecycle budget. Admission/backlog limits
@@ -112,6 +116,7 @@ QUEUE_BACKLOG_LIMITS: Dict[str, int] = {
     "scoring": 1500,
     "portfolio": 1500,
     "ai_generation": 800,
+    "report_generation": 800,
     "finn_interactive": 100,
     "execution_critical": 400,
     DEFAULT_QUEUE_LOGICAL: 500,

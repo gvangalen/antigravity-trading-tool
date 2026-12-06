@@ -274,6 +274,13 @@ celery_app.conf.beat_schedule = {
         "backend.celery_task.daily_report_task.generate_daily_report",
         crontab(hour=5, minute=20),
     ),
+    # Retry only today's missing owner reports. A late report must use current
+    # evidence and must never be silently written under a previous date.
+    "recover_missing_daily_reports": build_task_schedule_entry(
+        "backend.celery_task.daily_report_task.recover_missing_daily_reports",
+        crontab(hour="6-23", minute="*/10"),
+        queue_override=DEFAULT_QUEUE,
+    ),
     "dispatch_due_periodic_reports": build_task_schedule_entry(
         "backend.celery_task.periodic_report_schedule.dispatch_due_periodic_reports",
         crontab(minute="*/15"),
