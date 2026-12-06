@@ -9,6 +9,7 @@ from backend.services.finn_v2_coach_source_fallback import (
 )
 from backend.services.finn_v2_run_service import _minimal_read_answer
 from types import SimpleNamespace
+from copy import deepcopy
 
 
 def test_missing_plan_check_uses_one_verified_score_band_without_a_trade_instruction():
@@ -333,6 +334,29 @@ def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup
     )
     assert "Test Smart BTC (BTC/USDT)" in result and "32.7" in result
     assert "gebalanceerd" in result
+    # Production inventory serialization can preserve decimal DB columns as
+    # strings, while the typed active-setup read returns floats. They are the
+    # same saved limits, not conflicting plans.
+    decimal_rows = deepcopy(rows)
+    decimal_rows[1]["data"].update(
+        setup_id=1, name="Test Smart BTC", pair="BTC/USDT",
+        min_benchmark_score=0.0, max_benchmark_score=100.0)
+    decimal_rows[2]["data"]["setups"][0].update(
+        min_benchmark_score="0", max_benchmark_score="100")
+    decimal_answer = complete_verified_plan_check(
+        plan, "Controleer de benchmark van je plan.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": decimal_rows}},) * 3, locale="nl",
+    )
+    assert "Test Smart BTC (BTC/USDT)" in decimal_answer and "32.7" in decimal_answer
+    decimal_rows[2]["data"]["setups"][0]["min_benchmark_score"] = "10"
+    assert complete_verified_plan_check(
+        plan, "Controleer de benchmark van je plan.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": decimal_rows}},), locale="nl",
+    ) == "Controleer de benchmark van je plan."
     misleading = complete_verified_plan_check(
         plan, "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark.",
         contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
