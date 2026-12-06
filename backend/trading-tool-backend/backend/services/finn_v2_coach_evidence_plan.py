@@ -291,9 +291,14 @@ def verified_missing_plan_answer(
                 and not isinstance(score, bool) and math.isfinite(score)
                 and (score_rows[0].get("as_of") or score_data.get("as_of"))):
             facts.append(f"De laatst beschikbare benchmarkscore is {float(score):g}/100. "
-                         "Er is nog geen opgeslagen scoregrens om die mee te vergelijken.")
+                         + ("Welke opgeslagen scoregrens bij dit paar hoort, kan ik pas na controle van het handelspaar vaststellen."
+                            if legacy_pair_unknown else
+                            "Er is nog geen opgeslagen scoregrens om die mee te vergelijken."))
         else:
-            facts.append("Ik kan de benchmark nu niet betrouwbaar vaststellen; er is ook nog geen opgeslagen scoregrens.")
+            facts.append("Ik kan de benchmark nu niet betrouwbaar vaststellen; " +
+                         ("ook de bijbehorende opgeslagen scoregrens is door het onbekende handelspaar niet vast te stellen."
+                          if legacy_pair_unknown else
+                          "er is ook nog geen opgeslagen scoregrens."))
     if "quote" in plan.topics:
         quote_rows = _distinct_equal_evidence([item["data"] for call in tool_trace
                       for item in (call.get("result") or {}).get("results") or []
@@ -357,20 +362,33 @@ def complete_verified_plan_check(
               if isinstance(item, dict) and item.get("scope") == "read_active_setup"
               and item.get("status") == "completed" and isinstance(item.get("data"), dict)
               and item["data"].get("setup_id") == setup_id]
-    if not setups:
-        # A named plan can be one of several setups for the same asset. The
-        # active-setup read may select another row; an owner-bound inventory
-        # row with the exact target ID and name is still positive evidence.
-        setups = [row for call in tool_trace
-                  for item in (call.get("result") or {}).get("results") or []
-                  if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
-                  and item.get("status") == "completed" and isinstance(item.get("data"), dict)
-                  for row in item["data"].get("setups") or []
-                  if isinstance(row, dict) and row.get("setup_id") == setup_id
-                  and row.get("name") == name]
-    if not setups or any(row != setups[0] for row in setups[1:]):
+    # A named plan may be in inventory while the active read selected another
+    # setup. Compare every owner-bound row with this ID; conflicting snapshots
+    # must not attach one plan's score band to another plan's name.
+    setups.extend(
+        row for call in tool_trace
+        for item in (call.get("result") or {}).get("results") or []
+        if isinstance(item, dict) and item.get("scope") == "read_saved_setup_inventory"
+        and item.get("status") == "completed" and isinstance(item.get("data"), dict)
+        for row in item["data"].get("setups") or []
+        if isinstance(row, dict) and row.get("setup_id") == setup_id
+    )
+    if not setups or any(row.get("name") != name for row in setups):
         return answer
-    setup = setups[0]
+    setup: dict[str, Any] = {}
+    for row in setups:
+        if row.get("trading_pair") and row.get("pair") and row["trading_pair"] != row["pair"]:
+            return answer
+        normalized = dict(row)
+        if row.get("trading_pair"):
+            normalized["pair"] = row["trading_pair"]
+        for key in ("symbol", "quote_currency", "market_id", "pair",
+                    "min_benchmark_score", "max_benchmark_score"):
+            if key in normalized and key in setup and normalized[key] != setup[key]:
+                return answer
+        for key, value in normalized.items():
+            if key not in setup or setup[key] is None:
+                setup[key] = value
     question = str(contract.get("question") or "")
     if not _NARROW_PLAN_CHECK_QUESTION.fullmatch(question.strip()):
         # A broader personal-context answer can contain exposure, lessons or

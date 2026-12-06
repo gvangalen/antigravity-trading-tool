@@ -285,6 +285,20 @@ def test_missing_plan_is_explained_only_for_complete_exact_pair_inventory():
     legacy_answer = verified_missing_plan_answer(plan, question, tool_trace=legacy, locale="nl")
     assert legacy_answer is not None and "zonder vastgelegd handelspaar" in legacy_answer
     assert "geen opgeslagen setup" not in legacy_answer
+    score_question = question.replace("plan?", "plan en benchmarkscore?")
+    score_plan = coach_evidence_plan(score_question, named_asset_count=1, read_only=True)
+    assert score_plan is not None
+    score_trace = ({"result": {"results": [*legacy[0]["result"]["results"], {
+        "scope": "read_asset_scores", "status": "completed", "as_of": "2026-12-06",
+        "data": {"symbol": "BTC", "pair": "BTC/EUR", "market_id": 9,
+                 "quote_currency": "EUR", "source_status": "available", "benchmark_score": 42.7},
+    }]}},)
+    score_answer = verified_missing_plan_answer(
+        score_plan, score_question, tool_trace=score_trace, locale="nl",
+    )
+    assert score_answer is not None and "42.7/100" in score_answer
+    assert "Welke opgeslagen scoregrens bij dit paar hoort" in score_answer
+    assert "geen opgeslagen scoregrens" not in score_answer
 
 
 def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup():
@@ -327,6 +341,16 @@ def test_named_plan_uses_owner_inventory_when_active_read_selected_another_setup
     )
     assert "Test Smart BTC (BTC/USDT)" in misleading and "32.7" in misleading
     assert "niet uitlezen" not in misleading
+    conflicting_rows = [*rows, {"scope": "read_active_setup", "status": "completed",
+                                "data": {"setup_id": 1, "name": "Andere BTC setup",
+                                         "symbol": "BTC", "market_id": 10,
+                                         "quote_currency": "USDT"}}]
+    assert complete_verified_plan_check(
+        plan, "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark.",
+        contract={"question": question, "targets": [{"setup_id": 1, "name": "Test Smart BTC"}]},
+        tool_trace=({"inputs": {"asset": "BTC", "quote_currency": "USDT"},
+                     "result": {"results": conflicting_rows}},), locale="nl",
+    ) == "Ik kan Test Smart BTC niet uitlezen; controleer je benchmark."
 
 
 def test_missing_stock_plan_keeps_score_quote_and_profile_separate():
