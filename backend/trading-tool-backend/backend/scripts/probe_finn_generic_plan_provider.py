@@ -108,7 +108,8 @@ async def run() -> dict[str, bool]:
         front.relevance_guard = SimpleNamespace(is_relevant=AsyncMock(return_value=True))
         with patch.object(FinnResponsesReadExecutor, "__call__", execute):
             outcome = await front.run(
-                message="Wat vind je van mijn SPY-plan? Welke volgende stap past bij mijn risicostijl? Lees alleen.",
+                message=("Wat kan ik nu concreet controleren in mijn opgeslagen SPY-plan? "
+                         "Houd rekening met mijn risicostijl. Lees alleen."),
                 instructions=FinnResponsesFrontDoor._model_led_instructions("nl"),
                 conversation_context={}, verified_asset=None,
             )
