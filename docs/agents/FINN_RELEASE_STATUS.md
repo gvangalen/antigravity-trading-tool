@@ -4,6 +4,46 @@ Status: canonical
 
 Runtime identity comes from Git and public deployment surfaces, not this document's own commit SHA.
 
+## FINN algemeen planadvies: totale Paper-portefeuille (6 december 2026)
+
+Phase: `LIVE_QA_PENDING`. De onafhankelijke ingelogde browserproef op publieke
+SHA `e8d2470f40d4c828ea68648f04a5acc8e32b407b` was **NOT_ACCEPTED**
+voor de volledige vijfcasematrix. BTC/EUR, het benoemde BTC/USDT-plan, SPY en
+AAPL gaven een passend antwoord; MSTR benoemde een ontbrekende setup, gedateerde
+koers en risicostijl, maar niet de werkelijk gevraagde totale Paper-kas of
+positie. De rungebonden diagnose wees uit dat `read_portfolio` met
+`asset=MSTR` een lege MSTR-botprojectie las. Dit was geen bewijs dat de totale
+Paper-portefeuille leeg was. Er is niets aan het gewone account gewijzigd.
+
+Herstel-[PR #1567](https://github.com/gvangalen/antigravity-trading-tool/pull/1567)
+is na squash merge product-SHA `fa750c930962bdfcb83ff99535d757d1ba775fdf`.
+De persoonlijke planroute leest de portefeuille nu zonder asset- of
+quotevalutafilter, terwijl setup, score en koers aan het genoemde asset en
+handelspaar gebonden blijven. FINN noemt totale EUR Paper-kas, inleg en
+positiewaarde alleen als de eigenaargebonden botportefeuille een complete
+Paper-waardering levert; gemengde of onvolledige data krijgen geen verzonnen
+totaal. De antwoordtekst onderscheidt Paper-bots van handmatige en
+brokerposities. Er is geen nieuw actie-, bot- of orderpad.
+
+Geteste PR-head `2f2b111eb5a87f8cf2e113279462013dffb25b4c`:
+betrokken backendtests **1.249 geslaagd**; volledige lokale backendset
+**6.400 geslaagd, 10 overgeslagen**; frontend command-tests **128 geslaagd**
+en typecheck groen. Onafhankelijke QA- en Security-codebeoordelingen vonden
+geen blocker. PR-CI
+[47671409699](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47671409699)
+en handmatige CI met echte Responses-provider- en selectorcontrole
+[47671439003](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47671439003)
+slaagden elk 5/5. Product-main-CI
+[47672919307](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47672919307)
+en Auto Deploy
+[47673595173](https://github.com/gvangalen/antigravity-trading-tool/actions/runs/47673595173)
+slaagden. GitHub main, publieke backend `/api/health` en frontend
+`/build-info.json` rapporteerden daarop HTTP 200 en exact product-SHA
+`fa750c930962bdfcb83ff99535d757d1ba775fdf`. Dit is deploymentbewijs,
+nog geen ingelogde live acceptatie. Na de laatste CI en Auto Deploy van deze
+statusregistratie verifieert Build opnieuw publieke SHA-pariteit; daarna
+toetst onafhankelijke QA dezelfde vijf gevallen in het ingelogde account.
+
 ## FINN algemeen planadvies: benoemd plan en scoregrenzen (6 december 2026)
 
 Phase: `LIVE_QA_PENDING`. De voorbereidende ingelogde browserproef op publieke
